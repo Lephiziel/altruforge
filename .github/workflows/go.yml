@@ -61,10 +61,12 @@ jobs:
           $rootfs = Join-Path $env:RUNNER_TEMP 'ubuntu-noble-wsl.rootfs.tar.gz'
           $imageBase = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current'
           Invoke-WebRequest "$imageBase/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz" -OutFile $rootfs
-          $checksums = (Invoke-WebRequest "$imageBase/SHA256SUMS").Content
-          $line = $checksums -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match 'ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz$' } | Select-Object -First 1
-          $expected = ($line -split '\s+')[0]
-          if (-not $expected -or (Get-FileHash $rootfs -Algorithm SHA256).Hash -ne $expected) { throw 'Ubuntu WSL2 rootfs checksum verification failed' }
+          $checksumFile = Join-Path $env:RUNNER_TEMP 'ubuntu-wsl.SHA256SUMS'
+          Invoke-WebRequest "$imageBase/SHA256SUMS" -OutFile $checksumFile
+          $match = Select-String -Path $checksumFile -Pattern '^([0-9a-fA-F]{64})\s+ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz\s*$' | Select-Object -First 1
+          $expected = if ($match) { $match.Matches[0].Groups[1].Value } else { '' }
+          $actual = (Get-FileHash $rootfs -Algorithm SHA256).Hash
+          if (-not $expected -or $actual -cne $expected) { throw "Ubuntu WSL2 rootfs checksum verification failed (expected '$expected', got '$actual')" }
           wsl --import altruforge (Join-Path $env:RUNNER_TEMP 'altruforge-wsl') $rootfs --version 2
       - name: Install and start a local Linux Docker Engine in WSL2
         shell: pwsh
