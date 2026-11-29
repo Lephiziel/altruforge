@@ -59,6 +59,18 @@ type Identity struct {
 	NetworkMode  string  `json:"network_mode"`
 }
 
+// PreparedExecution can be produced only after a resolved identity has been
+// passed to the caller's durable checkpoint function or restored from one.
+// Its fields are private so Run cannot accept an unpinned raw manifest.
+type PreparedExecution struct {
+	execution manifest.Execution
+	identity  Identity
+}
+
+// IdentityCheckpoint must durably persist the resolved execution identity and
+// return only after the checkpoint commit succeeds.
+type IdentityCheckpoint func(context.Context, Identity) error
+
 // Workspace is a private directory created by PrepareWorkspace. Only this
 // directory is bind-mounted into a worker.
 type Workspace struct {
@@ -149,6 +161,32 @@ func (e Executor) Resolve(ctx context.Context, execution manifest.Execution) (Id
 	}, nil
 }
 
+// Prepare resolves the image and daemon identity, then requires the caller to
+// commit that identity before returning a value accepted by Run.
+func (e Executor) Prepare(ctx context.Context, execution manifest.Execution, checkpoint IdentityCheckpoint) (*PreparedExecution, error) {
+	if checkpoint == nil {
+		return nil, errors.New("durable identity checkpoint callback is required")
+	}
+	identity, err := e.Resolve(ctx, execution)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkpoint(ctx, identity); err != nil {
+		return nil, fmt.Errorf("persist resolved executor identity before execution: %w", err)
+	}
+	return &PreparedExecution{execution: execution, identity: identity}, nil
+}
+
+// Restore reconstructs a prepared execution from a previously persisted
+// identity. Callers must load identity from the durable checkpoint, not resolve
+// a mutable image tag and substitute its current digest.
+func Restore(identity Identity, execution manifest.Execution) (*PreparedExecution, error) {
+	if !identity.Compatible(execution) {
+		return nil, errors.New("saved executor identity is incompatible with execution policy")
+	}
+	return &PreparedExecution{execution: execution, identity: identity}, nil
+}
+
 func (e Executor) inspectImage(ctx context.Context, docker, requested, platform string) (string, error) {
 	format := "{{json .RepoDigests}}|{{.Os}}/{{.Architecture}}"
 	out, err := run(ctx, docker, []string{"image", "inspect", "--format", format, requested}, nil, nil)
@@ -193,7 +231,13 @@ type Result struct {
 // no network, CPU/memory/PID limits, a read-only root filesystem, and only the
 // dedicated workspace mounted writable. Environment variables are explicitly
 // supplied and secret-like names are refused.
-func (e Executor) Run(ctx context.Context, workspace *Workspace, execution manifest.Execution, identity Identity, argv []string, env map[string]string) (result Result, retErr error) {
+
+func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *PreparedExecution, argv []string, env map[string]string) (result Result, retErr error) {
+	if prepared == nil {
+		return result, errors.New("resolved and checkpointed execution identity is required")
+	}
+	execution := prepared.execution
+	identity := prepared.identity
 	if err := validateExecution(execution); err != nil {
 		return result, err
 	}

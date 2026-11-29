@@ -5,9 +5,9 @@
 ## Preparation and identity
 
 1. Call `PrepareWorkspace` to create a fresh, private directory. Populate it only with the selected pinned source tree and task inputs; do not copy credentials or authenticated Git configuration into it. The executor mounts that directory and no other host path. The caller owns this content-sanitization precondition; this package does not scan repository files for embedded secrets.
-2. Call `Resolve` before project commands. It requires a reachable Docker client/server, pulls the configured image when necessary, verifies the requested Linux platform, and returns a registry `sha256` digest. Local-only images without a registry digest are rejected.
-3. Persist the returned `Identity` in the durable run checkpoint before calling `Run`. The identity includes image digest, platform, Docker client/server versions, CPU/memory limits, and network mode.
-4. On resume, use the saved identity, not a newly resolved tag. `Run` rejects changed Docker versions or execution policy. Callers must also revalidate the pinned base, effective policy digest, lease, and workspace before resuming.
+2. Call `Prepare` before project commands with a durable `IdentityCheckpoint` callback. It requires a reachable Docker client/server, pulls the configured image when necessary, verifies the requested Linux platform, obtains a registry `sha256` digest, and returns a `PreparedExecution` only after the callback commits the identity. Local-only images without a registry digest or a missing/failed checkpoint are rejected.
+3. The identity includes image digest, platform, Docker client/server versions, CPU/memory limits, and network mode. `Run` accepts only an opaque `PreparedExecution`, not a raw manifest and identity pair.
+4. On resume, load the saved identity and pass it through `Restore`; do not resolve a mutable image tag and substitute its current digest. `Run` rejects changed Docker versions or execution policy. Callers must also revalidate the pinned base, effective policy digest, lease, and workspace before resuming.
 
 ## Worker controls
 

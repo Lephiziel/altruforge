@@ -15,7 +15,7 @@ Execute project work/check commands in the proven boundary with predictable life
 
 ## Acceptance criteria
 
-- [x] Prepare a dedicated workspace and resolve an immutable image digest, platform, and Docker client/server versions before project commands. The caller must checkpoint the returned identity before `Run`.
+- [x] Prepare a dedicated workspace and resolve an immutable image digest, platform, and Docker client/server versions before project commands. `Prepare` requires a durable checkpoint callback and returns an opaque prepared execution only after the callback commits.
 - [x] Use argument arrays, an explicit worker environment, declared CPU/memory/PID limits, and enforceable `network: deny`. Hostname allow-lists are not implemented and fail closed.
 - [x] Do not mount host home, credentials, or the Docker daemon socket into a worker; mount only the tool-created workspace.
 - [x] On the tested Linux host, cancel the full container job, force-remove the tool-owned container, and verify that it no longer exists. Windows/macOS cancellation has not been exercised.
@@ -69,7 +69,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - `network.mode: allowlist` is not supported. `Resolve` and `Run` reject it before creating a container; they never fall back to unrestricted networking. Projects requiring allow-lists remain blocked.
 - Windows Docker Desktop and macOS Docker Desktop routes compile and run deterministic Go tests in CI, but were not exercised against a live daemon. This does not satisfy the issue's host-family integration-evidence criterion.
 - The integration test validates Linux cancellation by confirming the worker container is removed. It does not certify Docker Desktop process cleanup on Windows/macOS.
-- The caller must persist the returned identity before starting a command and must revalidate pinned base, policy digest, workspace, and task lease on resume. Run-store/orchestrator wiring is outside this package.
+- `Prepare` enforces a checkpoint callback before a worker can run. The caller must connect that callback to durable run storage and revalidate pinned base, policy digest, workspace, and task lease on resume; the executor package does not select a run-store record or orchestrate resume.
 - This executor handles project commands/checks only. It is not a Codex sandbox, does not isolate the agent provider session, and does not implement a complete task-to-Draft-PR flow.
 
 ### Dependency handoff and review notes

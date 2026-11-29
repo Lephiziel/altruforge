@@ -2,6 +2,7 @@ package executor
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -84,6 +85,19 @@ func TestResolveFailsClosedForNetworkAllowlist(t *testing.T) {
 	}
 }
 
+func TestPrepareRequiresAndCommitsIdentityBeforeReturning(t *testing.T) {
+	engine := Executor{Docker: "must-not-be-called"}
+	if _, err := engine.Prepare(context.Background(), testExecution(), nil); err == nil {
+		t.Fatal("missing durable identity checkpoint was accepted")
+	}
+}
+
+func TestRunRejectsUnpreparedExecution(t *testing.T) {
+	if _, err := (Executor{}).Run(context.Background(), nil, nil, []string{"true"}, nil); err == nil {
+		t.Fatal("run accepted a missing prepared execution identity")
+	}
+}
+
 func TestValidationRejectsSecretEnvironmentAndMalformedCommand(t *testing.T) {
 	if err := validateEnvironment(map[string]string{"GITHUB_TOKEN": "not-for-worker"}); err == nil {
 		t.Fatal("secret-like environment variable was accepted")
@@ -124,16 +138,42 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	defer cancel()
 	engine := Executor{MaxLogBytes: 4096}
 	t.Setenv("HOST_ONLY", "host-canary-not-inherited")
-	identity, err := engine.Resolve(ctx, testExecution())
+	checkpointPath := filepath.Join(t.TempDir(), "identity checkpoint.json")
+	checkpointErr := errors.New("disk full")
+	if _, err := engine.Prepare(ctx, testExecution(), func(context.Context, Identity) error { return checkpointErr }); !errors.Is(err, checkpointErr) {
+		t.Fatalf("checkpoint failure was not propagated before worker creation: %v", err)
+	}
+	prepare := func(execution manifest.Execution) (*PreparedExecution, error) {
+		return engine.Prepare(ctx, execution, func(_ context.Context, identity Identity) error {
+			data, err := json.Marshal(identity)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(checkpointPath, data, 0o600)
+		})
+	}
+	prepared, err := prepare(testExecution())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !digestPattern.MatchString(identity.Image) || identity.Platform != "linux/amd64" {
-		t.Fatalf("image was not immutably pinned: %+v", identity)
+	checkpoint, err := os.ReadFile(checkpointPath)
+	if err != nil {
+		t.Fatalf("identity checkpoint was not committed before Prepare returned: %v", err)
+	}
+	var savedIdentity Identity
+	if err := json.Unmarshal(checkpoint, &savedIdentity); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err = Restore(savedIdentity, testExecution())
+	if err != nil {
+		t.Fatalf("saved compatible identity could not be restored: %v", err)
+	}
+	if !digestPattern.MatchString(savedIdentity.Image) || savedIdentity.Platform != "linux/amd64" {
+		t.Fatalf("image was not immutably pinned: %+v", savedIdentity)
 	}
 	goExecution := testExecution()
 	goExecution.Image = "golang:1.27-alpine"
-	goIdentity, err := engine.Resolve(ctx, goExecution)
+	goPrepared, err := prepare(goExecution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +187,7 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	}
 	defer workspace.Cleanup()
 
-	result, err := engine.Run(ctx, workspace, testExecution(), identity, []string{"sh", "-c", "printf 'hello'; printf '%s' \"${HOST_ONLY:-missing}\"; printf '%s' \"$BUILD_MARKER\"; touch 'space ü.txt'"}, map[string]string{"BUILD_MARKER": "marker-to-redact"})
+	result, err := engine.Run(ctx, workspace, prepared, []string{"sh", "-c", "printf 'hello'; printf '%s' \"${HOST_ONLY:-missing}\"; printf '%s' \"$BUILD_MARKER\"; touch 'space ü.txt'"}, map[string]string{"BUILD_MARKER": "marker-to-redact"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,18 +200,18 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(workspace.Path(), "space ü.txt")); err != nil {
 		t.Fatalf("worker could not write in its dedicated workspace: %v", err)
 	}
-	goResult, err := engine.Run(ctx, workspace, goExecution, goIdentity, []string{"go", "version"}, nil)
+	goResult, err := engine.Run(ctx, workspace, goPrepared, []string{"go", "version"}, nil)
 	if err != nil || goResult.ExitCode != 0 || !strings.Contains(goResult.Logs, "go version") {
 		t.Fatalf("pinned image environment did not support its declared tool: result=%+v err=%v", goResult, err)
 	}
-	networkResult, err := engine.Run(ctx, workspace, testExecution(), identity, []string{"sh", "-c", "command -v wget >/dev/null || exit 9; if wget -T 2 -q -O /dev/null https://example.com; then exit 8; else exit 0; fi"}, nil)
+	networkResult, err := engine.Run(ctx, workspace, prepared, []string{"sh", "-c", "command -v wget >/dev/null || exit 9; if wget -T 2 -q -O /dev/null https://example.com; then exit 8; else exit 0; fi"}, nil)
 	if err != nil || networkResult.ExitCode != 0 {
 		t.Fatalf("network-denied worker unexpectedly reached the internet: result=%+v err=%v", networkResult, err)
 	}
 
 	cancelCtx, cancelRun := context.WithTimeout(ctx, 2*time.Second)
 	defer cancelRun()
-	cancelResult, cancelErr := engine.Run(cancelCtx, workspace, testExecution(), identity, []string{"sh", "-c", "sleep 60 & wait"}, nil)
+	cancelResult, cancelErr := engine.Run(cancelCtx, workspace, prepared, []string{"sh", "-c", "sleep 60 & wait"}, nil)
 	if cancelErr == nil || !cancelResult.TimedOut {
 		t.Fatalf("expected timed out, terminated job; result=%+v err=%v", cancelResult, cancelErr)
 	}
