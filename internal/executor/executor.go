@@ -1,0 +1,720 @@
+// Package executor runs project commands in disposable, resource-limited Docker
+// containers. It never exposes the Docker API socket or host credentials to a
+// worker container.
+package executor
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Lephiziel/altruforge/internal/manifest"
+	"github.com/google/uuid"
+)
+
+const (
+	defaultMaxLogBytes = 1 << 20
+	containerWorkDir   = "/workspace"
+	cleanupTimeout     = 30 * time.Second
+)
+
+var (
+	digestPattern = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
+	redactPattern = regexp.MustCompile(`(?i)(authorization\s*:\s*bearer\s+|(?:access[_-]?token|token|password|secret|credential|api[_-]?key|private[_-]?key)\s*[=:]\s*)[^\s"']+`)
+	secretName    = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|CREDENTIAL|PRIVATE.?KEY|API.?KEY)`)
+	knownSecret   = regexp.MustCompile(`(?i)(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})`)
+	imageRef      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}$`)
+	secretArgFlag = regexp.MustCompile(`(?i)^--?(?:access[-_]?token|token|password|secret|credential|api[-_]?key|private[-_]?key)$`)
+)
+
+// Executor uses the Docker CLI as a host-side client. Docker must be installed
+// and its daemon must be reachable by the current user.
+type Executor struct {
+	Docker      string
+	MaxLogBytes int
+}
+
+// Identity pins all execution properties that affect compatibility on resume.
+type Identity struct {
+	Image        string  `json:"image"`
+	ImageDigest  string  `json:"image_digest"`
+	Platform     string  `json:"platform"`
+	DockerClient string  `json:"docker_client_version"`
+	DockerServer string  `json:"docker_server_version"`
+	CPUs         float64 `json:"cpus"`
+	MemoryMB     int     `json:"memory_mb"`
+	NetworkMode  string  `json:"network_mode"`
+}
+
+// Workspace is a private directory created by PrepareWorkspace. Only this
+// directory is bind-mounted into a worker.
+type Workspace struct {
+	path string
+}
+
+func (w *Workspace) Path() string {
+	if w == nil {
+		return ""
+	}
+	return w.path
+}
+
+// Cleanup removes only a workspace created by PrepareWorkspace.
+func (w *Workspace) Cleanup() error {
+	if w == nil || w.path == "" {
+		return nil
+	}
+	path := w.path
+	w.path = ""
+	return os.RemoveAll(path)
+}
+
+// PrepareWorkspace creates a new, dedicated workspace under parent (or the
+// operating system's temporary directory when parent is empty).
+func PrepareWorkspace(parent string) (*Workspace, error) {
+	if parent == "" {
+		parent = os.TempDir()
+	}
+	abs, err := filepath.Abs(parent)
+	if err != nil {
+		return nil, fmt.Errorf("resolve workspace parent: %w", err)
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, fmt.Errorf("resolve workspace parent symlinks: %w", err)
+	}
+	parent = resolved
+	path, err := os.MkdirTemp(parent, "altruforge-work-")
+	if err != nil {
+		return nil, fmt.Errorf("create dedicated workspace: %w", err)
+	}
+	if err := os.Chmod(path, 0o700); err != nil {
+		_ = os.RemoveAll(path)
+		return nil, fmt.Errorf("restrict workspace permissions: %w", err)
+	}
+	return &Workspace{path: path}, nil
+}
+
+// Resolve pulls the configured image if needed and requires a registry digest
+// for the requested platform before any project command can start. Hostname
+// allow-lists are rejected: Docker's bridge networking cannot enforce them.
+func (e Executor) Resolve(ctx context.Context, execution manifest.Execution) (Identity, error) {
+	if err := validateExecution(execution); err != nil {
+		return Identity{}, err
+	}
+	if execution.Network.Mode != "deny" {
+		return Identity{}, errors.New("executor cannot enforce network allowlists; refusing to run")
+	}
+	docker := e.docker()
+	clientVersion, serverVersion, err := engineVersions(ctx, docker)
+	if err != nil {
+		return Identity{}, fmt.Errorf("verify Docker Engine capability: %w", err)
+	}
+	if err := verifyResourceCapabilities(ctx, docker); err != nil {
+		return Identity{}, err
+	}
+	image, err := e.inspectImage(ctx, docker, execution.Image, execution.Platform)
+	if err != nil {
+		pullArgs := []string{"image", "pull", "--platform", execution.Platform, execution.Image}
+		if _, pullErr := run(ctx, docker, pullArgs, nil, nil); pullErr != nil {
+			return Identity{}, fmt.Errorf("resolve image: inspect failed (%v); pull failed: %w", err, pullErr)
+		}
+		image, err = e.inspectImage(ctx, docker, execution.Image, execution.Platform)
+		if err != nil {
+			return Identity{}, fmt.Errorf("inspect pulled image: %w", err)
+		}
+	}
+	return Identity{
+		Image:        image,
+		ImageDigest:  image[strings.LastIndex(image, "@")+1:],
+		Platform:     execution.Platform,
+		DockerClient: clientVersion,
+		DockerServer: serverVersion,
+		CPUs:         execution.CPUs,
+		MemoryMB:     execution.MemoryMB,
+		NetworkMode:  execution.Network.Mode,
+	}, nil
+}
+
+func (e Executor) inspectImage(ctx context.Context, docker, requested, platform string) (string, error) {
+	format := "{{json .RepoDigests}}|{{.Os}}/{{.Architecture}}"
+	out, err := run(ctx, docker, []string{"image", "inspect", "--format", format, requested}, nil, nil)
+	if err != nil {
+		return "", err
+	}
+	line := strings.TrimSpace(string(out))
+	parts := strings.SplitN(line, "|", 2)
+	if len(parts) != 2 || parts[1] != platform {
+		return "", fmt.Errorf("image platform does not match requested %s", platform)
+	}
+	var digests []string
+	if err := jsonUnmarshal([]byte(parts[0]), &digests); err != nil {
+		return "", fmt.Errorf("parse image repo digests: %w", err)
+	}
+	for _, ref := range digests {
+		if digestPattern.MatchString(ref) {
+			return ref, nil
+		}
+	}
+	return "", errors.New("image has no immutable registry digest")
+}
+
+// Result contains the observed command outcome and at most MaxLogBytes of
+// redacted combined stdout/stderr. A non-zero command exit is not an executor
+// error; callers decide whether the check is required.
+type Result struct {
+	ContainerID string    `json:"container_id"`
+	Identity    Identity  `json:"identity"`
+	Argv        []string  `json:"argv"`
+	StartedAt   time.Time `json:"started_at"`
+	FinishedAt  time.Time `json:"finished_at"`
+	ExitCode    int       `json:"exit_code"`
+	TimedOut    bool      `json:"timed_out"`
+	Canceled    bool      `json:"canceled"`
+	Logs        string    `json:"logs"`
+	LogsHash    string    `json:"logs_sha256"`
+	Truncated   bool      `json:"logs_truncated"`
+}
+
+// Run starts exactly argv (without a shell), with an empty base environment,
+// no network, CPU/memory/PID limits, a read-only root filesystem, and only the
+// dedicated workspace mounted writable. Environment variables are explicitly
+// supplied and secret-like names are refused.
+func (e Executor) Run(ctx context.Context, workspace *Workspace, execution manifest.Execution, identity Identity, argv []string, env map[string]string) (result Result, retErr error) {
+	if err := validateExecution(execution); err != nil {
+		return result, err
+	}
+	if execution.Network.Mode != "deny" {
+		return result, errors.New("executor cannot enforce network allowlists; refusing to run")
+	}
+	if !identity.Compatible(execution) {
+		return result, errors.New("pinned executor identity is incompatible with requested execution")
+	}
+	if workspace == nil || workspace.path == "" {
+		return result, errors.New("a prepared dedicated workspace is required")
+	}
+	if err := validateWorkspace(workspace.path); err != nil {
+		return result, err
+	}
+	if err := validateArgv(argv); err != nil {
+		return result, err
+	}
+	if err := validateEnvironment(env); err != nil {
+		return result, err
+	}
+
+	docker := e.docker()
+	clientVersion, serverVersion, err := engineVersions(ctx, docker)
+	if err != nil {
+		return result, fmt.Errorf("verify Docker Engine capability: %w", err)
+	}
+	if err := verifyResourceCapabilities(ctx, docker); err != nil {
+		return result, err
+	}
+	if identity.DockerClient != clientVersion || identity.DockerServer != serverVersion {
+		return result, errors.New("Docker client or server version changed since execution identity was pinned")
+	}
+	imageEnv, err := readImageEnvironment(ctx, docker, identity.Image)
+	if err != nil {
+		return result, err
+	}
+	runID := uuid.NewString()
+	name := "altruforge-" + runID
+	createArgs := []string{
+		"container", "create", "--name", name,
+		"--label", "com.altruforge.managed=true",
+		"--label", "com.altruforge.run=" + runID,
+		"--platform", identity.Platform,
+		"--network", "none",
+		"--cpus", strconv.FormatFloat(identity.CPUs, 'f', -1, 64),
+		"--memory", strconv.Itoa(identity.MemoryMB) + "m",
+		"--pids-limit", "256",
+		"--user", containerUser(),
+		"--read-only", "--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges:true",
+		"--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
+		"--mount", "type=bind,source=" + workspace.path + ",target=" + containerWorkDir,
+		"--workdir", containerWorkDir,
+		"--env", "HOME=/tmp/home",
+		"--env", "LANG=C.UTF-8",
+	}
+	if _, hasImagePath := imageEnv["PATH"]; !hasImagePath {
+		createArgs = append(createArgs, "--env", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	}
+	for _, key := range sortedKeys(env) {
+		createArgs = append(createArgs, "--env", key+"="+env[key])
+	}
+	createArgs = append(createArgs, "--entrypoint", argv[0], identity.Image)
+	createArgs = append(createArgs, argv[1:]...)
+	id := ""
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
+		defer cancel()
+		var err error
+		if id != "" && !strings.ContainsAny(id, " \t\r\n") {
+			_, err = run(cleanupCtx, docker, []string{"container", "rm", "--force", id}, nil, nil)
+		} else {
+			err = cleanupContainerByLabel(cleanupCtx, docker, runID)
+		}
+		if err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("remove owned worker container (termination not verified): %w", err))
+		}
+	}()
+	created, err := run(ctx, docker, createArgs, nil, nil)
+	if err != nil {
+		return result, fmt.Errorf("create worker container: %w", err)
+	}
+	id = strings.TrimSpace(string(created))
+	if id == "" || strings.ContainsAny(id, " \t\r\n") {
+		return result, errors.New("docker returned an invalid container ID")
+	}
+	if err := verifyContainerConfig(ctx, docker, id, workspace.path, identity, env, imageEnv); err != nil {
+		return result, fmt.Errorf("verify worker isolation settings: %w", err)
+	}
+
+	if _, err := run(ctx, docker, []string{"container", "start", id}, nil, nil); err != nil {
+		return result, fmt.Errorf("start worker container: %w", err)
+	}
+	result = Result{ContainerID: id, Identity: identity, Argv: redactArgv(argv, env), StartedAt: time.Now().UTC()}
+	waitOutput, waitErr := run(ctx, docker, []string{"container", "wait", id}, nil, nil)
+	result.FinishedAt = time.Now().UTC()
+	if waitErr != nil {
+		result.TimedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
+		result.Canceled = errors.Is(ctx.Err(), context.Canceled)
+		return result, fmt.Errorf("wait for worker container: %w", waitErr)
+	}
+	exitCode, err := strconv.Atoi(strings.TrimSpace(string(waitOutput)))
+	if err != nil {
+		return result, fmt.Errorf("parse worker exit code: %w", err)
+	}
+	result.ExitCode = exitCode
+	maxLogs := e.maxLogBytes()
+	logBuffer := &limitedBuffer{max: maxLogs + maxRedactionWindow(env)}
+	_, err = run(ctx, docker, []string{"container", "logs", "--timestamps", id}, logBuffer, logBuffer)
+	if err != nil {
+		return result, fmt.Errorf("collect worker logs: %w", err)
+	}
+	logs := logBuffer.buf.Bytes()
+	redacted := redactLogs(string(logs), env)
+	if len(redacted) > maxLogs {
+		redacted = redacted[:maxLogs]
+		result.Truncated = true
+	}
+	if logBuffer.truncated {
+		result.Truncated = true
+	}
+	result.Logs = redacted
+	hash := sha256.Sum256([]byte(redacted))
+	result.LogsHash = fmt.Sprintf("%x", hash[:])
+	return result, nil
+}
+
+// Compatible reports whether a saved identity is exactly compatible with the
+// current execution policy. It intentionally does not accept tags or defaults.
+func (i Identity) Compatible(execution manifest.Execution) bool {
+	return digestPattern.MatchString(i.Image) && i.ImageDigest == i.Image[strings.LastIndex(i.Image, "@")+1:] &&
+		i.DockerClient != "" && i.DockerServer != "" &&
+		i.Platform == execution.Platform && i.CPUs == execution.CPUs && i.MemoryMB == execution.MemoryMB &&
+		i.NetworkMode == execution.Network.Mode && execution.Network.Mode == "deny"
+}
+
+func validateExecution(execution manifest.Execution) error {
+	if execution.Backend != "docker" || !imageRef.MatchString(execution.Image) {
+		return errors.New("unsupported or incomplete executor configuration")
+	}
+	if execution.Platform != "linux/amd64" && execution.Platform != "linux/arm64" {
+		return fmt.Errorf("unsupported Linux execution platform %q", execution.Platform)
+	}
+	if execution.CPUs <= 0 || math.IsNaN(execution.CPUs) || math.IsInf(execution.CPUs, 0) || execution.CPUs > 1024 || math.Round(execution.CPUs*1e9) < 1 || execution.MemoryMB < 256 || execution.MemoryMB > 1<<20 {
+		return errors.New("CPU and memory limits must be positive and memory must be at least 256 MiB")
+	}
+	if execution.Network.Mode != "deny" && execution.Network.Mode != "allowlist" {
+		return fmt.Errorf("unsupported network policy %q", execution.Network.Mode)
+	}
+	if execution.Network.Mode == "deny" && len(execution.Network.AllowHosts) != 0 {
+		return errors.New("network deny policy must not declare allow_hosts")
+	}
+	return nil
+}
+
+func engineVersions(ctx context.Context, docker string) (string, string, error) {
+	out, err := run(ctx, docker, []string{"version", "--format", "{{.Client.Version}}|{{.Server.Version}}"}, nil, nil)
+	if err != nil {
+		return "", "", err
+	}
+	parts := strings.SplitN(strings.TrimSpace(string(out)), "|", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", errors.New("Docker client and server versions are required")
+	}
+	return parts[0], parts[1], nil
+}
+
+func verifyResourceCapabilities(ctx context.Context, docker string) error {
+	out, err := run(ctx, docker, []string{"info", "--format", "{{json .}}"}, nil, nil)
+	if err != nil {
+		return fmt.Errorf("inspect Docker resource capabilities: %w", err)
+	}
+	var info struct {
+		MemoryLimit bool `json:"MemoryLimit"`
+		CPUQuota    bool `json:"CpuCfsQuota"`
+		PidsLimit   bool `json:"PidsLimit"`
+	}
+	if err := json.Unmarshal(out, &info); err != nil {
+		return fmt.Errorf("parse Docker resource capabilities: %w", err)
+	}
+	if !info.MemoryLimit || !info.CPUQuota || !info.PidsLimit {
+		return fmt.Errorf("Docker Engine lacks enforceable resource limits (memory=%t cpu_quota=%t pids=%t)", info.MemoryLimit, info.CPUQuota, info.PidsLimit)
+	}
+	return nil
+}
+
+func cleanupContainerByLabel(ctx context.Context, docker, runID string) error {
+	args := []string{"container", "ls", "--all", "--quiet", "--filter", "label=com.altruforge.run=" + runID}
+	out, err := run(ctx, docker, args, nil, nil)
+	if err != nil {
+		return err
+	}
+	ids := strings.Fields(string(out))
+	if len(ids) == 0 {
+		return nil
+	}
+	if len(ids) != 1 {
+		return errors.New("multiple containers carry the invocation's unique ownership label")
+	}
+	label, err := run(ctx, docker, []string{"container", "inspect", "--format", "{{index .Config.Labels \"com.altruforge.run\"}}", ids[0]}, nil, nil)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(label)) != runID {
+		return errors.New("container ownership label does not match this invocation")
+	}
+	_, err = run(ctx, docker, []string{"container", "rm", "--force", ids[0]}, nil, nil)
+	return err
+}
+
+func verifyContainerConfig(ctx context.Context, docker, id, workspace string, identity Identity, env, imageEnv map[string]string) error {
+	format := "{{json .HostConfig}}|{{json .Mounts}}|{{json .Config.Env}}"
+	out, err := run(ctx, docker, []string{"container", "inspect", "--format", format, id}, nil, nil)
+	if err != nil {
+		return err
+	}
+	parts := strings.SplitN(strings.TrimSpace(string(out)), "|", 3)
+	if len(parts) != 3 {
+		return errors.New("Docker returned incomplete worker configuration")
+	}
+	var config struct {
+		NetworkMode  string            `json:"NetworkMode"`
+		NanoCPUs     int64             `json:"NanoCpus"`
+		Memory       int64             `json:"Memory"`
+		PidsLimit    int64             `json:"PidsLimit"`
+		ReadonlyRoot bool              `json:"ReadonlyRootfs"`
+		CapDrop      []string          `json:"CapDrop"`
+		SecurityOpts []string          `json:"SecurityOpt"`
+		Tmpfs        map[string]string `json:"Tmpfs"`
+	}
+	if err := json.Unmarshal([]byte(parts[0]), &config); err != nil {
+		return fmt.Errorf("parse worker host configuration: %w", err)
+	}
+	var mounts []struct {
+		Type        string `json:"Type"`
+		Source      string `json:"Source"`
+		Destination string `json:"Destination"`
+		RW          bool   `json:"RW"`
+	}
+	if err := json.Unmarshal([]byte(parts[1]), &mounts); err != nil {
+		return fmt.Errorf("parse worker mounts: %w", err)
+	}
+	var workerEnv []string
+	if err := json.Unmarshal([]byte(parts[2]), &workerEnv); err != nil {
+		return fmt.Errorf("parse worker environment: %w", err)
+	}
+	wantCPUs := int64(math.Round(identity.CPUs * 1e9))
+	wantMemory := int64(identity.MemoryMB) * 1024 * 1024
+	if config.NetworkMode != "none" || config.NanoCPUs != wantCPUs || config.Memory != wantMemory || config.PidsLimit != 256 || !config.ReadonlyRoot {
+		return errors.New("Docker did not apply the requested network, CPU, memory, PID, or read-only-root setting")
+	}
+	if !contains(config.CapDrop, "ALL") || !contains(config.SecurityOpts, "no-new-privileges:true") || !strings.Contains(config.Tmpfs["/tmp"], "noexec") || !strings.Contains(config.Tmpfs["/tmp"], "nosuid") {
+		return errors.New("Docker did not apply the requested privilege or temporary-filesystem restrictions")
+	}
+	if len(mounts) != 1 || mounts[0].Type != "bind" || mounts[0].Destination != containerWorkDir || !mounts[0].RW || !samePath(mounts[0].Source, workspace) {
+		return errors.New("worker does not have exactly the dedicated workspace as its only host bind mount")
+	}
+	wantEnv := make(map[string]string, len(imageEnv)+len(env)+3)
+	for key, value := range imageEnv {
+		wantEnv[key] = value
+	}
+	wantEnv["HOME"] = "/tmp/home"
+	wantEnv["LANG"] = "C.UTF-8"
+	if _, hasImagePath := wantEnv["PATH"]; !hasImagePath {
+		wantEnv["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	}
+	for key, value := range env {
+		wantEnv[key] = value
+	}
+	actualEnv := make(map[string]string, len(workerEnv))
+	for _, entry := range workerEnv {
+		key, value, ok := strings.Cut(entry, "=")
+		if !ok {
+			return errors.New("worker environment contains malformed or duplicate variables")
+		}
+		if _, exists := actualEnv[key]; exists {
+			return errors.New("worker environment contains malformed or duplicate variables")
+		}
+		actualEnv[key] = value
+	}
+	if len(actualEnv) != len(wantEnv) {
+		return errors.New("worker environment differs from the filtered environment")
+	}
+	for key, value := range actualEnv {
+		if expected, ok := wantEnv[key]; !ok || expected != value {
+			return errors.New("worker environment contains an undeclared variable")
+		}
+	}
+	return nil
+}
+
+func readImageEnvironment(ctx context.Context, docker, image string) (map[string]string, error) {
+	out, err := run(ctx, docker, []string{"image", "inspect", "--format", "{{json .Config.Env}}", image}, nil, nil)
+	if err != nil {
+		return nil, fmt.Errorf("inspect pinned image environment: %w", err)
+	}
+	var entries []string
+	if err := json.Unmarshal(out, &entries); err != nil {
+		return nil, fmt.Errorf("parse pinned image environment: %w", err)
+	}
+	env := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		key, value, ok := strings.Cut(entry, "=")
+		if !ok || !envNamePattern.MatchString(key) || secretName.MatchString(key) || imageRestrictedEnvName(key) {
+			return nil, errors.New("pinned image declares an invalid or sensitive environment variable")
+		}
+		if _, exists := env[key]; exists {
+			return nil, fmt.Errorf("pinned image declares duplicate environment variable %q", key)
+		}
+		env[key] = value
+	}
+	return env, nil
+}
+
+func imageRestrictedEnvName(name string) bool {
+	switch strings.ToUpper(name) {
+	case "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "SSH_AUTH_SOCK":
+		return true
+	default:
+		return false
+	}
+}
+
+func contains(values []string, value string) bool {
+	for _, candidate := range values {
+		if candidate == value {
+			return true
+		}
+	}
+	return false
+}
+
+func restrictedEnvName(name string) bool {
+	name = strings.ToUpper(name)
+	switch name {
+	case "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "SSH_AUTH_SOCK", "HOME", "PATH", "LANG":
+		return true
+	default:
+		return false
+	}
+}
+
+func samePath(a, b string) bool {
+	a = filepath.Clean(a)
+	b = filepath.Clean(b)
+	if os.PathSeparator == '\\' {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func validateWorkspace(path string) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return fmt.Errorf("resolve workspace: %w", err)
+	}
+	if filepath.Clean(abs) != filepath.Clean(resolved) {
+		return errors.New("workspace path must not resolve through a symlink")
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("workspace is not a directory")
+	}
+	if strings.ContainsAny(resolved, ",\x00") {
+		return errors.New("workspace path contains unsupported Docker mount syntax")
+	}
+	return nil
+}
+
+func validateArgv(argv []string) error {
+	if len(argv) == 0 || len(argv) > 128 {
+		return errors.New("command argv must contain between 1 and 128 arguments")
+	}
+	total := 0
+	for _, arg := range argv {
+		if arg == "" || strings.ContainsRune(arg, '\x00') {
+			return errors.New("command argv contains an empty or invalid argument")
+		}
+		if len(arg) > 32<<10 {
+			return errors.New("command argument exceeds 32 KiB")
+		}
+		total += len(arg)
+		if total > 1<<20 {
+			return errors.New("command argv exceeds 1 MiB")
+		}
+	}
+	return nil
+}
+
+func validateEnvironment(env map[string]string) error {
+	if len(env) > 64 {
+		return errors.New("too many worker environment variables")
+	}
+	total := 0
+	for key, value := range env {
+		if !envNamePattern.MatchString(key) || secretName.MatchString(key) || restrictedEnvName(key) {
+			return fmt.Errorf("refusing unsafe or secret-like environment variable %q", key)
+		}
+		if strings.ContainsRune(value, '\x00') || len(value) > 32<<10 {
+			return fmt.Errorf("environment value for %q is invalid or too large", key)
+		}
+		total += len(key) + len(value)
+		if total > 1<<20 {
+			return errors.New("worker environment exceeds 1 MiB")
+		}
+	}
+	return nil
+}
+
+func redactLogs(logs string, env map[string]string) string {
+	logs = redactPattern.ReplaceAllString(logs, "$1[REDACTED]")
+	logs = knownSecret.ReplaceAllString(logs, "[REDACTED]")
+	for _, value := range env {
+		if value != "" {
+			logs = strings.ReplaceAll(logs, value, "[REDACTED]")
+		}
+	}
+	return logs
+}
+
+func redactArgv(argv []string, env map[string]string) []string {
+	redacted := make([]string, len(argv))
+	redactNext := false
+	for i, arg := range argv {
+		if redactNext {
+			redacted[i] = "[REDACTED]"
+			redactNext = false
+			continue
+		}
+		redacted[i] = redactLogs(arg, env)
+		redactNext = secretArgFlag.MatchString(arg)
+	}
+	return redacted
+}
+
+func maxRedactionWindow(env map[string]string) int {
+	max := 64 << 10
+	for _, value := range env {
+		if len(value) > max {
+			max = len(value)
+		}
+	}
+	return max
+}
+
+func (e Executor) docker() string {
+	if e.Docker != "" {
+		return e.Docker
+	}
+	return "docker"
+}
+
+func (e Executor) maxLogBytes() int {
+	if e.MaxLogBytes <= 0 || e.MaxLogBytes > 16<<20 {
+		return defaultMaxLogBytes
+	}
+	return e.MaxLogBytes
+}
+
+func run(ctx context.Context, binary string, args []string, stdout io.Writer, stderr io.Writer) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, binary, args...)
+	var output bytes.Buffer
+	if stdout == nil {
+		cmd.Stdout = &output
+	} else {
+		cmd.Stdout = stdout
+	}
+	if stderr == nil {
+		if stdout == nil {
+			cmd.Stderr = &output
+		} else {
+			cmd.Stderr = stdout
+		}
+	} else {
+		cmd.Stderr = stderr
+	}
+	if err := cmd.Run(); err != nil {
+		return output.Bytes(), err
+	}
+	return output.Bytes(), nil
+}
+
+type limitedBuffer struct {
+	buf       bytes.Buffer
+	max       int
+	truncated bool
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if b.max <= b.buf.Len() {
+		return len(p), nil
+	}
+	remaining := b.max - b.buf.Len()
+	if len(p) > remaining {
+		_, _ = b.buf.Write(p[:remaining])
+		b.truncated = true
+	} else {
+		_, _ = b.buf.Write(p)
+	}
+	return len(p), nil
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	// Environment ordering is not semantically significant, but stable CLI
+	// arguments keep diagnostics and tests deterministic.
+	sort.Strings(keys)
+	return keys
+}
+
+var jsonUnmarshal = func(data []byte, v any) error { return json.Unmarshal(data, v) }
+
+var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

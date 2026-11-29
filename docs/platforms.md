@@ -6,9 +6,9 @@ Altruforge's first public MVP must run on Windows, macOS, and Linux. The initial
 
 | Host target | CLI release target | Codex command sandbox route | Verification status |
 | --- | --- | --- | --- |
-| Windows 11 | amd64 | Codex native Windows sandbox with a least-privilege permission profile when using PowerShell; WSL2 uses the Linux sandbox. A separate Docker verifier remains a possible route. | Vendor documentation reviewed; not exercised for MVP-01. |
-| macOS supported by the selected Codex release | arm64 and amd64 | Codex native Seatbelt sandbox with a least-privilege permission profile. A separate Docker verifier remains a possible route. | Vendor documentation reviewed; not exercised for MVP-01. |
-| Linux | amd64 and arm64 | Codex native bubblewrap/seccomp sandbox with a least-privilege permission profile; a separate Docker verifier is possible. | Partial prototype observed on Arch Linux x86_64 only; no Ubuntu 24.04 reference-host run or end-to-end Altruforge runtime. |
+| Windows 11 | amd64 | Codex native Windows sandbox with a least-privilege permission profile when using PowerShell; WSL2 uses the Linux sandbox. Docker Desktop Linux containers are the executor route. | Windows MXC Codex boundary research passed for MVP-01; live Docker executor integration not tested. |
+| macOS supported by the selected Codex release | arm64 and amd64 | Codex native Seatbelt sandbox with a least-privilege permission profile. Docker Desktop Linux containers are the executor route. | Not exercised; MVP-01 issue closure waiver does not certify macOS or the executor. |
+| Linux | amd64 and arm64 | Codex native bubblewrap/seccomp sandbox with a least-privilege permission profile; Docker Engine CLI runs verification containers. | Codex boundary research and Docker executor integration observed on Arch Linux x86_64 only; no Ubuntu 24.04 reference-host run or end-to-end Altruforge runtime. |
 
 Ubuntu 24.04 amd64 is the initial Linux reference environment. Other distributions and architectures require declared evidence before being described as verified. Windows arm64 is a later target unless the complete dependency chain is demonstrated.
 

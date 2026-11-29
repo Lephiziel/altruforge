@@ -9,6 +9,21 @@ permissions:
   contents: read
 
 jobs:
+  executor-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Verify Docker Engine availability
+        run: docker info
+      - name: Exercise controlled executor against Docker Engine
+        env:
+          ALTRUFORGE_DOCKER_INTEGRATION: '1'
+        run: go test ./internal/executor -run TestDockerIntegrationRunAndCancellation -count=1 -v
+
   application:
     strategy:
       fail-fast: false
