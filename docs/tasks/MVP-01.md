@@ -41,7 +41,7 @@ See [MVP-01 boundary evidence](../evidence/MVP-01-boundary.md). Linux evidence i
 
 - Issue: [#3](https://github.com/Lephiziel/altruforge/issues/3).
 - Branch: `research/mvp-01-boundary-evidence`.
-- Probe source revision: `f764ae4`; the Windows evidence used Codex CLI `0.171.0` on the environment recorded in [the evidence report](../evidence/MVP-01-boundary.md). Documentation status update is in the current PR revision.
+- Probe source revision: `f764ae4` for the initial platform trials; the review-fixed app-server client was then retested on Windows with Codex CLI `0.171.0` as recorded in [the evidence report](../evidence/MVP-01-boundary.md). Documentation status update is in the current PR revision.
 
 ### Resulting behavior and changes
 
@@ -59,6 +59,7 @@ This change records actual Linux and Windows provider, app-server v2, native san
 | Restricted Docker container canaries | Docker Engine 29.10.0, Linux/amd64 | Host canaries, Docker socket, network, and writes inaccessible under the recorded limits. Not connected to Codex tools. |
 | Windows MXC compatibility and strict-profile boundary | Windows 11 Pro build 26200.9974/AMD64, VirtualBox 7.2.22, Codex CLI 0.171.0, Python 3.14.10 | Documented MXC command returned `MXC_OK`/exit 0. Non-elevated app-server v2 turn completed under `workspace-only` (`:root = deny`); direct/child canary reads denied and environment marker absent in command/child. |
 | Windows cancellation and checkpoint recovery | Same Windows/MXC environment | PASS from a non-elevated user session: full tool job interrupted; turn status `interrupted`; child PID stopped; workspace checkpoint marker survived; fresh app-server resumed the thread and external checkpoint (`resumed`). Temporary probe only, not production runtime. |
+| App-server client regression tests | Linux, Python 3.14.10 | PASS, four `unittest` tests: notification retained across RPC response; failed terminal status does not mark interruption; mismatched thread/turn rejected; expected completion statuses accepted. |
 | Windows WSL2 route availability and recovery | Windows 11 Pro VM in VirtualBox 7.2.22 | WSL optional features remain disabled after a prior enable/restart entered Automatic Repair. Elevated read-only queries confirmed both are `Disabled`; `wsl.exe --status` reported WSL is not installed; `--version` and `--list --quiet` timed out. No feature state changed and no WSL distribution was installed; the successful Windows boundary used MXC instead. |
 | `npx --yes markdownlint-cli2 '**/*.md'` (markdownlint-cli2 0.24.2) | Linux | PASS, 61 files, zero issues. |
 | Documentation workflow's pinned `check-jsonschema==0.39.0` schema/fixture commands | Linux, Python 3.14.10 | PASS for all schemas and project, report, event, and lease fixtures. |

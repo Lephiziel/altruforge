@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import deque
 import json
 import os
 import queue
@@ -40,6 +41,41 @@ def persist_checkpoint(path: Path, state: dict[str, Any]) -> None:
             os.close(directory_fd)
 
 
+def validate_turn_completion(
+    params: dict[str, Any],
+    thread_id: str,
+    turn_id: str,
+    interrupt_requested: bool,
+) -> str:
+    if params.get("threadId") != thread_id:
+        raise RuntimeError("turn/completed notification has an unexpected thread id")
+    turn = params.get("turn")
+    if not isinstance(turn, dict) or turn.get("id") != turn_id:
+        raise RuntimeError("turn/completed notification has an unexpected turn id")
+    status = turn.get("status")
+    expected = "interrupted" if interrupt_requested else "completed"
+    if status != expected:
+        raise RuntimeError(
+            f"expected turn status {expected!r}, observed {status!r}"
+        )
+    return status
+
+
+def accept_turn_completion(
+    checkpoint_state: dict[str, Any],
+    params: dict[str, Any],
+    thread_id: str,
+    turn_id: str,
+    interrupt_requested: bool,
+) -> str:
+    status = validate_turn_completion(
+        params, thread_id, turn_id, interrupt_requested
+    )
+    if interrupt_requested:
+        checkpoint_state["status"] = "interrupted"
+    return status
+
+
 class AppServer:
     def __init__(self, cwd: Path) -> None:
         codex_executable = os.environ.get("MVP01_CODEX_EXECUTABLE", "codex")
@@ -54,6 +90,8 @@ class AppServer:
         assert self.process.stdin is not None
         assert self.process.stdout is not None
         self.messages: queue.Queue[dict[str, Any] | None] = queue.Queue()
+        self.pending_notifications: deque[dict[str, Any]] = deque()
+        self.pending_responses: dict[int, dict[str, Any]] = {}
         self.reader = threading.Thread(
             target=read_messages,
             args=(self.process.stdout, self.messages),
@@ -73,18 +111,51 @@ class AppServer:
         request_id = self.next_id
         self.next_id += 1
         self.send({"id": request_id, "method": method, "params": params})
+        pending = self.pending_responses.pop(request_id, None)
+        if pending is not None:
+            return self._response_result(pending)
         deadline = time.monotonic() + timeout
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError(f"timed out waiting for {method}")
-            message = self.messages.get(timeout=remaining)
+            try:
+                message = self.messages.get(timeout=remaining)
+            except queue.Empty as error:
+                raise TimeoutError(f"timed out waiting for {method}") from error
             if message is None:
                 raise RuntimeError("app-server closed its output")
             if message.get("id") == request_id:
-                if "error" in message:
-                    raise RuntimeError(json.dumps(message["error"]))
-                return message["result"]
+                return self._response_result(message)
+            if "id" in message:
+                self.pending_responses[message["id"]] = message
+            else:
+                self.pending_notifications.append(message)
+
+    @staticmethod
+    def _response_result(message: dict[str, Any]) -> dict[str, Any]:
+        if "error" in message:
+            raise RuntimeError(json.dumps(message["error"]))
+        if "result" not in message:
+            raise RuntimeError("app-server response has neither result nor error")
+        return message["result"]
+
+    def next_notification(self, timeout: float) -> dict[str, Any] | None:
+        if self.pending_notifications:
+            return self.pending_notifications.popleft()
+
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise queue.Empty
+            message = self.messages.get(timeout=remaining)
+            if message is None:
+                return None
+            if "id" in message:
+                self.pending_responses[message["id"]] = message
+                continue
+            return message
 
     def stop(self) -> None:
         self.process.terminate()
@@ -235,7 +306,7 @@ def main() -> int:
                 print("interrupt=REQUESTED")
 
             try:
-                message = server.messages.get(timeout=0.2)
+                message = server.next_notification(timeout=0.2)
             except queue.Empty:
                 continue
             if message is None:
@@ -254,10 +325,15 @@ def main() -> int:
                 elif item.get("type") == "agentMessage":
                     print("agent_message=" + item.get("text", "").strip())
             if method == "turn/completed":
-                status = params.get("turn", {}).get("status", "unknown")
-                print("turn_status=" + str(status))
+                status = accept_turn_completion(
+                    checkpoint_state,
+                    params,
+                    thread_id,
+                    turn_id,
+                    interrupt_requested=interrupted,
+                )
+                print("turn_status=" + status)
                 if interrupted and args.checkpoint:
-                    checkpoint_state["status"] = "interrupted"
                     persist_checkpoint(args.checkpoint, checkpoint_state)
                     print("checkpoint_status=interrupted")
                 break
