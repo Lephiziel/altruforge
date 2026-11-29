@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -125,6 +126,9 @@ func Load(r io.Reader, repoRoot, baseCommit string, contributor ContributorLimit
 	if err = inspectNode(&root, 0); err != nil {
 		return nil, err
 	}
+	if err = validateNodeType(root.Content[0], reflect.TypeOf(Manifest{}), ""); err != nil {
+		return nil, err
+	}
 	if err = validateRequired(root.Content[0], ""); err != nil {
 		return nil, err
 	}
@@ -190,6 +194,12 @@ func inspectNode(n *yaml.Node, depth int) error {
 		seen := map[string]bool{}
 		for i := 0; i < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
+			if k.Kind != yaml.ScalarNode || k.Tag != "!!str" {
+				return fmt.Errorf("mapping key at line %d must be a string scalar", k.Line)
+			}
+			if err := inspectNode(k, depth+1); err != nil {
+				return err
+			}
 			if k.Value == "<<" {
 				return errors.New("YAML merge keys are not supported")
 			}
@@ -206,6 +216,67 @@ func inspectNode(n *yaml.Node, depth int) error {
 			if err := inspectNode(c, depth+1); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// validateNodeType prevents YAML nulls and implicit scalar coercions from silently
+// becoming Go zero values. The Go struct tags define the accepted manifest shape.
+func validateNodeType(n *yaml.Node, typ reflect.Type, path string) error {
+	if typ.Kind() == reflect.Pointer {
+		typ = typ.Elem()
+	}
+	if n.Tag == "!!null" {
+		return fmt.Errorf("%s must not be null", path)
+	}
+	switch typ.Kind() {
+	case reflect.Struct:
+		if n.Kind != yaml.MappingNode {
+			return fmt.Errorf("%s must be a mapping", path)
+		}
+		fields := make(map[string]reflect.Type, typ.NumField())
+		for i := 0; i < typ.NumField(); i++ {
+			f := typ.Field(i)
+			name := strings.Split(f.Tag.Get("yaml"), ",")[0]
+			if name != "" && name != "-" {
+				fields[name] = f.Type
+			}
+		}
+		for i := 0; i < len(n.Content); i += 2 {
+			key, value := n.Content[i], n.Content[i+1]
+			field, ok := fields[key.Value]
+			if !ok { // KnownFields reports unknown fields with a more precise decoder error.
+				continue
+			}
+			if err := validateNodeType(value, field, joinPath(path, key.Value)); err != nil {
+				return err
+			}
+		}
+	case reflect.Slice:
+		if n.Kind != yaml.SequenceNode {
+			return fmt.Errorf("%s must be a sequence", path)
+		}
+		for i, item := range n.Content {
+			if err := validateNodeType(item, typ.Elem(), fmt.Sprintf("%s[%d]", path, i)); err != nil {
+				return err
+			}
+		}
+	case reflect.String:
+		if n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
+			return fmt.Errorf("%s must be a string", path)
+		}
+	case reflect.Bool:
+		if n.Kind != yaml.ScalarNode || n.Tag != "!!bool" {
+			return fmt.Errorf("%s must be a boolean", path)
+		}
+	case reflect.Int:
+		if n.Kind != yaml.ScalarNode || n.Tag != "!!int" {
+			return fmt.Errorf("%s must be an integer", path)
+		}
+	case reflect.Float32, reflect.Float64:
+		if n.Kind != yaml.ScalarNode || (n.Tag != "!!int" && n.Tag != "!!float") {
+			return fmt.Errorf("%s must be a number", path)
 		}
 	}
 	return nil
