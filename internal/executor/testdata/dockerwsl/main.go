@@ -1,7 +1,7 @@
-// Command dockerwsl adapts Windows bind-mount source paths for a Linux Docker
-// Engine hosted in the same machine's WSL2 VM. It is used only by the Windows
-// live-integration workflow; production Docker Desktop uses its own path
-// translation.
+// Command dockerwsl adapts Windows bind-mount source paths and runs the Linux
+// Docker CLI inside the same machine's WSL2 guest. It is used only by the
+// Windows live-integration workflow; production Docker Desktop uses its own
+// path translation.
 package main
 
 import (
@@ -16,9 +16,9 @@ import (
 )
 
 func main() {
-	docker, err := exec.LookPath("docker.exe")
+	wsl, err := exec.LookPath("wsl.exe")
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "find Windows Docker CLI:", err)
+		fmt.Fprintln(os.Stderr, "find WSL CLI:", err)
 		os.Exit(127)
 	}
 	args := os.Args[1:]
@@ -43,19 +43,21 @@ func main() {
 		fmt.Fprintln(os.Stderr, "configure Docker CLI process job:", err)
 		os.Exit(127)
 	}
-	command := exec.Command(docker, args...)
+	wslArgs := []string{"-d", "altruforge", "-u", "root", "--", "env", "-u", "DOCKER_HOST", "docker"}
+	wslArgs = append(wslArgs, args...)
+	command := exec.Command(wsl, wslArgs...)
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
 	command.Stdin = os.Stdin
 	if err := command.Start(); err != nil {
-		fmt.Fprintln(os.Stderr, "start Windows Docker CLI:", err)
+		fmt.Fprintln(os.Stderr, "start WSL Docker CLI:", err)
 		os.Exit(127)
 	}
 	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(command.Process.Pid))
 	if err != nil {
 		_ = command.Process.Kill()
 		_ = command.Wait()
-		fmt.Fprintln(os.Stderr, "open Windows Docker CLI process:", err)
+		fmt.Fprintln(os.Stderr, "open WSL Docker CLI process:", err)
 		os.Exit(127)
 	}
 	assignErr := windows.AssignProcessToJobObject(job, process)
@@ -63,7 +65,7 @@ func main() {
 	if assignErr != nil {
 		_ = command.Process.Kill()
 		_ = command.Wait()
-		fmt.Fprintln(os.Stderr, "assign Windows Docker CLI process to kill-on-close job:", assignErr)
+		fmt.Fprintln(os.Stderr, "assign WSL Docker CLI process to kill-on-close job:", assignErr)
 		os.Exit(127)
 	}
 	if err := command.Wait(); err != nil {

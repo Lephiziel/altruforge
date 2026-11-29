@@ -77,23 +77,14 @@ jobs:
           wsl --terminate altruforge
           wsl -d altruforge -u root -- systemctl enable docker
           wsl -d altruforge -u root -- systemctl start docker
-          $wslAddress = (wsl -d altruforge -u root -- hostname -I).Trim().Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries)[0]
-          if ($wslAddress -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { throw "Could not determine the WSL2 guest IPv4 address: $wslAddress" }
-          $env:DOCKER_HOST = "tcp://${wslAddress}:23750"
-          $ready = $false
-          for ($i = 0; $i -lt 90; $i++) {
-            docker info *> $null
-            if ($LASTEXITCODE -eq 0) { $ready = $true; break }
-            Start-Sleep -Seconds 2
-          }
-          if (-not $ready) {
+          wsl -d altruforge -u root -- docker info
+          if ($LASTEXITCODE -ne 0) {
             wsl -d altruforge -u root -- systemctl status docker --no-pager
             wsl -d altruforge -u root -- journalctl -u docker -n 100 --no-pager
             throw 'WSL2-hosted Docker Engine did not become ready'
           }
-          $serverOS = docker info --format '{{.OSType}}'
+          $serverOS = wsl -d altruforge -u root -- docker info --format '{{.OSType}}'
           if ($serverOS -ne 'linux') { throw "Expected Linux Docker Engine, got $serverOS" }
-          "DOCKER_HOST=$env:DOCKER_HOST" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Build Windows-to-WSL Docker path adapter
         shell: pwsh
         run: go build -o (Join-Path $env:RUNNER_TEMP 'docker-wsl.exe') ./internal/executor/testdata/dockerwsl
