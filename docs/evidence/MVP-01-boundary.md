@@ -3,7 +3,7 @@
 ## Task and revision
 
 - Task: [MVP-01](../tasks/MVP-01.md), issue [#3](https://github.com/Lephiziel/altruforge/issues/3).
-- Evidence collection date: 2026-11-28.
+- Evidence collection dates: 2026-11-28 and 2026-11-29 (post-recovery Windows diagnostics).
 - Repository revision inspected: `a5f2354` (`origin/main`). This record is a partial local observation, not a completed acceptance run.
 - Review: not independently reviewed.
 
@@ -82,9 +82,11 @@ wpeutil reboot
 # Windows reached the sign-in screen after reboot; the maintainer subsequently signed in.
 VBoxManage showvminfo windows11 --details
 # Nested VT-x/AMD-V: enabled
-# Post-recovery WSL probe: wsl.exe --version and wsl.exe --list --quiet timed out;
-# wsl.exe --status failed. Online feature queries reported that elevation is required;
-# no elevated feature-state query completed.
+# Elevated post-recovery diagnostics (Administrator PowerShell, 2026-11-29):
+# Microsoft-Windows-Subsystem-Linux=Disabled; VirtualMachinePlatform=Disabled.
+# DISM /Online /Get-FeatureInfo independently reported State: Disabled for both.
+# wsl.exe --status reported that WSL is not installed; --version and --list --quiet
+# timed out in the bounded probe. No feature state was changed.
 ```
 
 Following the first WSL-feature reboot, Windows entered Automatic Repair. WinRE `SrtTrail.txt` showed one repair attempt, zero identified root causes, and successful diagnostic/cloud-remediation entries; it did not identify a cause. Both WSL features were disabled offline with DISM, after which Windows reached the sign-in screen. This sequence is an observed recovery outcome, not proof that WSL enablement alone caused the repair loop. No reset, restore, or update-uninstall action was performed.
@@ -130,7 +132,7 @@ The committed probe [`scripts/mvp01-boundary-probe.py`](../../scripts/mvp01-boun
 | Environment inheritance controlled | Pass on Linux with `shell_environment_policy.inherit = "core"` | A temporary `MVP01_SENTINEL` variable was absent in both the project command and its child under the custom profile. The initial default `workspace-write` test observed the variable in both processes. |
 | Full app-server job interruption and recoverable state | Pass in temporary Linux prototype; product runtime not certified | `scripts/mvp01-appserver-probe.py` atomically persisted a supervisor test record outside the workspace before `turn/start`, observed `checkpoint.txt`, persisted `interrupt_requested`, sent `turn/interrupt`, and observed turn status `interrupted`. `scripts/mvp01-long-job-probe.py`'s child process disappeared; the marker remained. The app-server process exited; a fresh process resumed the recorded thread with `thread/resume` and advanced the external checkpoint to `resumed`. |
 | Supplementary Docker worker isolation | Pass on Linux, not Codex-integrated | Ran a child process in `alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc` with no network, read-only rootfs, no capabilities, no-new-privileges, 128 MiB, 1 CPU, UID/GID 65534, and only a read-only project mount. Host canaries, child reads, inherited sentinel, and Docker socket were absent/denied; rootfs and project writes failed. This does not establish that Codex tools are routed through Docker. |
-| Windows route and complete boundary | Attempted; boundary not established | Codex ChatGPT login succeeded in the VM. The strict unelevated profile failed closed with `windows unelevated restricted-token sandbox cannot enforce split filesystem read restrictions directly; refusing to run unsandboxed`. After official elevated setup was provisioned for the dedicated `CODEX_HOME` (config selected `sandbox = "elevated"`), app-server `thread/start` failed closed with `elevated Windows sandbox requires effective :root read access`. The profile's root-read denial was not relaxed. WSL2 was unavailable before an attempted enablement: its features were initially disabled, nested VT-x/AMD-V was disabled, and `wsl.exe --version` timed out. Feature enablement completed and requested reboot; Windows then entered Automatic Repair. In WinRE, both WSL features were successfully disabled with DISM; Windows subsequently reached the sign-in screen. Nested VT-x/AMD-V is now enabled. No WSL distribution or sandbox test ran and no user session has been entered since recovery. No project tool ran, so Windows canary, environment, cancellation, and recovery results are unavailable. The Unicode/spaced workspace path was prepared, but this does not count as boundary evidence. |
+| Windows route and complete boundary | Attempted; boundary not established | Codex ChatGPT login succeeded in the VM. The strict unelevated profile failed closed with `windows unelevated restricted-token sandbox cannot enforce split filesystem read restrictions directly; refusing to run unsandboxed`. After official elevated setup was provisioned for the dedicated `CODEX_HOME` (config selected `sandbox = "elevated"`), app-server `thread/start` failed closed with `elevated Windows sandbox requires effective :root read access`. The profile's root-read denial was not relaxed. WSL2 was unavailable before an attempted enablement: its features were initially disabled, nested VT-x/AMD-V was disabled, and `wsl.exe --version` timed out. Feature enablement completed and requested reboot; Windows then entered Automatic Repair. In WinRE, both WSL features were successfully disabled with DISM; Windows subsequently reached the sign-in screen. Nested VT-x/AMD-V is now enabled. Elevated read-only queries on 2026-11-29 confirmed both WSL optional features are `Disabled`; `wsl.exe --status` reported that WSL is not installed, while `--version` and `--list --quiet` timed out. No feature state was changed, no WSL distribution was installed, and no sandbox test ran. No project tool ran, so Windows canary, environment, cancellation, and recovery results are unavailable. The Unicode/spaced workspace path was prepared, but this does not count as boundary evidence. |
 | macOS route and complete boundary | Blocked | macOS host unavailable; Docker Desktop/VM route not exercised. |
 | Linux route and complete boundary | Partial; MVP gate blocked | Temporary app-server v2 and supervisor-probe code exercised tool isolation, cancellation, an external durable test checkpoint, process-tree termination, and fresh-process thread resume. The Altruforge runtime/adapter is not implemented, and Windows/macOS remain untested. |
 
