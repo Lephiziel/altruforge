@@ -55,6 +55,6 @@ Hooks initially consume events for notifications. They cannot override a require
 
 ## Boundary that must be proven
 
-[ADR 0003](adr/0003-execution-and-authentication.md) is evidence-gated. A container by itself does not prove credential separation or cross-platform agent isolation. MVP-01 must establish a supported provider integration and execution path before the product claims that boundary.
+[ADR 0003](adr/0003-execution-and-authentication.md) accepts a documented Codex-native research route on tested Linux and Windows environments; it does not claim a production integration. A container by itself does not prove credential separation or cross-platform agent isolation. The Windows/macOS release matrix and production adapter/supervisor still require implementation and evidence.
 
 See [run lifecycle](../spec/run-lifecycle.md), [coordination](../spec/coordination.md), and [authentication](security/authentication.md).

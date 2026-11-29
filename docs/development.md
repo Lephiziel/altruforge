@@ -62,4 +62,4 @@ The exact required offline commands and handoff are in [MVP-02](tasks/MVP-02.md)
 
 Do not commit runtime databases, workspace clones, run logs, credentials or provider sessions. The MVP-04 store does not by itself integrate run recovery into the CLI or provide provider/session recovery. A working CLI bootstrap is not evidence that provider sign-in, real sandbox boundaries, process-tree termination, or remote publication works.
 
-PR #20 is merged and [Issue #4](https://github.com/Lephiziel/altruforge/issues/4) is closed. MVP-01 evidence is separate and outstanding; dependent gates remain blocked.
+PR #20 is merged and [Issue #4](https://github.com/Lephiziel/altruforge/issues/4) is closed. MVP-01 research evidence is complete under its issue-only macOS waiver; product runtime integration and public macOS release evidence remain separate gates.
