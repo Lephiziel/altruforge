@@ -1,6 +1,6 @@
 # Evidence index
 
-The repository has no complete runtime or cross-platform end-to-end evidence. Individual records may contain partial observations; consult each record's limitations before relying on it.
+The repository has local run-storage implementation evidence and bounded Linux/Windows authentication/execution research evidence. It has no integrated runtime or cross-platform end-to-end evidence. Consult each record's limitations before relying on it.
 
 Add evidence records when a task actually runs. A document describing a scenario is not a record that it passed.
 
