@@ -63,7 +63,7 @@ jobs:
           Invoke-WebRequest "$imageBase/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz" -OutFile $rootfs
           $expected = '8251e27ffff381a4af5f41dcb94d867de3e0d9774a9241908ab34555d99315ea'
           $actual = (Get-FileHash $rootfs -Algorithm SHA256).Hash
-          if ($actual -cne $expected) {
+          if ($actual -ine $expected) {
             Write-Host "Expected rootfs SHA256: $expected"
             Write-Host "Downloaded rootfs SHA256: $actual"
             throw 'Ubuntu WSL2 rootfs checksum verification failed'
