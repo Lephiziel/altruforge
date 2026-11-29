@@ -1,6 +1,6 @@
 # MVP-06 Implement the Codex agent adapter
 
-Status: implementation complete; maintainer review pending.
+Status: implemented in [PR #40](https://github.com/Lephiziel/altruforge/pull/40); maintainer review pending.
 Dependencies: [MVP-01](MVP-01.md), [MVP-02](MVP-02.md), [MVP-04](MVP-04.md)
 
 ## Outcome
