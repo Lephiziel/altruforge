@@ -329,10 +329,13 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 		return result, fmt.Errorf("verify worker isolation settings: %w", err)
 	}
 
+	result = Result{ContainerID: id, Identity: identity, Argv: redactArgv(argv, env), StartedAt: time.Now().UTC()}
 	if _, err := run(ctx, docker, []string{"container", "start", id}, nil, nil); err != nil {
+		result.FinishedAt = time.Now().UTC()
+		result.TimedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
+		result.Canceled = errors.Is(ctx.Err(), context.Canceled)
 		return result, fmt.Errorf("start worker container: %w", err)
 	}
-	result = Result{ContainerID: id, Identity: identity, Argv: redactArgv(argv, env), StartedAt: time.Now().UTC()}
 	waitOutput, waitErr := run(ctx, docker, []string{"container", "wait", id}, nil, nil)
 	result.FinishedAt = time.Now().UTC()
 	if waitErr != nil {

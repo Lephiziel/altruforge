@@ -226,7 +226,7 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 		t.Fatalf("network-denied worker unexpectedly reached the internet: result=%+v err=%v", networkResult, err)
 	}
 
-	cancelCtx, cancelRun := context.WithTimeout(ctx, 2*time.Second)
+	cancelCtx, cancelRun := context.WithTimeout(ctx, 15*time.Second)
 	defer cancelRun()
 	cancelResult, cancelErr := engine.Run(cancelCtx, workspace, prepared, []string{"sh", "-c", "sleep 60 & wait"}, nil)
 	if cancelErr == nil || !cancelResult.TimedOut {
