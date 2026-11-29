@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | Linux | Docker Engine CLI and Linux containers | Local integration on Arch Linux x86_64 / Docker Engine 29.10.0; see MVP-07 task handoff. |
 | Windows | Docker Desktop Linux containers and Docker CLI | Go unit/compile CI only; live Docker boundary and cancellation not exercised. |
-| macOS | Docker Desktop Linux containers and Docker CLI | Go unit/compile CI only; live Docker boundary and cancellation not exercised. |
+| macOS | Docker Desktop Linux containers and Docker CLI; Colima/QEMU CI route | Live executor integration passed on a macOS-hosted arm64 runner with Colima/QEMU (Docker Engine 29.5.2). Docker Desktop itself remains unverified. |
 
 Cross-platform Go CI checks compilation and deterministic tests, not daemon availability or the complete host security boundary. Docker Desktop host-path behavior, cancellation, and process cleanup must be verified on Windows and macOS before those routes are claimed as validated. Native Windows/macOS build containers are out of scope.
 
