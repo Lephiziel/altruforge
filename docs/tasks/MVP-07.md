@@ -38,7 +38,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 
 - Task: MVP-07, [Issue #9](https://github.com/Lephiziel/altruforge/issues/9).
 - Branch: `implementation/mvp-07-executor`.
-- Pull request: added after the implementation branch was pushed.
+- Draft PR: [#41](https://github.com/Lephiziel/altruforge/pull/41), source commit `b549dd6`.
 
 ### Resulting behavior and changes
 
