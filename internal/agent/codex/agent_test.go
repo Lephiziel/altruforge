@@ -1,0 +1,287 @@
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Lephiziel/altruforge/internal/store"
+)
+
+type memoryCheckpoints struct {
+	phases  []string
+	session Session
+}
+
+func (m *memoryCheckpoints) Save(_ context.Context, _ string, s Session, p string) error {
+	m.session = s
+	m.phases = append(m.phases, p)
+	return nil
+}
+
+type fakeClient struct {
+	notes    chan rpcMessage
+	failed   chan error
+	thread   string
+	status   string
+	profile  string
+	resumed  bool
+	calls    []string
+	holdTurn bool
+}
+
+func newFake() *fakeClient {
+	return &fakeClient{notes: make(chan rpcMessage, 8), failed: make(chan error, 1), thread: "thr_test_01", status: "completed", profile: "workspace-only"}
+}
+func (f *fakeClient) notifications() <-chan rpcMessage { return f.notes }
+func (f *fakeClient) failures() <-chan error           { return f.failed }
+func (f *fakeClient) send(any) error                   { return nil }
+func (f *fakeClient) call(_ context.Context, method string, _ any) (json.RawMessage, error) {
+	f.calls = append(f.calls, method)
+	switch method {
+	case "initialize":
+		return json.RawMessage(`{"userAgent":"codex-cli/0.171.0"}`), nil
+	case "thread/start":
+		return json.Marshal(map[string]any{"thread": map[string]string{"id": f.thread}, "activePermissionProfile": map[string]string{"id": f.profile}})
+	case "thread/resume":
+		f.resumed = true
+		return json.Marshal(map[string]any{"thread": map[string]string{"id": f.thread}, "activePermissionProfile": map[string]string{"id": f.profile}})
+	case "turn/start":
+		if f.holdTurn {
+			return json.RawMessage(`{"turn":{"id":"turn_test_01"}}`), nil
+		}
+		f.notes <- rpcMessage{Method: "item/agentMessage/delta", Params: json.RawMessage(`{"delta":"safe reply"}`)}
+		f.notes <- rpcMessage{Method: "turn/completed", Params: json.RawMessage(`{"threadId":"` + f.thread + `","turn":{"id":"turn_test_01","status":"` + f.status + `"}}`)}
+		return json.RawMessage(`{"turn":{"id":"turn_test_01"}}`), nil
+	case "turn/interrupt":
+		f.notes <- rpcMessage{Method: "turn/completed", Params: json.RawMessage(`{"threadId":"` + f.thread + `","turn":{"id":"turn_test_01","status":"interrupted"}}`)}
+		return json.RawMessage(`{}`), nil
+	default:
+		return json.RawMessage(`{}`), nil
+	}
+}
+
+func TestCancellationInterruptsAndPersistsBeforeNonSuccess(t *testing.T) {
+	f := newFake()
+	f.holdTurn = true
+	cp := &memoryCheckpoints{}
+	req := testRequest()
+	req.Budget = 25 * time.Millisecond
+	_, err := testAgent(f, cp).Run(context.Background(), req, nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("cancellation result: %v", err)
+	}
+	if !reflect.DeepEqual(cp.phases, []string{"session", "interrupt_requested", "interrupted"}) {
+		t.Fatalf("checkpoint order: %#v", cp.phases)
+	}
+	if !contains(f.calls, "turn/interrupt") {
+		t.Fatalf("interrupt not sent: %#v", f.calls)
+	}
+}
+
+func contains(values []string, expected string) bool {
+	for _, v := range values {
+		if v == expected {
+			return true
+		}
+	}
+	return false
+}
+
+func testAgent(f *fakeClient, cp CheckpointWriter) *Agent {
+	return &Agent{Checkpoints: cp, VersionCheck: func(context.Context, string) (string, error) { return SupportedCLIVersion, nil }, StartServer: func(context.Context, string, string) (client, func(), error) { return f, func() {}, nil }}
+}
+func testRequest() Request {
+	return Request{RunID: "run_0123456789abcdef0123456789abcdef", WorkDir: "/workspace", Prompt: "do task", Budget: time.Second}
+}
+
+func TestAgentContractFixture(t *testing.T) {
+	fixture, err := os.ReadFile(filepath.Join("testdata", "v2-turn.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := 0
+	for _, line := range bytesLines(fixture) {
+		var m rpcMessage
+		if json.Unmarshal(line, &m) != nil {
+			t.Fatalf("invalid fixture line %d", lines+1)
+		}
+		lines++
+	}
+	if lines != 8 {
+		t.Fatalf("fixture has %d protocol messages", lines)
+	}
+	f := newFake()
+	cp := &memoryCheckpoints{}
+	var events []Event
+	session, err := testAgent(f, cp).Run(context.Background(), testRequest(), func(e Event) { events = append(events, e) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.ThreadID != f.thread || cp.session != session || !reflect.DeepEqual(cp.phases, []string{"session"}) {
+		t.Fatalf("session/checkpoint mismatch: %#v %#v", session, cp)
+	}
+	if !reflect.DeepEqual(events, []Event{{Kind: Message, Text: "safe reply"}, {Kind: Finished}}) {
+		t.Fatalf("unexpected user events: %#v", events)
+	}
+}
+
+func bytesLines(b []byte) [][]byte {
+	var out [][]byte
+	start := 0
+	for i, c := range b {
+		if c == '\n' {
+			if i > start {
+				out = append(out, b[start:i])
+			}
+			start = i + 1
+		}
+	}
+	if start < len(b) {
+		out = append(out, b[start:])
+	}
+	return out
+}
+
+func TestResumeUsesSafeThreadReference(t *testing.T) {
+	f := newFake()
+	cp := &memoryCheckpoints{}
+	req := testRequest()
+	req.Resume = &Session{ThreadID: f.thread}
+	if _, err := testAgent(f, cp).Run(context.Background(), req, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !f.resumed {
+		t.Fatal("thread/resume was not called")
+	}
+}
+
+func TestAgentFailsClosedOnProfileOrTerminalFailure(t *testing.T) {
+	f := newFake()
+	f.profile = ":workspace"
+	if _, err := testAgent(f, &memoryCheckpoints{}).Run(context.Background(), testRequest(), nil); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("wrong profile result: %v", err)
+	}
+	f = newFake()
+	f.status = "failed"
+	if _, err := testAgent(f, &memoryCheckpoints{}).Run(context.Background(), testRequest(), nil); err == nil {
+		t.Fatal("failed turn reported success")
+	}
+}
+
+func TestAgentFailsClosedOnMalformedCompletionAndProcessDeath(t *testing.T) {
+	f := newFake()
+	f.holdTurn = true
+	f.notes = make(chan rpcMessage, 1)
+	f.notes <- rpcMessage{Method: "turn/completed", Params: json.RawMessage(`{"threadId":"wrong","turn":{"id":"turn_test_01","status":"completed"}}`)}
+	if _, err := testAgent(f, &memoryCheckpoints{}).Run(context.Background(), testRequest(), nil); err == nil {
+		t.Fatal("mismatched completion reported success")
+	}
+	f = newFake()
+	f.holdTurn = true
+	f.failed <- io.EOF
+	if _, err := testAgent(f, &memoryCheckpoints{}).Run(context.Background(), testRequest(), nil); !errors.Is(err, ErrProcess) {
+		t.Fatalf("process death result: %v", err)
+	}
+}
+
+type nopWriteCloser struct{}
+
+func (nopWriteCloser) Write(p []byte) (int, error) { return len(p), nil }
+func (nopWriteCloser) Close() error                { return nil }
+
+type stringReadCloser struct{ *strings.Reader }
+
+func (stringReadCloser) Close() error { return nil }
+
+func TestWireRejectsMalformedAndTruncatedJSONLines(t *testing.T) {
+	for _, input := range []string{"{bad}\n", "{\"id\":1"} {
+		w := newWire(nopWriteCloser{}, stringReadCloser{strings.NewReader(input)})
+		select {
+		case err := <-w.failures():
+			if err == nil {
+				t.Fatal("expected protocol failure")
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("stream parser hung for %q", input)
+		}
+	}
+}
+
+func TestAgentRejectsUnsupportedVersionBeforeStarting(t *testing.T) {
+	started := false
+	a := &Agent{Checkpoints: &memoryCheckpoints{}, VersionCheck: func(context.Context, string) (string, error) { return "0.172.0", nil }, StartServer: func(context.Context, string, string) (client, func(), error) { started = true; return nil, nil, nil }}
+	if _, err := a.Run(context.Background(), testRequest(), nil); !errors.Is(err, ErrUnsupported) || started {
+		t.Fatalf("version gate failed: started=%t err=%v", started, err)
+	}
+}
+
+func TestErrorClassificationDoesNotLeakProviderText(t *testing.T) {
+	for _, tc := range []struct {
+		message string
+		want    error
+	}{{"please login", ErrAuthentication}, {"quota exceeded", ErrQuota}, {"private payload", nil}} {
+		err := classifyError(&rpcError{Code: 401, Message: tc.message, Data: json.RawMessage(`{"secret":"never expose"}`)})
+		if tc.want != nil && !errors.Is(err, tc.want) {
+			t.Fatalf("%q: %v", tc.message, err)
+		}
+		if containsSecret(err.Error()) {
+			t.Fatalf("provider detail leaked: %v", err)
+		}
+	}
+}
+func containsSecret(s string) bool { return s == "private payload" || s == "never expose" }
+
+func TestStoreCheckpointRoundTripContainsOnlySafeReference(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "run.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	id := "run_0123456789abcdef0123456789abcdef"
+	if _, err = s.Create(ctx, id, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	w := StoreCheckpointWriter{Store: s}
+	if err = w.Save(ctx, id, Session{ThreadID: "thr_safe_01"}, "session"); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := SessionFromRun(run)
+	if err != nil || got.ThreadID != "thr_safe_01" {
+		t.Fatalf("round trip: %#v %v", got, err)
+	}
+	if string(run.Checkpoint) == "" || containsSecret(string(run.Checkpoint)) {
+		t.Fatalf("unexpected checkpoint content: %s", run.Checkpoint)
+	}
+}
+
+// Set ALTRUFORGE_CODEX_LIVE=1 explicitly to spend one real provider turn.
+func TestLiveAppServerSmoke(t *testing.T) {
+	if os.Getenv("ALTRUFORGE_CODEX_LIVE") != "1" {
+		t.Skip("budgeted live-provider test is opt-in")
+	}
+	dir := t.TempDir()
+	if out, err := exec.Command("git", "init", "--quiet", dir).CombinedOutput(); err != nil {
+		t.Fatalf("initialize temporary workspace: %v: %s", err, out)
+	}
+	cp := &memoryCheckpoints{}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	_, err := (&Agent{Checkpoints: cp}).Run(ctx, Request{RunID: "run_0123456789abcdef0123456789abcdef", WorkDir: dir, Prompt: "Reply exactly MVP06_APPSERVER_OK. Do not call tools or inspect files.", Budget: 40 * time.Second}, nil)
+	if err != nil {
+		t.Fatalf("live app-server smoke failed: %v", err)
+	}
+}

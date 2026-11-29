@@ -1,0 +1,8 @@
+{"method":"initialize","id":1,"params":{"clientInfo":{"name":"altruforge","title":"Altruforge","version":"0.1.0"}}}
+{"id":1,"result":{"userAgent":"codex-cli/0.171.0"}}
+{"method":"thread/start","id":2,"params":{"cwd":"/workspace"}}
+{"id":2,"result":{"thread":{"id":"thr_fixture_01"},"activePermissionProfile":{"id":"workspace-only"}}}
+{"method":"turn/start","id":3,"params":{"threadId":"thr_fixture_01","input":[{"type":"text","text":"fixture prompt"}]}}
+{"id":3,"result":{"turn":{"id":"turn_fixture_01"}}}
+{"method":"item/agentMessage/delta","params":{"delta":"fixture reply"}}
+{"method":"turn/completed","params":{"threadId":"thr_fixture_01","turn":{"id":"turn_fixture_01","status":"completed"}}}
