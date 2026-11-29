@@ -1,12 +1,10 @@
 package executor
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -177,7 +175,6 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	engine := Executor{Docker: os.Getenv("ALTRUFORGE_DOCKER_CLI"), MaxLogBytes: 4096}
-	t.Setenv("HOST_ONLY", "host-canary-not-inherited")
 	storePath := filepath.Join(t.TempDir(), "executor checkpoint.sqlite")
 	runStore, err := store.Open(storePath)
 	if err != nil {
@@ -187,16 +184,6 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	runID := "run_" + strings.Repeat("0", 32)
 	if _, err := runStore.Create(ctx, runID, time.Hour); err != nil {
 		t.Fatal(err)
-	}
-	probeCtx, probeCancel := context.WithTimeout(ctx, 45*time.Second)
-	probe := exec.CommandContext(probeCtx, engine.docker(), "version", "--format", "{{.Client.Version}}|{{.Server.Version}}")
-	var probeOutput bytes.Buffer
-	probe.Stdout = &probeOutput
-	probe.Stderr = &probeOutput
-	probeErr := probe.Run()
-	probeCancel()
-	if probeErr != nil {
-		t.Fatalf("direct Docker version probe after opening the run store failed: %v; output=%q", probeErr, probeOutput.String())
 	}
 	checkpointErr := errors.New("disk full")
 	if _, err := engine.Prepare(ctx, testExecution(), func(context.Context, Identity) error { return checkpointErr }); !errors.Is(err, checkpointErr) {
@@ -252,6 +239,7 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	}
 	defer workspace.Cleanup()
 
+	t.Setenv("HOST_ONLY", "host-canary-not-inherited")
 	result, err := engine.Run(ctx, workspace, prepared, []string{"sh", "-c", "printf 'hello'; printf '%s' \"${HOST_ONLY:-missing}\"; printf '%s' \"$BUILD_MARKER\"; touch 'space ü.txt'"}, map[string]string{"BUILD_MARKER": "marker-to-redact"})
 	if err != nil {
 		t.Fatal(err)
