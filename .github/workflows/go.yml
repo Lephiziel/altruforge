@@ -35,7 +35,7 @@ jobs:
       - name: Install Docker CLI and Colima
         run: brew install docker colima
       - name: Start a local Linux Docker Engine
-        run: colima start --cpu 3 --memory 6 --disk 30
+        run: colima start --vm-type qemu --cpu 3 --memory 6 --disk 30
       - name: Verify Linux Engine capability
         run: docker info
       - name: Exercise controlled executor against the macOS-hosted Engine
