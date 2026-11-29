@@ -61,7 +61,8 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `npx --yes markdownlint-cli2@0.23.2 "**/*.md"` | Linux | PASS, 64 Markdown files |
 | Pinned `check-jsonschema==0.39.0` schema and fixture commands from `CONTRIBUTING.md` | Linux, isolated Python virtual environment | PASS for all schemas and project, report, event, and lease fixtures |
 | Cross-compile executor test binaries for `windows/amd64` and `darwin/arm64` | Linux amd64, Go 1.27.4-X:nodwarf5 | PASS compilation only; not platform execution evidence |
-| Windows/macOS `go test ./...` | GitHub Actions CI | Unit/build evidence only; live Docker boundary and cancellation not verified |
+| [Go application PR workflow](https://github.com/Lephiziel/altruforge/actions/runs/46219835785) | GitHub Actions Ubuntu, macOS, Windows | PASS on all three; application tests/build only on macOS/Windows, not live Docker executor evidence |
+| [Documentation and draft-contract PR workflow](https://github.com/Lephiziel/altruforge/actions/runs/46219835813) | GitHub Actions | PASS |
 
 ### Boundaries
 
