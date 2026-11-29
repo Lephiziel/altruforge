@@ -10,6 +10,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 func main() {
@@ -28,11 +31,42 @@ func main() {
 			}
 		}
 	}
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "create Docker CLI process job:", err)
+		os.Exit(127)
+	}
+	defer windows.CloseHandle(job)
+	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
+		fmt.Fprintln(os.Stderr, "configure Docker CLI process job:", err)
+		os.Exit(127)
+	}
 	command := exec.Command(docker, args...)
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
 	command.Stdin = os.Stdin
-	if err := command.Run(); err != nil {
+	if err := command.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, "start Windows Docker CLI:", err)
+		os.Exit(127)
+	}
+	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(command.Process.Pid))
+	if err != nil {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		fmt.Fprintln(os.Stderr, "open Windows Docker CLI process:", err)
+		os.Exit(127)
+	}
+	assignErr := windows.AssignProcessToJobObject(job, process)
+	_ = windows.CloseHandle(process)
+	if assignErr != nil {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		fmt.Fprintln(os.Stderr, "assign Windows Docker CLI process to kill-on-close job:", assignErr)
+		os.Exit(127)
+	}
+	if err := command.Wait(); err != nil {
 		if exit, ok := err.(*exec.ExitError); ok {
 			os.Exit(exit.ExitCode())
 		}
