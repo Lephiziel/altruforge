@@ -218,6 +218,44 @@ func TestEventReplayAndSensitiveFields(t *testing.T) {
 	}
 }
 
+func TestConflictingEventAndCheckpointReplaysAreRejected(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t, filepath.Join(t.TempDir(), "replay-conflicts.sqlite"))
+	id := NewID()
+	if _, err := s.Create(ctx, id, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	first := json.RawMessage(`{"state":"preflighting"}`)
+	if _, err := s.Transition(ctx, id, Preflighting, "shared", "run.state_changed", first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Transition(ctx, id, Selecting, "shared", "run.state_changed", json.RawMessage(`{"state":"selecting"}`)); err == nil {
+		t.Fatal("expected conflicting transition replay rejection")
+	}
+	if err := s.SaveCheckpoint(ctx, id, json.RawMessage(`{"phase":"before"}`), "shared"); err == nil {
+		t.Fatal("expected cross-operation event identity rejection")
+	}
+	if err := s.SaveCheckpoint(ctx, id, json.RawMessage(`{"phase":"before"}`), "checkpoint-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveCheckpoint(ctx, id, json.RawMessage(`{"phase":"publish"}`), "checkpoint-1"); err == nil {
+		t.Fatal("expected conflicting checkpoint replay rejection")
+	}
+	if err := s.SaveCheckpoint(ctx, id, json.RawMessage(`{"phase":"after"}`), "checkpoint-2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveCheckpoint(ctx, id, json.RawMessage(`{"phase":"before"}`), "checkpoint-1"); err != nil {
+		t.Fatalf("exact older checkpoint replay: %v", err)
+	}
+	r, err := s.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(r.Checkpoint) != `{"phase":"after"}` {
+		t.Fatalf("checkpoint changed on replay: %s", r.Checkpoint)
+	}
+}
+
 func TestCommittedStateSurvivesForcedProcessExit(t *testing.T) {
 	if os.Getenv("ALTRUFORGE_STORE_CRASH_HELPER") == "1" {
 		path := os.Getenv("ALTRUFORGE_STORE_PATH")

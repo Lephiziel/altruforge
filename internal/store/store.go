@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -14,7 +15,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 var runIDPattern = regexp.MustCompile(`^run_[0-9a-f]{32}$`)
 
@@ -108,6 +109,15 @@ func (s *Store) migrate(ctx context.Context) error {
 		return fmt.Errorf("begin run store migration: %w", err)
 	}
 	defer tx.Rollback()
+	if version == 1 {
+		if _, err := tx.ExecContext(ctx, `CREATE TABLE event_operations (run_id TEXT NOT NULL, event_id TEXT NOT NULL, operation TEXT NOT NULL, fingerprint BLOB NOT NULL, PRIMARY KEY(run_id,event_id), FOREIGN KEY(run_id,event_id) REFERENCES events(run_id,event_id) ON DELETE CASCADE)`); err != nil {
+			return fmt.Errorf("apply run store migration 2: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `PRAGMA user_version = 2`); err != nil {
+			return fmt.Errorf("apply run store migration 2: %w", err)
+		}
+		return tx.Commit()
+	}
 	if version != 0 {
 		return fmt.Errorf("no migration path from run store schema version %d", version)
 	}
@@ -115,7 +125,8 @@ func (s *Store) migrate(ctx context.Context) error {
 		`CREATE TABLE runs (id TEXT PRIMARY KEY, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0), max_attempts INTEGER NOT NULL CHECK(max_attempts > 0), elapsed_ns INTEGER NOT NULL DEFAULT 0 CHECK(elapsed_ns >= 0), requested_limit_ns INTEGER NOT NULL CHECK(requested_limit_ns > 0), checkpoint_json BLOB NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 		`CREATE TABLE events (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, sequence INTEGER NOT NULL CHECK(sequence > 0), event_id TEXT NOT NULL, timestamp TEXT NOT NULL, type TEXT NOT NULL, data_json BLOB NOT NULL, PRIMARY KEY(run_id, sequence), UNIQUE(run_id, event_id))`,
 		`CREATE TABLE side_effects (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, effect_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('intent','observed','complete')), payload_json BLOB NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(run_id, effect_id))`,
-		`PRAGMA user_version = 1`,
+		`CREATE TABLE event_operations (run_id TEXT NOT NULL, event_id TEXT NOT NULL, operation TEXT NOT NULL, fingerprint BLOB NOT NULL, PRIMARY KEY(run_id,event_id), FOREIGN KEY(run_id,event_id) REFERENCES events(run_id,event_id) ON DELETE CASCADE)`,
+		`PRAGMA user_version = 2`,
 	}
 	for _, q := range statements {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
@@ -137,11 +148,11 @@ func (s *Store) validateSchema(ctx context.Context) error {
 		return fmt.Errorf("run store integrity check failed: %s", result)
 	}
 	var tables int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('runs','events','side_effects')`).Scan(&tables); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('runs','events','side_effects','event_operations')`).Scan(&tables); err != nil {
 		return fmt.Errorf("check run store schema: %w", err)
 	}
-	if tables != 3 {
-		return fmt.Errorf("run store schema is incomplete: found %d of 3 required tables", tables)
+	if tables != 4 {
+		return fmt.Errorf("run store schema is incomplete: found %d of 4 required tables", tables)
 	}
 	return nil
 }
@@ -222,6 +233,9 @@ func (s *Store) Transition(ctx context.Context, id string, to State, eventID, ev
 		return Run{}, err
 	}
 	if prior > 0 {
+		if err := verifyOperation(ctx, tx, id, eventID, "transition:"+string(to), operationFingerprint(eventType, data)); err != nil {
+			return Run{}, err
+		}
 		r, err := getTx(ctx, tx, id)
 		if err != nil {
 			return Run{}, err
@@ -251,6 +265,9 @@ func (s *Store) Transition(ctx context.Context, id string, to State, eventID, ev
 	if err = appendEvent(ctx, tx, id, eventID, eventType, data, now); err != nil {
 		return Run{}, err
 	}
+	if err = recordOperation(ctx, tx, id, eventID, "transition:"+string(to), operationFingerprint(eventType, data)); err != nil {
+		return Run{}, err
+	}
 	if err = tx.Commit(); err != nil {
 		return Run{}, err
 	}
@@ -274,7 +291,7 @@ func (s *Store) SaveCheckpoint(ctx context.Context, id string, checkpoint json.R
 		return err
 	}
 	if prior > 0 {
-		return nil
+		return verifyOperation(ctx, tx, id, eventID, "checkpoint", operationFingerprint("checkpoint", checkpoint))
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE runs SET checkpoint_json=?,updated_at=? WHERE id=?`, []byte(checkpoint), stamp(time.Now().UTC()), id); err != nil {
 		return err
@@ -287,7 +304,32 @@ func (s *Store) SaveCheckpoint(ctx context.Context, id string, checkpoint json.R
 	if n != 1 {
 		return errors.New("run not found")
 	}
+	if err = recordOperation(ctx, tx, id, eventID, "checkpoint", operationFingerprint("checkpoint", checkpoint)); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+func operationFingerprint(kind string, payload []byte) []byte {
+	sum := sha256.Sum256(append([]byte(kind+"\x00"), payload...))
+	return sum[:]
+}
+
+func recordOperation(ctx context.Context, tx *sql.Tx, runID, eventID, operation string, fingerprint []byte) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO event_operations(run_id,event_id,operation,fingerprint) VALUES(?,?,?,?)`, runID, eventID, operation, fingerprint)
+	return err
+}
+
+func verifyOperation(ctx context.Context, tx *sql.Tx, runID, eventID, operation string, fingerprint []byte) error {
+	var priorOperation string
+	var priorFingerprint []byte
+	if err := tx.QueryRowContext(ctx, `SELECT operation,fingerprint FROM event_operations WHERE run_id=? AND event_id=?`, runID, eventID).Scan(&priorOperation, &priorFingerprint); err != nil {
+		return fmt.Errorf("event identity cannot be replayed safely: %w", err)
+	}
+	if priorOperation != operation || string(priorFingerprint) != string(fingerprint) {
+		return errors.New("event identity already used with different operation or content")
+	}
+	return nil
 }
 
 // BeginSideEffect durably records intent before a caller performs an external operation.
