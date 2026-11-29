@@ -38,7 +38,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 
 - Task: MVP-07, [Issue #9](https://github.com/Lephiziel/altruforge/issues/9).
 - Branch: `implementation/mvp-07-executor`.
-- Draft PR: [#41](https://github.com/Lephiziel/altruforge/pull/41), source commit `b549dd6`.
+- Draft PR: [#41](https://github.com/Lephiziel/altruforge/pull/41), current source commit recorded in Git as `81e2cbe`.
 
 ### Resulting behavior and changes
 
@@ -59,18 +59,19 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `ALTRUFORGE_DOCKER_INTEGRATION=1 go test ./internal/executor -run TestDockerIntegrationRunAndCancellation -count=1 -v` | Arch Linux x86_64, Docker Engine 29.10.0; BusyBox digest `sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616` and `golang:1.27-alpine` | PASS: SQLite identity checkpoint and restore; immutable digest/platform; daemon resource-capability preflight and inspected container limits/mounts/environment; Unicode/spaced workspace write; host environment absent; explicit env redacted; denied outbound network; cancellation; container removal verified |
 | `ALTRUFORGE_DOCKER_INTEGRATION=1 go test ./internal/executor -run '^TestDockerIntegrationRunAndCancellation$' -count=1 -v` | Arch Linux x86_64, Docker Engine 29.10.0; BusyBox digest `sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616` and resolved Squid digest | PASS: existing deny-mode checks plus HTTP access to `example.com` through the allow-list proxy; denial of `example.org`; direct-IP egress denial with proxy variables unset; external DNS denial; cleanup of worker, proxy, network, and ACL directory |
 | `docker ps -a --filter label=com.altruforge.managed=true` after integration | Same Docker Engine | PASS: no tool-owned test containers remained |
-| [macOS-hosted Colima/QEMU executor integration](https://github.com/Lephiziel/altruforge/actions/runs/46224187444) | GitHub Actions `macos-latest`; Colima/QEMU; Docker Engine 29.5.2; Linux `aarch64` guest | PASS: full live executor integration, including SQLite identity checkpoint/restore, digest/platform, resource/mount/environment inspection, Unicode/spaced workspace, denied egress, cancellation during slow VM startup, and owned-container removal |
-| Ubuntu-hosted Docker executor integration | GitHub Actions `ubuntu-latest`; Docker Engine 29.4.2 | PASS: full live integration in the linked Go application workflow |
+| [macOS-hosted Colima/QEMU executor integration](https://github.com/Lephiziel/altruforge/actions/runs/46244595631/job/141288756844) | GitHub Actions `macos-latest`; Colima/QEMU; Linux `aarch64` guest | PASS: full live executor integration, including allow-listed/denied HTTP egress, direct egress and external DNS denial, cancellation, and cleanup |
+| [Ubuntu-hosted Docker executor integration](https://github.com/Lephiziel/altruforge/actions/runs/46244595631/job/141288756637) | GitHub Actions `ubuntu-latest`; Docker Engine 29.4.2 | PASS: full live integration, including allow-list enforcement |
+| [Windows-hosted WSL2 attempt](https://github.com/Lephiziel/altruforge/actions/runs/46244595631/job/141288756826) | GitHub Actions Windows Server 2025 | BLOCKED before executor testing: Ubuntu WSL2 rootfs download completed, but workflow checksum-line parsing rejected it; no Windows live executor evidence from this attempt |
 | `npx --yes markdownlint-cli2@0.23.2 "**/*.md"` | Linux | PASS, 64 Markdown files |
 | Pinned `check-jsonschema==0.39.0` schema and fixture commands from `CONTRIBUTING.md` | Linux, isolated Python virtual environment | PASS for all schemas and project, report, event, and lease fixtures |
 | Cross-compile executor test binaries for `windows/amd64` and `darwin/arm64` | Linux amd64, Go 1.27.4-X:nodwarf5 | PASS compilation only; not platform execution evidence |
-| [Go application PR workflow](https://github.com/Lephiziel/altruforge/actions/runs/46224187444) | GitHub Actions Ubuntu, macOS, Windows | PASS on all three; Ubuntu and macOS include live executor integration; Windows is application tests/build only |
-| [Documentation and draft-contract PR workflow](https://github.com/Lephiziel/altruforge/actions/runs/46224187518) | GitHub Actions | PASS |
+| [Go application PR workflow](https://github.com/Lephiziel/altruforge/actions/runs/46244595631) | GitHub Actions Ubuntu, macOS, Windows | Application checks pass on all three; Ubuntu and macOS include live executor integration; Windows application tests/build pass but Windows live executor setup is blocked as described above |
+| [Documentation and draft-contract PR workflow](https://github.com/Lephiziel/altruforge/actions/runs/46245855414) | GitHub Actions | In progress at handoff |
 
 ### Boundaries
 
 - Allow-lists support HTTP and HTTPS CONNECT only, and tools must honor standard proxy environment variables. Non-HTTP protocols are unsupported; there is no unrestricted fallback.
-- Windows Go application CI passes, but no live Windows-hosted Linux Docker engine boundary, limits, workspace, and cancellation test has been run. The GitHub-hosted Windows daemon route is not treated as a Linux-container route.
+- Windows Go application CI passes, but no live Windows-hosted Linux Docker engine boundary, limits, workspace, and cancellation test has passed. The WSL2 attempt currently fails during rootfs checksum parsing, before Docker is started; this provisional route is not counted as evidence. The GitHub-hosted Windows daemon route is not treated as a Linux-container route.
 - Linux and macOS-hosted Colima/QEMU integration tests validate cancellation by confirming the worker container is removed. Docker Desktop on Windows has not been exercised.
 - `Prepare` enforces a checkpoint callback before a worker can run. The caller must connect that callback to durable run storage and revalidate pinned base, policy digest, workspace, and task lease on resume; the executor package does not select a run-store record or orchestrate resume.
 - This executor handles project commands/checks only. It is not a Codex sandbox, does not isolate the agent provider session, and does not implement a complete task-to-Draft-PR flow.
