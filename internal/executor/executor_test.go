@@ -267,7 +267,7 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("prepare enforceable allow-list: %v", err)
 	}
-	allowlistResult, err := engine.Run(ctx, workspace, allowPrepared, []string{"sh", "-c", "wget -T 20 -q -O /dev/null http://example.com || exit 10; echo allowlist_allowed_host_ok; if wget -T 5 -q -O /dev/null http://example.org; then exit 11; fi; echo allowlist_denied_host_ok; unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy; if wget -T 3 -q -O /dev/null http://1.1.1.1; then exit 12; fi; echo allowlist_direct_egress_denied; if nslookup example.com 127.0.0.11; then exit 13; fi; echo allowlist_external_dns_denied"}, nil)
+	allowlistResult, err := engine.Run(ctx, workspace, allowPrepared, []string{"sh", "-c", "wget -T 20 -q -O /dev/null http://example.com || exit 10; echo allowlist_allowed_host_ok; if wget -T 5 -q -O /dev/null http://example.org; then exit 11; fi; echo allowlist_denied_host_ok; unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy; if wget -T 3 -q -O /dev/null http://1.1.1.1; then exit 12; fi; echo allowlist_direct_egress_denied; command -v nslookup >/dev/null || exit 14; if nslookup example.com 127.0.0.11; then exit 13; fi; echo allowlist_external_dns_denied"}, nil)
 	if err != nil || allowlistResult.ExitCode != 0 || !strings.Contains(allowlistResult.Logs, "allowlist_allowed_host_ok") || !strings.Contains(allowlistResult.Logs, "allowlist_denied_host_ok") || !strings.Contains(allowlistResult.Logs, "allowlist_direct_egress_denied") || !strings.Contains(allowlistResult.Logs, "allowlist_external_dns_denied") {
 		t.Fatalf("allow-list enforcement did not pass all outbound probes: result=%+v err=%v", allowlistResult, err)
 	}
