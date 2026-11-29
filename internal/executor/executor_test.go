@@ -186,19 +186,10 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	if _, err := runStore.Create(ctx, runID, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	versionCtx, versionCancel := context.WithTimeout(ctx, time.Minute)
-	versionOutput, err := run(versionCtx, engine.docker(), []string{"version", "--format", "{{.Client.Version}}|{{.Server.Version}}"}, nil, nil)
-	versionCancel()
-	if err != nil {
-		t.Fatalf("Docker version query after opening the run store failed: %v; output=%q", err, versionOutput)
-	}
-	t.Log("Docker version query after opening the run store passed")
 	checkpointErr := errors.New("disk full")
-	t.Log("checking Resolve after opening the run store")
 	if _, err := engine.Prepare(ctx, testExecution(), func(context.Context, Identity) error { return checkpointErr }); !errors.Is(err, checkpointErr) {
 		t.Fatalf("checkpoint failure was not propagated before worker creation: %v", err)
 	}
-	t.Log("initial Resolve and checkpoint rejection passed")
 	prepare := func(execution manifest.Execution) (*PreparedExecution, error) {
 		return engine.Prepare(ctx, execution, func(_ context.Context, identity Identity) error {
 			data, err := json.Marshal(identity)
@@ -213,7 +204,6 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Log("worker image Resolve and checkpoint passed")
 	savedRun, err := runStore.Get(ctx, runID)
 	if err != nil {
 		t.Fatalf("identity checkpoint was not committed before Prepare returned: %v", err)

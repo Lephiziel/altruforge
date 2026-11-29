@@ -43,7 +43,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, "configure Docker CLI process job:", err)
 		os.Exit(127)
 	}
-	wslArgs := []string{"-d", "altruforge", "-u", "root", "--exec", "env", "-u", "DOCKER_HOST", "docker"}
+	wslArgs := []string{
+		"-d", "altruforge", "-u", "root", "--exec", "env", "-i",
+		"HOME=/root",
+		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"DOCKER_HOST=unix:///var/run/docker.sock",
+		"docker",
+	}
 	wslArgs = append(wslArgs, args...)
 	command := exec.Command(wsl, wslArgs...)
 	command.Stdout = os.Stdout

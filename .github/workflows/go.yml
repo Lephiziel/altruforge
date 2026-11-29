@@ -122,7 +122,10 @@ jobs:
           ALTRUFORGE_DOCKER_INTEGRATION: '1'
           ALTRUFORGE_DOCKER_CLI: ${{ runner.temp }}\docker-wsl.exe
         run: |
-          docker info
+          $serverOS = & $env:ALTRUFORGE_DOCKER_CLI info --format '{{.OSType}}'
+          if ($LASTEXITCODE -ne 0) { throw "WSL Docker Engine info failed with exit code $LASTEXITCODE" }
+          if ($serverOS.Trim() -ne 'linux') { throw "Expected WSL Linux Docker Engine, got $serverOS" }
+          Write-Host "Verified WSL Docker Engine OS: $serverOS"
           go test ./internal/executor -run '^TestDockerIntegrationRunAndCancellation$' -count=1 -v
           if ($LASTEXITCODE -ne 0) { throw "Windows live executor integration failed with exit code $LASTEXITCODE" }
           $leftovers = & (Join-Path $env:RUNNER_TEMP 'docker-wsl.exe') container ls -a --filter label=com.altruforge.managed=true --format '{{.ID}} {{.Names}}'
