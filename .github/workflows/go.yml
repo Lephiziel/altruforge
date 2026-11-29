@@ -73,7 +73,7 @@ jobs:
         shell: pwsh
         run: |
           wsl -d altruforge -u root -- bash -lc 'set -e; printf "#!/bin/sh\nexit 101\n" >/usr/sbin/policy-rc.d; chmod +x /usr/sbin/policy-rc.d; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io; rm -f /usr/sbin/policy-rc.d'
-          wsl -d altruforge -u root -- bash -lc 'set -e; printf "[boot]\nsystemd=true\n" >/etc/wsl.conf; mkdir -p /etc/systemd/system/docker.service.d; printf "[Service]\nExecStart=\nExecStart=/usr/sbin/dockerd --host=unix:///var/run/docker.sock --host=tcp://0.0.0.0:23750\n" >/etc/systemd/system/docker.service.d/wsl.conf'
+          wsl -d altruforge -u root -- bash -lc 'set -e; printf "[boot]\nsystemd=true\n" >/etc/wsl.conf; mkdir -p /etc/systemd/system/docker.service.d; printf "[Service]\nExecStart=\nExecStart=/usr/bin/dockerd --host=unix:///var/run/docker.sock --host=tcp://0.0.0.0:23750\n" >/etc/systemd/system/docker.service.d/wsl.conf'
           wsl --terminate altruforge
           wsl -d altruforge -u root -- systemctl enable docker
           wsl -d altruforge -u root -- systemctl start docker
