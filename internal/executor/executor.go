@@ -662,12 +662,26 @@ func restrictedEnvName(name string) bool {
 }
 
 func samePath(a, b string) bool {
-	a = filepath.Clean(a)
-	b = filepath.Clean(b)
 	if os.PathSeparator == '\\' {
-		return strings.EqualFold(a, b)
+		return strings.EqualFold(normalizeWindowsMountPath(a), normalizeWindowsMountPath(b))
 	}
-	return a == b
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+func normalizeWindowsMountPath(path string) string {
+	path = strings.ReplaceAll(path, "/", `\`)
+	lower := strings.ToLower(path)
+	for _, prefix := range []string{`\mnt\`, `\run\desktop\mnt\host\`} {
+		if strings.HasPrefix(lower, prefix) && len(path) > len(prefix) && path[len(prefix)] >= 'a' && path[len(prefix)] <= 'z' {
+			drive := path[len(prefix)]
+			rest := path[len(prefix)+1:]
+			if strings.HasPrefix(rest, `\`) {
+				path = string(drive) + ":" + rest
+			}
+			break
+		}
+	}
+	return filepath.Clean(path)
 }
 
 func validateWorkspace(path string) error {

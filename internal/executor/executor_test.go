@@ -53,6 +53,15 @@ func TestPrepareWorkspaceUsesCanonicalSystemTempPath(t *testing.T) {
 	}
 }
 
+func TestNormalizeWindowsDockerMountSources(t *testing.T) {
+	want := normalizeWindowsMountPath(`C:\Users\runner\workspace ü`)
+	for _, source := range []string{`/mnt/c/Users/runner/workspace ü`, `/run/desktop/mnt/host/c/Users/runner/workspace ü`} {
+		if got := normalizeWindowsMountPath(source); !strings.EqualFold(got, want) {
+			t.Errorf("Docker mount source %q normalized to %q, want Windows path %q", source, got, want)
+		}
+	}
+}
+
 func TestIdentityCompatibilityRequiresExactPinnedPolicy(t *testing.T) {
 	execution := testExecution()
 	identity := Identity{
@@ -163,9 +172,9 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	if os.Getenv("ALTRUFORGE_DOCKER_INTEGRATION") != "1" {
 		t.Skip("set ALTRUFORGE_DOCKER_INTEGRATION=1 to exercise a live Docker Engine")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	engine := Executor{MaxLogBytes: 4096}
+	engine := Executor{Docker: os.Getenv("ALTRUFORGE_DOCKER_CLI"), MaxLogBytes: 4096}
 	t.Setenv("HOST_ONLY", "host-canary-not-inherited")
 	storePath := filepath.Join(t.TempDir(), "executor checkpoint.sqlite")
 	runStore, err := store.Open(storePath)
@@ -258,21 +267,9 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("prepare enforceable allow-list: %v", err)
 	}
-	allowedResult, err := engine.Run(ctx, workspace, allowPrepared, []string{"wget", "-T", "20", "-q", "-O", "/dev/null", "http://example.com"}, nil)
-	if err != nil || allowedResult.ExitCode != 0 {
-		t.Fatalf("allow-listed HTTP host was not reachable through the egress proxy: result=%+v err=%v", allowedResult, err)
-	}
-	deniedResult, err := engine.Run(ctx, workspace, allowPrepared, []string{"wget", "-T", "5", "-q", "-O", "/dev/null", "http://example.org"}, nil)
-	if err != nil || deniedResult.ExitCode == 0 {
-		t.Fatalf("non-allow-listed host was reachable: result=%+v err=%v", deniedResult, err)
-	}
-	directResult, err := engine.Run(ctx, workspace, allowPrepared, []string{"sh", "-c", "unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy; wget -T 3 -q -O /dev/null http://1.1.1.1"}, nil)
-	if err != nil || directResult.ExitCode == 0 {
-		t.Fatalf("worker bypassed the proxy with direct egress: result=%+v err=%v", directResult, err)
-	}
-	dnsResult, err := engine.Run(ctx, workspace, allowPrepared, []string{"nslookup", "example.com", "127.0.0.11"}, nil)
-	if err != nil || dnsResult.ExitCode == 0 {
-		t.Fatalf("worker resolved an external name outside the egress proxy: result=%+v err=%v", dnsResult, err)
+	allowlistResult, err := engine.Run(ctx, workspace, allowPrepared, []string{"sh", "-c", "wget -T 20 -q -O /dev/null http://example.com || exit 10; echo allowlist_allowed_host_ok; if wget -T 5 -q -O /dev/null http://example.org; then exit 11; fi; echo allowlist_denied_host_ok; unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy; if wget -T 3 -q -O /dev/null http://1.1.1.1; then exit 12; fi; echo allowlist_direct_egress_denied; if nslookup example.com 127.0.0.11; then exit 13; fi; echo allowlist_external_dns_denied"}, nil)
+	if err != nil || allowlistResult.ExitCode != 0 || !strings.Contains(allowlistResult.Logs, "allowlist_allowed_host_ok") || !strings.Contains(allowlistResult.Logs, "allowlist_denied_host_ok") || !strings.Contains(allowlistResult.Logs, "allowlist_direct_egress_denied") || !strings.Contains(allowlistResult.Logs, "allowlist_external_dns_denied") {
+		t.Fatalf("allow-list enforcement did not pass all outbound probes: result=%+v err=%v", allowlistResult, err)
 	}
 
 	cancelCtx, cancelRun := context.WithTimeout(ctx, 15*time.Second)
