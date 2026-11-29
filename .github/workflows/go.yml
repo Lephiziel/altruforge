@@ -33,7 +33,7 @@ jobs:
           go-version: '1.27.3'
           cache: false
       - name: Install Docker CLI and Colima
-        run: brew install docker colima
+        run: brew install docker colima qemu
       - name: Start a local Linux Docker Engine
         run: colima start --vm-type qemu --cpu 3 --memory 6 --disk 30
       - name: Verify Linux Engine capability
