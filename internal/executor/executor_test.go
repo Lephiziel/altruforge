@@ -1,10 +1,12 @@
 package executor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -185,6 +187,16 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	runID := "run_" + strings.Repeat("0", 32)
 	if _, err := runStore.Create(ctx, runID, time.Hour); err != nil {
 		t.Fatal(err)
+	}
+	probeCtx, probeCancel := context.WithTimeout(ctx, 45*time.Second)
+	probe := exec.CommandContext(probeCtx, engine.docker(), "version", "--format", "{{.Client.Version}}|{{.Server.Version}}")
+	var probeOutput bytes.Buffer
+	probe.Stdout = &probeOutput
+	probe.Stderr = &probeOutput
+	probeErr := probe.Run()
+	probeCancel()
+	if probeErr != nil {
+		t.Fatalf("direct Docker version probe after opening the run store failed: %v; output=%q", probeErr, probeOutput.String())
 	}
 	checkpointErr := errors.New("disk full")
 	if _, err := engine.Prepare(ctx, testExecution(), func(context.Context, Identity) error { return checkpointErr }); !errors.Is(err, checkpointErr) {
