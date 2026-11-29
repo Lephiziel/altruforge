@@ -93,6 +93,9 @@ type Repository struct {
 	Owner         struct {
 		Login string `json:"login"`
 	} `json:"owner"`
+	Parent struct {
+		FullName string `json:"full_name"`
+	} `json:"parent"`
 }
 
 func (c Client) PublicRepository(ctx context.Context, slug string) (Repository, error) {

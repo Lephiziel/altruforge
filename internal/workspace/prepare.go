@@ -88,11 +88,24 @@ func (p Preparer) Prepare(ctx context.Context, slug, path, branch string) (Resul
 	if _, err := p.Git.Run(ctx, "git", "clone", "--branch", repo.DefaultBranch, "--single-branch", "--", repo.CloneURL, abs); err != nil {
 		return Result{}, fmt.Errorf("clone public repository: %w", err)
 	}
-	var opt OptIn
-	data, err := os.ReadFile(filepath.Join(abs, ".altruforge", "project.yaml"))
+	base, err := p.Git.Run(ctx, "git", "-C", abs, "rev-parse", "refs/remotes/origin/"+repo.DefaultBranch+"^{commit}")
 	if err != nil {
-		return Result{}, errors.New("public target has no project opt-in manifest")
+		return Result{}, errors.New("cannot resolve trusted default-branch commit")
 	}
+	commit := strings.TrimSpace(string(base))
+	if len(commit) != 40 {
+		return Result{}, errors.New("Git returned an invalid base commit")
+	}
+	manifestPath := ".altruforge/project.yaml"
+	entry, err := p.Git.Run(ctx, "git", "-C", abs, "ls-tree", "-z", commit, "--", manifestPath)
+	if err != nil || !regularBlob(entry, manifestPath) {
+		return Result{}, errors.New("public target has no regular project opt-in manifest at the trusted base")
+	}
+	data, err := p.Git.Run(ctx, "git", "-C", abs, "cat-file", "blob", commit+":"+manifestPath)
+	if err != nil {
+		return Result{}, errors.New("cannot read project opt-in from trusted base")
+	}
+	var opt OptIn
 	var document yaml.Node
 	if err := yaml.Unmarshal(data, &document); err != nil || hasDuplicateKeys(&document) {
 		return Result{}, errors.New("public target opt-in manifest is invalid")
@@ -103,26 +116,18 @@ func (p Preparer) Prepare(ctx context.Context, slug, path, branch string) (Resul
 	if !opt.Enabled || !strings.EqualFold(opt.Project.Repository, repo.FullName) {
 		return Result{}, errors.New("project has not opted in for this repository")
 	}
-	base, err := p.Git.Run(ctx, "git", "-C", abs, "rev-parse", "refs/remotes/origin/"+repo.DefaultBranch+"^{commit}")
-	if err != nil {
-		return Result{}, errors.New("cannot resolve trusted default-branch commit")
-	}
-	commit := strings.TrimSpace(string(base))
-	if len(commit) != 40 {
-		return Result{}, errors.New("Git returned an invalid base commit")
-	}
-	_, forkErr := p.GitHub.Fork(ctx, repo, account)
+	fork, forkErr := p.GitHub.Fork(ctx, repo, account)
 	existingFork := isExistingFork(forkErr)
 	if forkErr != nil && !existingFork {
 		return Result{}, forkErr
 	}
-	forkSlug := account + "/" + repo.FullName[strings.IndexByte(repo.FullName, '/')+1:]
-	fork, err := p.GitHub.PublicRepository(ctx, forkSlug)
-	if err != nil {
-		return Result{}, err
-	}
-	if !fork.Fork || !strings.EqualFold(fork.Owner.Login, account) {
+	if !fork.Fork || !strings.EqualFold(fork.Owner.Login, account) || !strings.EqualFold(fork.Parent.FullName, repo.FullName) {
 		return Result{}, errors.New("GitHub fork is not owned by the active contributor")
+	}
+	forkURL, err := url.Parse(fork.CloneURL)
+	clonePath := strings.TrimSuffix(strings.TrimPrefix(forkURLPath(forkURL), "/"), ".git")
+	if err != nil || forkURL.Scheme != "https" || !strings.EqualFold(forkURL.Host, "github.com") || fork.FullName == "" || !strings.EqualFold(clonePath, fork.FullName) {
+		return Result{}, errors.New("GitHub returned an unsupported fork identity")
 	}
 	if _, err := p.Git.Run(ctx, "git", "-C", abs, "remote", "add", "contributor", fork.CloneURL); err != nil {
 		return Result{}, errors.New("cannot configure contributor fork remote")
@@ -135,6 +140,22 @@ func (p Preparer) Prepare(ctx context.Context, slug, path, branch string) (Resul
 	}
 	cleanup = false
 	return Result{Path: abs, BaseCommit: commit, Branch: branch, Fork: fork.FullName, ExistingFork: existingFork}, nil
+}
+
+func regularBlob(entry []byte, path string) bool {
+	parts := strings.SplitN(strings.TrimSuffix(string(entry), "\x00"), "\t", 2)
+	if len(parts) != 2 || parts[1] != path {
+		return false
+	}
+	meta := strings.Fields(parts[0])
+	return len(meta) == 3 && (meta[0] == "100644" || meta[0] == "100755") && meta[1] == "blob"
+}
+
+func forkURLPath(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	return u.Path
 }
 
 func validBranch(s string) bool {

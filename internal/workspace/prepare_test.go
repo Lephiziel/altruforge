@@ -60,7 +60,7 @@ func TestPrepareClonesPinsOptedInBaseAndHandlesUnicodePath(t *testing.T) {
 	git(t, source, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "base")
 	commit := strings.TrimSpace(git(t, source, "rev-parse", "HEAD"))
 	upstream, _ := json.Marshal(map[string]any{"full_name": "org/source", "visibility": "public", "clone_url": "https://github.com/org/source.git", "default_branch": "main"})
-	fork, _ := json.Marshal(map[string]any{"full_name": "contributor/source", "visibility": "public", "clone_url": "https://github.com/contributor/source.git", "default_branch": "main", "fork": true, "owner": map[string]string{"login": "contributor"}})
+	fork, _ := json.Marshal(map[string]any{"full_name": "contributor/source", "visibility": "public", "clone_url": "https://github.com/contributor/source.git", "default_branch": "main", "fork": true, "owner": map[string]string{"login": "contributor"}, "parent": map[string]string{"full_name": "org/source"}})
 	path := filepath.Join(root, "work space", "café")
 	result, err := (Preparer{Git: localGit{source}, GitHub: gh.Client{Runner: forgeFixture{"contributor", string(upstream), string(fork)}}}).Prepare(context.Background(), "org/source", path, "altruforge/task-1")
 	if err != nil {
@@ -93,7 +93,7 @@ func TestPrepareRequiresOptInAndDoesNotOverwriteExistingDirectory(t *testing.T) 
 	git(t, source, "add", ".")
 	git(t, source, "-c", "user.name=T", "-c", "user.email=t@invalid", "commit", "-m", "base")
 	upstream, _ := json.Marshal(map[string]any{"full_name": "org/source", "visibility": "public", "clone_url": "https://github.com/org/source.git", "default_branch": "main"})
-	fork, _ := json.Marshal(map[string]any{"full_name": "contributor/source", "visibility": "public", "clone_url": "https://github.com/contributor/source.git", "default_branch": "main", "fork": true, "owner": map[string]string{"login": "contributor"}})
+	fork, _ := json.Marshal(map[string]any{"full_name": "contributor/source", "visibility": "public", "clone_url": "https://github.com/contributor/source.git", "default_branch": "main", "fork": true, "owner": map[string]string{"login": "contributor"}, "parent": map[string]string{"full_name": "org/source"}})
 	p := Preparer{Git: localGit{source}, GitHub: gh.Client{Runner: forgeFixture{"contributor", string(upstream), string(fork)}}}
 	path := filepath.Join(root, "workspace")
 	if _, err := p.Prepare(context.Background(), "org/source", path, "topic"); err == nil {
@@ -107,6 +107,45 @@ func TestPrepareRequiresOptInAndDoesNotOverwriteExistingDirectory(t *testing.T) 
 	}
 	if _, err := p.Prepare(context.Background(), "org/source", path, "topic"); err == nil {
 		t.Fatal("existing directory accepted")
+	}
+}
+
+func TestPrepareRejectsSymlinkManifestAndWrongForkParent(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "src")
+	if err := os.MkdirAll(filepath.Join(source, ".altruforge"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	external := filepath.Join(root, "external.yaml")
+	if err := os.WriteFile(external, []byte("enabled: true\nproject:\n  repository: org/source\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(external, filepath.Join(source, ".altruforge", "project.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, source, "init", "-b", "main")
+	git(t, source, "add", ".")
+	git(t, source, "-c", "user.name=T", "-c", "user.email=t@invalid", "commit", "-m", "base")
+	upstream, _ := json.Marshal(map[string]any{"full_name": "org/source", "visibility": "public", "clone_url": "https://github.com/org/source.git", "default_branch": "main"})
+	fork, _ := json.Marshal(map[string]any{"full_name": "contributor/source", "visibility": "public", "clone_url": "https://github.com/contributor/source.git", "default_branch": "main", "fork": true, "owner": map[string]string{"login": "contributor"}, "parent": map[string]string{"full_name": "other/source"}})
+	p := Preparer{Git: localGit{source}, GitHub: gh.Client{Runner: forgeFixture{"contributor", string(upstream), string(fork)}}}
+	if _, err := p.Prepare(context.Background(), "org/source", filepath.Join(root, "symlink-work"), "topic"); err == nil {
+		t.Fatal("symlink opt-in accepted")
+	}
+	if _, err := os.Stat(filepath.Join(root, "symlink-work")); !os.IsNotExist(err) {
+		t.Fatalf("workspace retained: %v", err)
+	}
+
+	if err := os.Remove(filepath.Join(source, ".altruforge", "project.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, ".altruforge", "project.yaml"), []byte("enabled: true\nproject:\n  repository: org/source\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, source, "add", ".")
+	git(t, source, "-c", "user.name=T", "-c", "user.email=t@invalid", "commit", "-m", "trusted opt-in")
+	if _, err := p.Prepare(context.Background(), "org/source", filepath.Join(root, "wrong-fork"), "topic"); err == nil {
+		t.Fatal("fork with unrelated parent accepted")
 	}
 }
 
