@@ -6,11 +6,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Lephiziel/altruforge/internal/manifest"
+	"github.com/Lephiziel/altruforge/internal/store"
 )
 
 func TestPrepareWorkspaceCreatesAndCleansOnlyOwnedDirectory(t *testing.T) {
@@ -85,7 +87,7 @@ func TestResolveFailsClosedForNetworkAllowlist(t *testing.T) {
 	}
 }
 
-func TestPrepareRequiresAndCommitsIdentityBeforeReturning(t *testing.T) {
+func TestPrepareRequiresIdentityCheckpoint(t *testing.T) {
 	engine := Executor{Docker: "must-not-be-called"}
 	if _, err := engine.Prepare(context.Background(), testExecution(), nil); err == nil {
 		t.Fatal("missing durable identity checkpoint was accepted")
@@ -138,7 +140,16 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	defer cancel()
 	engine := Executor{MaxLogBytes: 4096}
 	t.Setenv("HOST_ONLY", "host-canary-not-inherited")
-	checkpointPath := filepath.Join(t.TempDir(), "identity checkpoint.json")
+	storePath := filepath.Join(t.TempDir(), "executor checkpoint.sqlite")
+	runStore, err := store.Open(storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runStore.Close()
+	runID := "run_" + strings.Repeat("0", 32)
+	if _, err := runStore.Create(ctx, runID, time.Hour); err != nil {
+		t.Fatal(err)
+	}
 	checkpointErr := errors.New("disk full")
 	if _, err := engine.Prepare(ctx, testExecution(), func(context.Context, Identity) error { return checkpointErr }); !errors.Is(err, checkpointErr) {
 		t.Fatalf("checkpoint failure was not propagated before worker creation: %v", err)
@@ -149,26 +160,27 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			return os.WriteFile(checkpointPath, data, 0o600)
+			eventID := "checkpoint-" + strings.ReplaceAll(execution.Image, ":", "-")
+			return runStore.SaveCheckpoint(ctx, runID, data, eventID)
 		})
 	}
 	prepared, err := prepare(testExecution())
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkpoint, err := os.ReadFile(checkpointPath)
+	savedRun, err := runStore.Get(ctx, runID)
 	if err != nil {
 		t.Fatalf("identity checkpoint was not committed before Prepare returned: %v", err)
 	}
 	var savedIdentity Identity
-	if err := json.Unmarshal(checkpoint, &savedIdentity); err != nil {
+	if err := json.Unmarshal(savedRun.Checkpoint, &savedIdentity); err != nil {
 		t.Fatal(err)
 	}
 	prepared, err = Restore(savedIdentity, testExecution())
 	if err != nil {
 		t.Fatalf("saved compatible identity could not be restored: %v", err)
 	}
-	if !digestPattern.MatchString(savedIdentity.Image) || savedIdentity.Platform != "linux/amd64" {
+	if !digestPattern.MatchString(savedIdentity.Image) || savedIdentity.Platform != "linux/"+runtime.GOARCH {
 		t.Fatalf("image was not immutably pinned: %+v", savedIdentity)
 	}
 	goExecution := testExecution()
@@ -177,10 +189,15 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parent := filepath.Join(t.TempDir(), "workspace space ü")
-	if err := os.Mkdir(parent, 0o700); err != nil {
+	userHome, err := os.UserHomeDir()
+	if err != nil {
 		t.Fatal(err)
 	}
+	parent, err := os.MkdirTemp(userHome, "altruforge workspace ü ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(parent)
 	workspace, err := PrepareWorkspace(parent)
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +241,7 @@ func testExecution() manifest.Execution {
 	return manifest.Execution{
 		Backend:  "docker",
 		Image:    "busybox:latest",
-		Platform: "linux/amd64",
+		Platform: "linux/" + runtime.GOARCH,
 		Network:  manifest.Network{Mode: "deny", AllowHosts: []string{}},
 		CPUs:     1,
 		MemoryMB: 512,

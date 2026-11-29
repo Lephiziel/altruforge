@@ -24,6 +24,25 @@ jobs:
           ALTRUFORGE_DOCKER_INTEGRATION: '1'
         run: go test ./internal/executor -run TestDockerIntegrationRunAndCancellation -count=1 -v
 
+  executor-integration-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Install Docker CLI and Colima
+        run: brew install docker colima
+      - name: Start a local Linux Docker Engine
+        run: colima start --cpu 3 --memory 6 --disk 30
+      - name: Verify Linux Engine capability
+        run: docker info
+      - name: Exercise controlled executor against the macOS-hosted Engine
+        env:
+          ALTRUFORGE_DOCKER_INTEGRATION: '1'
+        run: go test ./internal/executor -run TestDockerIntegrationRunAndCancellation -count=1 -v
+
   application:
     strategy:
       fail-fast: false
