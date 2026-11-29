@@ -73,21 +73,21 @@ jobs:
         shell: pwsh
         run: |
           wsl -d altruforge -u root -- bash -lc 'set -e; printf "#!/bin/sh\nexit 101\n" >/usr/sbin/policy-rc.d; chmod +x /usr/sbin/policy-rc.d; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io; rm -f /usr/sbin/policy-rc.d'
-          $daemonOut = Join-Path $env:RUNNER_TEMP 'wsl-dockerd.stdout.log'
-          $daemonErr = Join-Path $env:RUNNER_TEMP 'wsl-dockerd.stderr.log'
-          $daemon = Start-Process -FilePath 'wsl.exe' -ArgumentList @('-d', 'altruforge', '-u', 'root', '--', 'dockerd', '--host=unix:///var/run/docker.sock', '--host=tcp://0.0.0.0:23750') -RedirectStandardOutput $daemonOut -RedirectStandardError $daemonErr -PassThru -WindowStyle Hidden
+          wsl -d altruforge -u root -- bash -lc 'set -e; printf "[boot]\nsystemd=true\n" >/etc/wsl.conf; mkdir -p /etc/systemd/system/docker.service.d; printf "[Service]\nExecStart=\nExecStart=/usr/sbin/dockerd --host=unix:///var/run/docker.sock --host=tcp://0.0.0.0:23750\n" >/etc/systemd/system/docker.service.d/wsl.conf'
+          wsl --terminate altruforge
+          wsl -d altruforge -u root -- systemctl enable docker
+          wsl -d altruforge -u root -- systemctl start docker
           $env:DOCKER_HOST = 'tcp://127.0.0.1:23750'
           $ready = $false
           for ($i = 0; $i -lt 90; $i++) {
             docker info *> $null
             if ($LASTEXITCODE -eq 0) { $ready = $true; break }
-            if ($daemon.HasExited) { break }
             Start-Sleep -Seconds 2
           }
           if (-not $ready) {
-            if (Test-Path $daemonOut) { Get-Content $daemonOut -Tail 100 }
-            if (Test-Path $daemonErr) { Get-Content $daemonErr -Tail 100 }
-            throw "WSL2-hosted Docker Engine did not become ready (WSL process exited: $($daemon.HasExited))"
+            wsl -d altruforge -u root -- systemctl status docker --no-pager
+            wsl -d altruforge -u root -- journalctl -u docker -n 100 --no-pager
+            throw 'WSL2-hosted Docker Engine did not become ready'
           }
           $serverOS = docker info --format '{{.OSType}}'
           if ($serverOS -ne 'linux') { throw "Expected Linux Docker Engine, got $serverOS" }
