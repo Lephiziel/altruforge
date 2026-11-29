@@ -62,7 +62,7 @@ jobs:
           $imageBase = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current'
           Invoke-WebRequest "$imageBase/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz" -OutFile $rootfs
           $checksums = (Invoke-WebRequest "$imageBase/SHA256SUMS").Content
-          $line = $checksums -split "`n" | Where-Object { $_ -match 'ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz$' } | Select-Object -First 1
+          $line = $checksums -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match 'ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz$' } | Select-Object -First 1
           $expected = ($line -split '\s+')[0]
           if (-not $expected -or (Get-FileHash $rootfs -Algorithm SHA256).Hash -ne $expected) { throw 'Ubuntu WSL2 rootfs checksum verification failed' }
           wsl --import altruforge (Join-Path $env:RUNNER_TEMP 'altruforge-wsl') $rootfs --version 2
