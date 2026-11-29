@@ -48,7 +48,6 @@ func main() {
 	command := exec.Command(wsl, wslArgs...)
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
-	command.Stdin = os.Stdin
 	if err := command.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, "start WSL Docker CLI:", err)
 		os.Exit(127)

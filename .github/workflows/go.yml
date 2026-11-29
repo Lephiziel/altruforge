@@ -88,6 +88,27 @@ jobs:
       - name: Build Windows-to-WSL Docker path adapter
         shell: pwsh
         run: go build -o (Join-Path $env:RUNNER_TEMP 'docker-wsl.exe') ./internal/executor/testdata/dockerwsl
+      - name: Verify Windows adapter can query the WSL2 Docker Engine
+        shell: pwsh
+        run: |
+          $start = [System.Diagnostics.ProcessStartInfo]::new()
+          $start.FileName = Join-Path $env:RUNNER_TEMP 'docker-wsl.exe'
+          $start.UseShellExecute = $false
+          $start.RedirectStandardOutput = $true
+          $start.RedirectStandardError = $true
+          foreach ($argument in @('version', '--format', '{{.Client.Version}}|{{.Server.Version}}')) {
+            $start.ArgumentList.Add($argument)
+          }
+          $process = [System.Diagnostics.Process]::Start($start)
+          if (-not $process.WaitForExit(60000)) {
+            $process.Kill($true)
+            throw 'Windows-to-WSL Docker CLI adapter did not return within 60 seconds'
+          }
+          $stdout = $process.StandardOutput.ReadToEnd()
+          $stderr = $process.StandardError.ReadToEnd()
+          if ($process.ExitCode -ne 0) { throw "Windows-to-WSL Docker CLI failed ($($process.ExitCode)): $stderr" }
+          if ($stdout.Trim() -notmatch '^\d+\.\d+\.\d+\|\d+\.\d+\.\d+$') { throw "Unexpected Docker client/server versions: $stdout" }
+          Write-Host "Windows adapter connected to WSL2 Docker Engine: $stdout"
       - name: Exercise the executor from Windows against its local WSL2 Linux Engine
         shell: pwsh
         env:
@@ -96,6 +117,7 @@ jobs:
         run: |
           docker info
           go test ./internal/executor -run '^TestDockerIntegrationRunAndCancellation$' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { throw "Windows live executor integration failed with exit code $LASTEXITCODE" }
           $leftovers = & (Join-Path $env:RUNNER_TEMP 'docker-wsl.exe') container ls -a --filter label=com.altruforge.managed=true --format '{{.ID}} {{.Names}}'
           if ($leftovers) { throw "Tool-owned containers remain: $leftovers" }
           $networks = & (Join-Path $env:RUNNER_TEMP 'docker-wsl.exe') network ls --filter label=com.altruforge.managed=true --format '{{.ID}} {{.Name}}'
