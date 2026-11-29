@@ -187,10 +187,10 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	versionCtx, versionCancel := context.WithTimeout(ctx, time.Minute)
-	_, _, err = engineVersions(versionCtx, engine.docker())
+	versionOutput, err := run(versionCtx, engine.docker(), []string{"version", "--format", "{{.Client.Version}}|{{.Server.Version}}"}, nil, nil)
 	versionCancel()
 	if err != nil {
-		t.Fatalf("Docker version query after opening the run store failed: %v", err)
+		t.Fatalf("Docker version query after opening the run store failed: %v; output=%q", err, versionOutput)
 	}
 	t.Log("Docker version query after opening the run store passed")
 	checkpointErr := errors.New("disk full")
