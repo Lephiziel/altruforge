@@ -29,6 +29,7 @@ const (
 	defaultMaxLogBytes = 1 << 20
 	containerWorkDir   = "/workspace"
 	cleanupTimeout     = 30 * time.Second
+	egressProxyImage   = "ubuntu/squid:6.13-25.04_edge"
 )
 
 var (
@@ -49,14 +50,16 @@ type Executor struct {
 
 // Identity pins all execution properties that affect compatibility on resume.
 type Identity struct {
-	Image        string  `json:"image"`
-	ImageDigest  string  `json:"image_digest"`
-	Platform     string  `json:"platform"`
-	DockerClient string  `json:"docker_client_version"`
-	DockerServer string  `json:"docker_server_version"`
-	CPUs         float64 `json:"cpus"`
-	MemoryMB     int     `json:"memory_mb"`
-	NetworkMode  string  `json:"network_mode"`
+	Image             string  `json:"image"`
+	ImageDigest       string  `json:"image_digest"`
+	Platform          string  `json:"platform"`
+	DockerClient      string  `json:"docker_client_version"`
+	DockerServer      string  `json:"docker_server_version"`
+	CPUs              float64 `json:"cpus"`
+	MemoryMB          int     `json:"memory_mb"`
+	NetworkMode       string  `json:"network_mode"`
+	NetworkPolicyHash string  `json:"network_policy_sha256"`
+	EgressProxyImage  string  `json:"egress_proxy_image,omitempty"`
 }
 
 // PreparedExecution can be produced only after a resolved identity has been
@@ -121,14 +124,11 @@ func PrepareWorkspace(parent string) (*Workspace, error) {
 }
 
 // Resolve pulls the configured image if needed and requires a registry digest
-// for the requested platform before any project command can start. Hostname
-// allow-lists are rejected: Docker's bridge networking cannot enforce them.
+// for the requested platform before any project command can start. For an
+// allow-list it also pins the Squid egress-filter image.
 func (e Executor) Resolve(ctx context.Context, execution manifest.Execution) (Identity, error) {
 	if err := validateExecution(execution); err != nil {
 		return Identity{}, err
-	}
-	if execution.Network.Mode != "deny" {
-		return Identity{}, errors.New("executor cannot enforce network allowlists; refusing to run")
 	}
 	docker := e.docker()
 	clientVersion, serverVersion, err := engineVersions(ctx, docker)
@@ -138,27 +138,45 @@ func (e Executor) Resolve(ctx context.Context, execution manifest.Execution) (Id
 	if err := verifyResourceCapabilities(ctx, docker); err != nil {
 		return Identity{}, err
 	}
-	image, err := e.inspectImage(ctx, docker, execution.Image, execution.Platform)
+	image, err := e.resolveImage(ctx, docker, execution.Image, execution.Platform)
 	if err != nil {
-		pullArgs := []string{"image", "pull", "--platform", execution.Platform, execution.Image}
-		if _, pullErr := run(ctx, docker, pullArgs, nil, nil); pullErr != nil {
-			return Identity{}, fmt.Errorf("resolve image: inspect failed (%v); pull failed: %w", err, pullErr)
-		}
-		image, err = e.inspectImage(ctx, docker, execution.Image, execution.Platform)
+		return Identity{}, fmt.Errorf("resolve worker image: %w", err)
+	}
+	proxyImage := ""
+	if execution.Network.Mode == "allowlist" {
+		proxyImage, err = e.resolveImage(ctx, docker, egressProxyImage, execution.Platform)
 		if err != nil {
-			return Identity{}, fmt.Errorf("inspect pulled image: %w", err)
+			return Identity{}, fmt.Errorf("resolve pinned egress proxy image: %w", err)
 		}
 	}
 	return Identity{
-		Image:        image,
-		ImageDigest:  image[strings.LastIndex(image, "@")+1:],
-		Platform:     execution.Platform,
-		DockerClient: clientVersion,
-		DockerServer: serverVersion,
-		CPUs:         execution.CPUs,
-		MemoryMB:     execution.MemoryMB,
-		NetworkMode:  execution.Network.Mode,
+		Image:             image,
+		ImageDigest:       image[strings.LastIndex(image, "@")+1:],
+		Platform:          execution.Platform,
+		DockerClient:      clientVersion,
+		DockerServer:      serverVersion,
+		CPUs:              execution.CPUs,
+		MemoryMB:          execution.MemoryMB,
+		NetworkMode:       execution.Network.Mode,
+		NetworkPolicyHash: networkPolicyHash(execution.Network),
+		EgressProxyImage:  proxyImage,
 	}, nil
+}
+
+func (e Executor) resolveImage(ctx context.Context, docker, requested, platform string) (string, error) {
+	image, err := e.inspectImage(ctx, docker, requested, platform)
+	if err == nil {
+		return image, nil
+	}
+	pullArgs := []string{"image", "pull", "--platform", platform, requested}
+	if _, pullErr := run(ctx, docker, pullArgs, nil, nil); pullErr != nil {
+		return "", fmt.Errorf("inspect failed (%v); pull failed: %w", err, pullErr)
+	}
+	image, err = e.inspectImage(ctx, docker, requested, platform)
+	if err != nil {
+		return "", fmt.Errorf("inspect pulled image: %w", err)
+	}
+	return image, nil
 }
 
 // Prepare resolves the image and daemon identity, then requires the caller to
@@ -241,9 +259,6 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 	if err := validateExecution(execution); err != nil {
 		return result, err
 	}
-	if execution.Network.Mode != "deny" {
-		return result, errors.New("executor cannot enforce network allowlists; refusing to run")
-	}
 	if !identity.Compatible(execution) {
 		return result, errors.New("pinned executor identity is incompatible with requested execution")
 	}
@@ -277,12 +292,26 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 	}
 	runID := uuid.NewString()
 	name := "altruforge-" + runID
+	networkName := "none"
+	workerEnv := cloneEnvironment(env)
+	var egress *egressSession
+	if execution.Network.Mode == "allowlist" {
+		egress, err = e.startEgress(ctx, workspace, runID, identity, execution.Network)
+		if err != nil {
+			return result, fmt.Errorf("prepare allow-listed egress: %w", err)
+		}
+		networkName = egress.networkName
+		for key, value := range egress.workerEnvironment() {
+			workerEnv[key] = value
+		}
+	}
 	createArgs := []string{
 		"container", "create", "--name", name,
 		"--label", "com.altruforge.managed=true",
 		"--label", "com.altruforge.run=" + runID,
+		"--label", "com.altruforge.kind=worker",
 		"--platform", identity.Platform,
-		"--network", "none",
+		"--network", networkName,
 		"--cpus", strconv.FormatFloat(identity.CPUs, 'f', -1, 64),
 		"--memory", strconv.Itoa(identity.MemoryMB) + "m",
 		"--pids-limit", "256",
@@ -298,8 +327,8 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 	if _, hasImagePath := imageEnv["PATH"]; !hasImagePath {
 		createArgs = append(createArgs, "--env", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	}
-	for _, key := range sortedKeys(env) {
-		createArgs = append(createArgs, "--env", key+"="+env[key])
+	for _, key := range sortedKeys(workerEnv) {
+		createArgs = append(createArgs, "--env", key+"="+workerEnv[key])
 	}
 	createArgs = append(createArgs, "--entrypoint", argv[0], identity.Image)
 	createArgs = append(createArgs, argv[1:]...)
@@ -316,6 +345,11 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 		if err != nil {
 			retErr = errors.Join(retErr, fmt.Errorf("remove owned worker container (termination not verified): %w", err))
 		}
+		if egress != nil {
+			if err := egress.cleanup(cleanupCtx, docker); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("remove owned egress resources: %w", err))
+			}
+		}
 	}()
 	created, err := run(ctx, docker, createArgs, nil, nil)
 	if err != nil {
@@ -325,7 +359,7 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 	if id == "" || strings.ContainsAny(id, " \t\r\n") {
 		return result, errors.New("docker returned an invalid container ID")
 	}
-	if err := verifyContainerConfig(ctx, docker, id, workspace.path, identity, env, imageEnv); err != nil {
+	if err := verifyContainerConfig(ctx, docker, id, workspace.path, identity, networkName, workerEnv, imageEnv); err != nil {
 		return result, fmt.Errorf("verify worker isolation settings: %w", err)
 	}
 
@@ -372,10 +406,12 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 // Compatible reports whether a saved identity is exactly compatible with the
 // current execution policy. It intentionally does not accept tags or defaults.
 func (i Identity) Compatible(execution manifest.Execution) bool {
-	return digestPattern.MatchString(i.Image) && i.ImageDigest == i.Image[strings.LastIndex(i.Image, "@")+1:] &&
+	return validateExecution(execution) == nil &&
+		digestPattern.MatchString(i.Image) && i.ImageDigest == i.Image[strings.LastIndex(i.Image, "@")+1:] &&
 		i.DockerClient != "" && i.DockerServer != "" &&
 		i.Platform == execution.Platform && i.CPUs == execution.CPUs && i.MemoryMB == execution.MemoryMB &&
-		i.NetworkMode == execution.Network.Mode && execution.Network.Mode == "deny"
+		i.NetworkMode == execution.Network.Mode && i.NetworkPolicyHash == networkPolicyHash(execution.Network) &&
+		(execution.Network.Mode == "deny" && i.EgressProxyImage == "" || execution.Network.Mode == "allowlist" && digestPattern.MatchString(i.EgressProxyImage))
 }
 
 func validateExecution(execution manifest.Execution) error {
@@ -393,6 +429,22 @@ func validateExecution(execution manifest.Execution) error {
 	}
 	if execution.Network.Mode == "deny" && len(execution.Network.AllowHosts) != 0 {
 		return errors.New("network deny policy must not declare allow_hosts")
+	}
+	if execution.Network.Mode == "allowlist" {
+		if len(execution.Network.AllowHosts) == 0 || len(execution.Network.AllowHosts) > 64 {
+			return errors.New("network allowlist must contain between 1 and 64 hosts")
+		}
+		seen := make(map[string]bool, len(execution.Network.AllowHosts))
+		for _, host := range execution.Network.AllowHosts {
+			canonical, _, _, err := parseAllowHost(host)
+			if err != nil {
+				return fmt.Errorf("invalid allow-listed host %q: %w", host, err)
+			}
+			if seen[canonical] {
+				return fmt.Errorf("duplicate allow-listed host %q", host)
+			}
+			seen[canonical] = true
+		}
 	}
 	return nil
 }
@@ -429,7 +481,7 @@ func verifyResourceCapabilities(ctx context.Context, docker string) error {
 }
 
 func cleanupContainerByLabel(ctx context.Context, docker, runID string) error {
-	args := []string{"container", "ls", "--all", "--quiet", "--filter", "label=com.altruforge.run=" + runID}
+	args := []string{"container", "ls", "--all", "--quiet", "--filter", "label=com.altruforge.run=" + runID, "--filter", "label=com.altruforge.kind=worker"}
 	out, err := run(ctx, docker, args, nil, nil)
 	if err != nil {
 		return err
@@ -452,14 +504,14 @@ func cleanupContainerByLabel(ctx context.Context, docker, runID string) error {
 	return err
 }
 
-func verifyContainerConfig(ctx context.Context, docker, id, workspace string, identity Identity, env, imageEnv map[string]string) error {
-	format := "{{json .HostConfig}}|{{json .Mounts}}|{{json .Config.Env}}"
+func verifyContainerConfig(ctx context.Context, docker, id, workspace string, identity Identity, networkName string, env, imageEnv map[string]string) error {
+	format := "{{json .HostConfig}}|{{json .Mounts}}|{{json .Config.Env}}|{{json .NetworkSettings.Networks}}"
 	out, err := run(ctx, docker, []string{"container", "inspect", "--format", format, id}, nil, nil)
 	if err != nil {
 		return err
 	}
-	parts := strings.SplitN(strings.TrimSpace(string(out)), "|", 3)
-	if len(parts) != 3 {
+	parts := strings.SplitN(strings.TrimSpace(string(out)), "|", 4)
+	if len(parts) != 4 {
 		return errors.New("Docker returned incomplete worker configuration")
 	}
 	var config struct {
@@ -471,6 +523,7 @@ func verifyContainerConfig(ctx context.Context, docker, id, workspace string, id
 		CapDrop      []string          `json:"CapDrop"`
 		SecurityOpts []string          `json:"SecurityOpt"`
 		Tmpfs        map[string]string `json:"Tmpfs"`
+		DNS          []string          `json:"Dns"`
 	}
 	if err := json.Unmarshal([]byte(parts[0]), &config); err != nil {
 		return fmt.Errorf("parse worker host configuration: %w", err)
@@ -488,9 +541,31 @@ func verifyContainerConfig(ctx context.Context, docker, id, workspace string, id
 	if err := json.Unmarshal([]byte(parts[2]), &workerEnv); err != nil {
 		return fmt.Errorf("parse worker environment: %w", err)
 	}
+	var networks map[string]struct {
+		NetworkID string `json:"NetworkID"`
+		Gateway   string `json:"Gateway"`
+		IPAddress string `json:"IPAddress"`
+	}
+	if err := json.Unmarshal([]byte(parts[3]), &networks); err != nil {
+		return fmt.Errorf("parse worker network attachments: %w", err)
+	}
+	if networkName == "none" {
+		none, ok := networks["none"]
+		if len(networks) != 1 || !ok || none.NetworkID != "" || none.Gateway != "" || none.IPAddress != "" {
+			return errors.New("worker has an unexpected network attachment under the deny policy")
+		}
+	} else {
+		attachment, ok := networks[networkName]
+		// A newly created container has not joined its configured network yet.
+		// The pinned name and the separately inspected internal network are
+		// verified here; Docker populates endpoint fields only after start.
+		if len(networks) != 1 || !ok || attachment.NetworkID != "" || attachment.IPAddress != "" || attachment.Gateway != "" {
+			return errors.New("worker network attachments do not match the isolated egress policy")
+		}
+	}
 	wantCPUs := int64(math.Round(identity.CPUs * 1e9))
 	wantMemory := int64(identity.MemoryMB) * 1024 * 1024
-	if config.NetworkMode != "none" || config.NanoCPUs != wantCPUs || config.Memory != wantMemory || config.PidsLimit != 256 || !config.ReadonlyRoot {
+	if config.NetworkMode != networkName || config.NanoCPUs != wantCPUs || config.Memory != wantMemory || config.PidsLimit != 256 || !config.ReadonlyRoot {
 		return errors.New("Docker did not apply the requested network, CPU, memory, PID, or read-only-root setting")
 	}
 	if !contains(config.CapDrop, "ALL") || !contains(config.SecurityOpts, "no-new-privileges:true") || !strings.Contains(config.Tmpfs["/tmp"], "noexec") || !strings.Contains(config.Tmpfs["/tmp"], "nosuid") {
@@ -558,7 +633,8 @@ func readImageEnvironment(ctx context.Context, docker, image string) (map[string
 
 func imageRestrictedEnvName(name string) bool {
 	switch strings.ToUpper(name) {
-	case "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "SSH_AUTH_SOCK":
+	case "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "SSH_AUTH_SOCK",
+		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY":
 		return true
 	default:
 		return false
@@ -577,7 +653,8 @@ func contains(values []string, value string) bool {
 func restrictedEnvName(name string) bool {
 	name = strings.ToUpper(name)
 	switch name {
-	case "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "SSH_AUTH_SOCK", "HOME", "PATH", "LANG":
+	case "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "SSH_AUTH_SOCK", "HOME", "PATH", "LANG",
+		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY":
 		return true
 	default:
 		return false

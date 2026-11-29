@@ -56,14 +56,15 @@ func TestPrepareWorkspaceUsesCanonicalSystemTempPath(t *testing.T) {
 func TestIdentityCompatibilityRequiresExactPinnedPolicy(t *testing.T) {
 	execution := testExecution()
 	identity := Identity{
-		Image:        "docker.io/library/busybox@sha256:" + strings.Repeat("a", 64),
-		ImageDigest:  "sha256:" + strings.Repeat("a", 64),
-		Platform:     execution.Platform,
-		DockerClient: "29.10.0",
-		DockerServer: "29.10.0",
-		CPUs:         execution.CPUs,
-		MemoryMB:     execution.MemoryMB,
-		NetworkMode:  execution.Network.Mode,
+		Image:             "docker.io/library/busybox@sha256:" + strings.Repeat("a", 64),
+		ImageDigest:       "sha256:" + strings.Repeat("a", 64),
+		Platform:          execution.Platform,
+		DockerClient:      "29.10.0",
+		DockerServer:      "29.10.0",
+		CPUs:              execution.CPUs,
+		MemoryMB:          execution.MemoryMB,
+		NetworkMode:       execution.Network.Mode,
+		NetworkPolicyHash: networkPolicyHash(execution.Network),
 	}
 	if !identity.Compatible(execution) {
 		t.Fatal("expected identical execution policy to be compatible")
@@ -73,17 +74,43 @@ func TestIdentityCompatibilityRequiresExactPinnedPolicy(t *testing.T) {
 		t.Fatal("memory policy change must invalidate a pinned identity")
 	}
 	execution = testExecution()
-	execution.Network.Mode = "allowlist"
+	execution.Network = manifest.Network{Mode: "allowlist", AllowHosts: []string{"proxy.golang.org"}}
 	if identity.Compatible(execution) {
-		t.Fatal("unsupported network policy must not resume")
+		t.Fatal("changed network policy must not resume")
 	}
 }
 
-func TestResolveFailsClosedForNetworkAllowlist(t *testing.T) {
-	execution := testExecution()
-	execution.Network = manifest.Network{Mode: "allowlist", AllowHosts: []string{"proxy.golang.org"}}
-	if _, err := (Executor{Docker: "must-not-be-called"}).Resolve(context.Background(), execution); err == nil || !strings.Contains(err.Error(), "cannot enforce network allowlists") {
-		t.Fatalf("expected fail-closed allowlist error, got %v", err)
+func TestAllowlistValidationAndSquidACL(t *testing.T) {
+	for _, host := range []string{"example.com", "example.com:8080", "[2606:2800:220:1:248:1893:25c8:1946]:443", "1.1.1.1"} {
+		if _, _, _, err := parseAllowHost(host); err != nil {
+			t.Errorf("valid public allow-list host %q rejected: %v", host, err)
+		}
+	}
+	for _, host := range []string{"localhost", "127.0.0.1", "10.1.2.3", "169.254.169.254", "64:ff9b::c000:0201", "2002:0a00:0001::1", "example.com/path", "*.example.com", "example.com:0"} {
+		if _, _, _, err := parseAllowHost(host); err == nil {
+			t.Errorf("unsafe or invalid allow-list host %q was accepted", host)
+		}
+	}
+	config, err := buildSquidConfig([]string{"example.com", "api.example.net:8443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(config)
+	for _, expected := range []string{"http_access deny blocked_destination", "acl allow_host_00 dstdomain example.com", "acl allow_port_00 port 80 443", "acl allow_host_01 dstdomain api.example.net", "acl allow_port_01 port 8443", "http_access deny all"} {
+		if !strings.Contains(text, expected) {
+			t.Errorf("Squid ACL missing %q:\n%s", expected, text)
+		}
+	}
+	if _, err := buildSquidConfig([]string{"example.com", "EXAMPLE.COM."}); err == nil {
+		t.Fatal("canonical duplicate allow-list entries were accepted")
+	}
+}
+
+func TestNetworkPolicyHashCanonicalizesAllowlist(t *testing.T) {
+	a := manifest.Network{Mode: "allowlist", AllowHosts: []string{"EXAMPLE.com.", "api.example.net:443"}}
+	b := manifest.Network{Mode: "allowlist", AllowHosts: []string{"api.example.net:443", "example.com"}}
+	if networkPolicyHash(a) != networkPolicyHash(b) {
+		t.Fatal("equivalent allow-list policies produced different checkpoint hashes")
 	}
 }
 
@@ -160,7 +187,7 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			eventID := "checkpoint-" + strings.ReplaceAll(execution.Image, ":", "-")
+			eventID := "checkpoint-" + strings.ReplaceAll(execution.Image, ":", "-") + "-" + networkPolicyHash(execution.Network)[:12]
 			return runStore.SaveCheckpoint(ctx, runID, data, eventID)
 		})
 	}
@@ -224,6 +251,28 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	networkResult, err := engine.Run(ctx, workspace, prepared, []string{"sh", "-c", "command -v wget >/dev/null || exit 9; if wget -T 2 -q -O /dev/null https://example.com; then exit 8; else exit 0; fi"}, nil)
 	if err != nil || networkResult.ExitCode != 0 {
 		t.Fatalf("network-denied worker unexpectedly reached the internet: result=%+v err=%v", networkResult, err)
+	}
+	allowExecution := testExecution()
+	allowExecution.Network = manifest.Network{Mode: "allowlist", AllowHosts: []string{"example.com"}}
+	allowPrepared, err := prepare(allowExecution)
+	if err != nil {
+		t.Fatalf("prepare enforceable allow-list: %v", err)
+	}
+	allowedResult, err := engine.Run(ctx, workspace, allowPrepared, []string{"wget", "-T", "20", "-q", "-O", "/dev/null", "http://example.com"}, nil)
+	if err != nil || allowedResult.ExitCode != 0 {
+		t.Fatalf("allow-listed HTTP host was not reachable through the egress proxy: result=%+v err=%v", allowedResult, err)
+	}
+	deniedResult, err := engine.Run(ctx, workspace, allowPrepared, []string{"wget", "-T", "5", "-q", "-O", "/dev/null", "http://example.org"}, nil)
+	if err != nil || deniedResult.ExitCode == 0 {
+		t.Fatalf("non-allow-listed host was reachable: result=%+v err=%v", deniedResult, err)
+	}
+	directResult, err := engine.Run(ctx, workspace, allowPrepared, []string{"sh", "-c", "unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy; wget -T 3 -q -O /dev/null http://1.1.1.1"}, nil)
+	if err != nil || directResult.ExitCode == 0 {
+		t.Fatalf("worker bypassed the proxy with direct egress: result=%+v err=%v", directResult, err)
+	}
+	dnsResult, err := engine.Run(ctx, workspace, allowPrepared, []string{"nslookup", "example.com", "127.0.0.11"}, nil)
+	if err != nil || dnsResult.ExitCode == 0 {
+		t.Fatalf("worker resolved an external name outside the egress proxy: result=%+v err=%v", dnsResult, err)
 	}
 
 	cancelCtx, cancelRun := context.WithTimeout(ctx, 15*time.Second)

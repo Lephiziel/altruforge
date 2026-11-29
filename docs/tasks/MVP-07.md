@@ -1,6 +1,6 @@
 # MVP-07 Implement the controlled Linux executor
 
-Status: implementation in review; Linux and macOS live executor integration passed. Acceptance remains incomplete for hostname allow-lists and live Windows executor evidence.
+Status: implementation in review; Linux and macOS live executor integration passed, including enforced hostname allow-lists. Acceptance remains incomplete for live Windows-hosted Linux executor evidence.
 Dependencies: [MVP-01](MVP-01.md), [MVP-02](MVP-02.md), [MVP-03](MVP-03.md)
 
 ## Outcome
@@ -16,7 +16,7 @@ Execute project work/check commands in the proven boundary with predictable life
 ## Acceptance criteria
 
 - [x] Prepare a dedicated workspace and resolve an immutable image digest, platform, and Docker client/server versions before project commands. `Prepare` requires a durable checkpoint callback and returns an opaque prepared execution only after the callback commits.
-- [x] Use argument arrays, an explicit worker environment, declared CPU/memory/PID limits, and enforceable `network: deny`. Hostname allow-lists are not implemented and fail closed.
+- [x] Use argument arrays, an explicit worker environment, declared CPU/memory/PID limits, enforceable `network: deny`, and hostname/port allow-lists through a digest-pinned egress proxy behind an internal-only worker network. Live tests cover allowed and denied hosts, direct egress, and external DNS denial.
 - [x] Do not mount host home, credentials, or the Docker daemon socket into a worker; mount only the tool-created workspace.
 - [x] On the tested Linux host, cancel the full container job, force-remove the tool-owned container, and verify that it no longer exists. Windows/macOS cancellation has not been exercised.
 - [ ] Verify the documented Windows/macOS/Linux host routes with live Docker Engine integration. Linux and macOS live evidence passed; Windows application CI passes, but a live Linux Docker executor route has not been verified there.
@@ -57,6 +57,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `go vet ./...` | Linux amd64, Go 1.27.4-X:nodwarf5 | PASS |
 | `CGO_ENABLED=0 go build ./cmd/altruforge` | Linux amd64, Go 1.27.4-X:nodwarf5 | PASS |
 | `ALTRUFORGE_DOCKER_INTEGRATION=1 go test ./internal/executor -run TestDockerIntegrationRunAndCancellation -count=1 -v` | Arch Linux x86_64, Docker Engine 29.10.0; BusyBox digest `sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616` and `golang:1.27-alpine` | PASS: SQLite identity checkpoint and restore; immutable digest/platform; daemon resource-capability preflight and inspected container limits/mounts/environment; Unicode/spaced workspace write; host environment absent; explicit env redacted; denied outbound network; cancellation; container removal verified |
+| `ALTRUFORGE_DOCKER_INTEGRATION=1 go test ./internal/executor -run '^TestDockerIntegrationRunAndCancellation$' -count=1 -v` | Arch Linux x86_64, Docker Engine 29.10.0; BusyBox digest `sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616` and resolved Squid digest | PASS: existing deny-mode checks plus HTTP access to `example.com` through the allow-list proxy; denial of `example.org`; direct-IP egress denial with proxy variables unset; external DNS denial; cleanup of worker, proxy, network, and ACL directory |
 | `docker ps -a --filter label=com.altruforge.managed=true` after integration | Same Docker Engine | PASS: no tool-owned test containers remained |
 | [macOS-hosted Colima/QEMU executor integration](https://github.com/Lephiziel/altruforge/actions/runs/46224187444) | GitHub Actions `macos-latest`; Colima/QEMU; Docker Engine 29.5.2; Linux `aarch64` guest | PASS: full live executor integration, including SQLite identity checkpoint/restore, digest/platform, resource/mount/environment inspection, Unicode/spaced workspace, denied egress, cancellation during slow VM startup, and owned-container removal |
 | Ubuntu-hosted Docker executor integration | GitHub Actions `ubuntu-latest`; Docker Engine 29.4.2 | PASS: full live integration in the linked Go application workflow |
@@ -68,7 +69,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 
 ### Boundaries
 
-- `network.mode: allowlist` is not supported. `Resolve` and `Run` reject it before creating a container; they never fall back to unrestricted networking. Projects requiring allow-lists remain blocked.
+- Allow-lists support HTTP and HTTPS CONNECT only, and tools must honor standard proxy environment variables. Non-HTTP protocols are unsupported; there is no unrestricted fallback.
 - Windows Go application CI passes, but no live Windows-hosted Linux Docker engine boundary, limits, workspace, and cancellation test has been run. The GitHub-hosted Windows daemon route is not treated as a Linux-container route.
 - Linux and macOS-hosted Colima/QEMU integration tests validate cancellation by confirming the worker container is removed. Docker Desktop on Windows has not been exercised.
 - `Prepare` enforces a checkpoint callback before a worker can run. The caller must connect that callback to durable run storage and revalidate pinned base, policy digest, workspace, and task lease on resume; the executor package does not select a run-store record or orchestrate resume.
@@ -76,4 +77,4 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 
 ### Dependency handoff and review notes
 
-MVP-01, MVP-02, and MVP-03 are accepted in upstream history. This PR now has live Linux and macOS-hosted Linux Docker evidence but does not claim all MVP-07 acceptance gates complete. The task remains open for enforceable hostname allow-list support and live Windows-hosted Linux executor boundary, resource, and cancellation evidence. No host fallback or daemon socket mount is introduced.
+MVP-01, MVP-02, and MVP-03 are accepted in upstream history. This PR now has live Linux and macOS-hosted Linux Docker evidence, including hostname allow-list enforcement, but does not claim all MVP-07 acceptance gates complete. The task remains open for live Windows-hosted Linux Docker boundary, resource, and cancellation evidence. No host fallback or daemon socket mount is introduced.
