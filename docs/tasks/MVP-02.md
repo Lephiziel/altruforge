@@ -2,7 +2,7 @@
 
 Status: validated in [Draft PR #20](https://github.com/Lephiziel/altruforge/pull/20); not merged into remote `main`. [Issue #4](https://github.com/Lephiziel/altruforge/issues/4) remains open pending maintainer acceptance.
 
-Dependencies: No prerequisite for the bootstrap itself. MVP-01 security and runtime-boundary evidence remains a separate unproven gate.
+Dependencies: No prerequisite for the bootstrap itself. MVP-01 research evidence is complete under its macOS issue waiver; production integration and public macOS release evidence remain separate gates.
 
 ## Outcome
 
@@ -28,7 +28,7 @@ These are verified against the approved source candidate, not against an upstrea
 - [x] Obtain actual application CI results for Windows, macOS, and Linux.
 - [x] Preserve the independent documentation and contract workflow.
 - [x] Record an English handoff using the repository template.
-- [x] Explicitly leave MVP-01 security and dependent runtime tasks unproven.
+- [x] At the time this candidate was validated, explicitly leave MVP-01 security and dependent runtime tasks unproven.
 
 ## Task and revision
 
@@ -91,11 +91,11 @@ The original trusted check receipts, independent review, and maintenance-integra
 - No provider login, contributor task orchestration, runtime sandbox, cancellation, recovery, remote publication or release is established.
 - Three-OS Go application CI validates the bootstrap jobs only, not the complete planned runtime on those hosts.
 - This PR remains a Draft; upstream `main` has not changed and Issue #4 remains open.
-- MVP-01 trust-boundary and supported login/isolated-execution evidence is still outstanding.
+- MVP-01 trust-boundary and supported login/isolated-execution research evidence is recorded; it does not establish the production runtime or macOS release readiness.
 
 ## Dependency handoff
 
-After maintainer acceptance, the module, CLI, SQLite baseline, and cross-platform CI provide a starting point for dependent source implementation. The bootstrap does **not** satisfy or unblock any gate that requires MVP-01 execution and security evidence.
+After maintainer acceptance, the module, CLI, SQLite baseline, and cross-platform CI provide a starting point for dependent source implementation. MVP-01 research evidence is complete, but this bootstrap does **not** satisfy gates requiring production execution integration or macOS release evidence.
 
 ## Review notes
 

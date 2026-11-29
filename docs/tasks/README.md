@@ -2,9 +2,9 @@
 
 [First MVP tracker](https://github.com/Lephiziel/altruforge/issues/19)
 
-Every task is currently unimplemented. Start with the first unblocked package requested by the maintainer; documentation does not satisfy runtime acceptance.
+MVP-01 research is complete under the maintainer-directed macOS issue waiver, and MVP-02 is validated in a Draft PR. Runtime implementation tasks remain unimplemented; documentation evidence does not satisfy runtime acceptance.
 
-MVP-01 proves the critical boundary. MVP-02 can establish the module while that evidence is collected; it cannot certify the boundary.
+MVP-01 records the tested Linux/Windows Codex boundary and lifecycle evidence. It does not implement the production adapter or executor. MVP-02 establishes a module baseline but does not certify runtime behavior.
 
 | Task | Outcome | Dependencies | GitHub issue |
 | --- | --- | --- | --- |

@@ -56,4 +56,4 @@ The exact required offline commands and handoff are in [MVP-02](tasks/MVP-02.md)
 
 Do not commit runtime databases, workspace clones, run logs, credentials or provider sessions. Migrations of future persisted runtime state need forward-compatibility and recovery checks. A working CLI bootstrap is not evidence that provider sign-in, real sandbox boundaries, process-tree termination, or remote publication works.
 
-PR #20 remains a Draft and [Issue #4](https://github.com/Lephiziel/altruforge/issues/4) remains open until maintainer acceptance. MVP-01 evidence is separate and outstanding; dependent gates remain blocked.
+PR #20 remains a Draft and [Issue #4](https://github.com/Lephiziel/altruforge/issues/4) remains open until maintainer acceptance. MVP-01 research evidence is complete under its issue-only macOS waiver; product runtime integration and public macOS release evidence remain separate gates.

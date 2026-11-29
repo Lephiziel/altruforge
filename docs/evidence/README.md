@@ -18,6 +18,6 @@ Add evidence records when a task actually runs. A document describing a scenario
 
 | Record | Status |
 | --- | --- |
-| [MVP-01 boundary](MVP-01-boundary.md) | Partial Linux observations; acceptance gate remains blocked |
+| [MVP-01 boundary](MVP-01-boundary.md) | Linux and Windows research evidence complete for issue #3 under maintainer-directed macOS waiver; product/macOS release gates remain open |
 
 Store public evidence as `docs/evidence/MVP-XX-<topic>.md`. Keep private account artifacts outside the repository.
