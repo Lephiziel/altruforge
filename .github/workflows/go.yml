@@ -109,6 +109,13 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "Windows-to-WSL Docker CLI failed ($($process.ExitCode)): $stderr" }
           if ($stdout.Trim() -notmatch '^\d+\.\d+\.\d+\|\d+\.\d+\.\d+$') { throw "Unexpected Docker client/server versions: $stdout" }
           Write-Host "Windows adapter connected to WSL2 Docker Engine: $stdout"
+      - name: Verify WSL adapter under Go process output capture
+        shell: pwsh
+        env:
+          ALTRUFORGE_DOCKER_CLI: ${{ runner.temp }}\docker-wsl.exe
+        run: |
+          go test ./internal/executor/testdata/dockerwsl -run '^TestAdapterWorksWithCapturedOutput$' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { throw "Go-captured WSL adapter probe failed with exit code $LASTEXITCODE" }
       - name: Exercise the executor from Windows against its local WSL2 Linux Engine
         shell: pwsh
         env:
