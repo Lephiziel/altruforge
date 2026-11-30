@@ -54,10 +54,12 @@ func main() {
 	command := exec.Command(wsl, wslArgs...)
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
+	debugf("starting WSL Docker CLI")
 	if err := command.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, "start WSL Docker CLI:", err)
 		os.Exit(127)
 	}
+	debugf("started WSL Docker CLI process")
 	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(command.Process.Pid))
 	if err != nil {
 		_ = command.Process.Kill()
@@ -73,13 +75,22 @@ func main() {
 		fmt.Fprintln(os.Stderr, "assign WSL Docker CLI process to kill-on-close job:", assignErr)
 		os.Exit(127)
 	}
+	debugf("assigned WSL Docker CLI process to cleanup job")
 	if err := command.Wait(); err != nil {
+		debugf("WSL Docker CLI wait failed: %v", err)
 		if exit, ok := err.(*exec.ExitError); ok {
 			fmt.Fprintln(os.Stderr, "dockerwsl: WSL Docker CLI exited unsuccessfully")
 			os.Exit(exit.ExitCode())
 		}
 		fmt.Fprintln(os.Stderr, "run Windows Docker CLI:", err)
 		os.Exit(127)
+	}
+	debugf("WSL Docker CLI exited successfully")
+}
+
+func debugf(format string, args ...any) {
+	if os.Getenv("ALTRUFORGE_DOCKER_WSL_DEBUG") == "1" {
+		fmt.Fprintf(os.Stderr, "dockerwsl: "+format+"\n", args...)
 	}
 }
 

@@ -116,6 +116,8 @@ jobs:
         run: go build -o (Join-Path $env:RUNNER_TEMP 'docker-wsl.exe') ./internal/executor/testdata/dockerwsl
       - name: Verify Windows adapter can query the WSL2 Docker Engine
         shell: pwsh
+        env:
+          ALTRUFORGE_DOCKER_WSL_DEBUG: '1'
         run: |
           $start = [System.Diagnostics.ProcessStartInfo]::new()
           $start.FileName = Join-Path $env:RUNNER_TEMP 'docker-wsl.exe'
@@ -139,6 +141,7 @@ jobs:
         shell: pwsh
         env:
           ALTRUFORGE_DOCKER_CLI: ${{ runner.temp }}\docker-wsl.exe
+          ALTRUFORGE_DOCKER_WSL_DEBUG: '1'
         run: |
           go test ./internal/executor/testdata/dockerwsl -run '^TestAdapterWorksWithCapturedOutput$' -count=1 -v
           if ($LASTEXITCODE -ne 0) { throw "Go-captured WSL adapter probe failed with exit code $LASTEXITCODE" }
@@ -147,6 +150,7 @@ jobs:
         env:
           ALTRUFORGE_DOCKER_INTEGRATION: '1'
           ALTRUFORGE_DOCKER_CLI: ${{ runner.temp }}\docker-wsl.exe
+          ALTRUFORGE_DOCKER_WSL_DEBUG: '1'
         run: |
           $serverOS = & $env:ALTRUFORGE_DOCKER_CLI info --format '{{.OSType}}'
           if ($LASTEXITCODE -ne 0) { throw "WSL Docker Engine info failed with exit code $LASTEXITCODE" }
