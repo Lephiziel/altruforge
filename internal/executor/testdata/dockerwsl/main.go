@@ -75,6 +75,7 @@ func main() {
 	}
 	if err := command.Wait(); err != nil {
 		if exit, ok := err.(*exec.ExitError); ok {
+			fmt.Fprintln(os.Stderr, "dockerwsl: WSL Docker CLI exited unsuccessfully")
 			os.Exit(exit.ExitCode())
 		}
 		fmt.Fprintln(os.Stderr, "run Windows Docker CLI:", err)

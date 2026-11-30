@@ -42,7 +42,22 @@ jobs:
       - name: Exercise controlled executor against the macOS-hosted Engine
         env:
           ALTRUFORGE_DOCKER_INTEGRATION: '1'
-        run: go test ./internal/executor -run TestDockerIntegrationRunAndCancellation -count=1 -v
+        run: |
+          set +e
+          go test ./internal/executor -run TestDockerIntegrationRunAndCancellation -count=1 -v &
+          test_pid=$!
+          while kill -0 "$test_pid" 2>/dev/null; do
+            ids=$(docker ps -q --filter label=com.altruforge.kind=worker)
+            for id in $ids; do
+              echo "Worker $id state:"
+              docker container inspect --format '{{json .State}}' "$id" || true
+              echo "Worker $id recent logs:"
+              docker container logs --timestamps --tail 20 "$id" 2>&1 || true
+            done
+            sleep 15
+          done
+          wait "$test_pid"
+          exit $?
 
   executor-integration-windows:
     runs-on: windows-2025
