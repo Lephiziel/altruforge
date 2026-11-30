@@ -37,6 +37,19 @@ func (f forgeFixture) Run(_ context.Context, name string, args ...string) ([]byt
 	}
 }
 
+type existingForkForge struct{ forgeFixture }
+
+func (f existingForkForge) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	joined := strings.Join(args, " ")
+	if strings.HasPrefix(joined, "api repos/org/source/forks --paginate --jq ") {
+		return []byte(`{"full_name":"contributor/renamed-source","fork":true,"owner":{"login":"contributor"}}`), nil
+	}
+	if joined == "api repos/contributor/renamed-source" {
+		return []byte(f.fork), nil
+	}
+	return f.forgeFixture.Run(ctx, name, args...)
+}
+
 type localGit struct{ source string }
 
 func (g localGit) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
@@ -77,6 +90,33 @@ func TestPrepareClonesPinsOptedInBaseAndHandlesUnicodePath(t *testing.T) {
 	}
 	if got := git(t, path, "remote", "get-url", "contributor"); strings.TrimSpace(got) != "https://github.com/contributor/source.git" {
 		t.Fatalf("fork remote = %q", got)
+	}
+}
+
+func TestPrepareReusesExistingForkWithFullParentMetadata(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	if err := os.MkdirAll(filepath.Join(source, ".altruforge"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, ".altruforge", "project.yaml"), []byte("enabled: true\nproject:\n  repository: org/source\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, source, "init", "-b", "main")
+	git(t, source, "add", ".")
+	git(t, source, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "base")
+	upstream, _ := json.Marshal(map[string]any{"full_name": "org/source", "visibility": "public", "clone_url": "https://github.com/org/source.git", "default_branch": "main"})
+	fork, _ := json.Marshal(map[string]any{"full_name": "contributor/renamed-source", "visibility": "public", "clone_url": "https://github.com/contributor/renamed-source.git", "default_branch": "main", "fork": true, "owner": map[string]string{"login": "contributor"}, "parent": map[string]string{"full_name": "org/source"}})
+	client := gh.Client{Runner: existingForkForge{forgeFixture{"contributor", string(upstream), string(fork)}}}
+	result, err := (Preparer{Git: localGit{source}, GitHub: client}).Prepare(context.Background(), "org/source", filepath.Join(root, "workspace"), "topic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.ExistingFork || result.Fork != "contributor/renamed-source" {
+		t.Fatalf("existing fork was not reused: %#v", result)
+	}
+	if got := strings.TrimSpace(git(t, result.Path, "remote", "get-url", "contributor")); got != "https://github.com/contributor/renamed-source.git" {
+		t.Fatalf("contributor remote = %q", got)
 	}
 }
 

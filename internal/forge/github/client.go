@@ -127,6 +127,16 @@ func (c Client) Fork(ctx context.Context, repo Repository, account string) (Repo
 		if json.Unmarshal(out, &existing) != nil || !existing.Fork {
 			return Repository{}, &Error{Class: MissingAccess}
 		}
+		if !validSlug(existing.FullName) {
+			return Repository{}, &Error{Class: MissingAccess}
+		}
+		out, err = c.runner().Run(ctx, "gh", "api", "repos/"+existing.FullName)
+		if err != nil {
+			return Repository{}, classify(err, false)
+		}
+		if json.Unmarshal(out, &existing) != nil || !existing.Fork {
+			return Repository{}, &Error{Class: MissingAccess}
+		}
 		return existing, &Error{Class: ExistingFork}
 	}
 	if _, err = c.runner().Run(ctx, "gh", "repo", "fork", repo.FullName, "--clone=false"); err != nil {

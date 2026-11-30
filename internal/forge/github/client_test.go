@@ -67,14 +67,15 @@ func TestSlugRejectsArguments(t *testing.T) {
 }
 
 func TestForkReusesExistingForkWithoutCreateRetry(t *testing.T) {
-	existing := []byte(`{"full_name":"user/repo","fork":true}`)
-	f := &fakeRunner{results: [][]byte{existing}}
+	listed := []byte(`{"full_name":"user/renamed","fork":true,"owner":{"login":"user"}}`)
+	detail := []byte(`{"full_name":"user/renamed","fork":true,"owner":{"login":"user"},"parent":{"full_name":"upstream/repo"}}`)
+	f := &fakeRunner{results: [][]byte{listed, detail}}
 	_, err := (Client{Runner: f}).Fork(context.Background(), Repository{FullName: "upstream/repo"}, "user")
 	var classified *Error
 	if !errors.As(err, &classified) || classified.Class != ExistingFork {
 		t.Fatalf("error = %v", err)
 	}
-	if len(f.calls) != 1 {
+	if len(f.calls) != 2 || !reflect.DeepEqual(f.calls[1].args, []string{"api", "repos/user/renamed"}) {
 		t.Fatalf("unexpected calls after existing fork: %#v", f.calls)
 	}
 }
