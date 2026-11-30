@@ -204,9 +204,10 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	defer cancel()
 	engine := Executor{Docker: os.Getenv("ALTRUFORGE_DOCKER_CLI"), MaxLogBytes: 4096}
 	preflightCtx, preflightCancel := context.WithTimeout(ctx, 30*time.Second)
-	if _, err := run(preflightCtx, engine.docker(), []string{"version", "--format", "{{.Client.Version}}|{{.Server.Version}}"}, nil, nil); err != nil {
+	versionOutput, err := run(preflightCtx, engine.docker(), []string{"version", "--format", "{{.Client.Version}}|{{.Server.Version}}"}, nil, nil)
+	if err != nil {
 		preflightCancel()
-		t.Fatalf("Docker version query before opening the run store failed: %v", err)
+		t.Fatalf("Docker version query before opening the run store failed: %v; output=%q", err, versionOutput)
 	}
 	preflightCancel()
 	storePath := filepath.Join(t.TempDir(), "executor checkpoint.sqlite")
