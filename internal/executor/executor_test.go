@@ -151,6 +151,11 @@ func TestValidationRejectsSecretEnvironmentAndMalformedCommand(t *testing.T) {
 	if err := validateEnvironment(map[string]string{"PATH": "/tmp/attacker"}); err == nil {
 		t.Fatal("worker PATH override was accepted")
 	}
+	for _, name := range []string{"TMPDIR", "GOTMPDIR", "GOCACHE", "GOPATH", "GOMODCACHE"} {
+		if err := validateEnvironment(map[string]string{name: "/tmp/attacker"}); err == nil {
+			t.Errorf("worker scratch variable %s override was accepted", name)
+		}
+	}
 	if got := redactArgv([]string{"tool", "--token=literal-token"}, nil); strings.Contains(got[1], "literal-token") {
 		t.Fatalf("command argument containing a credential was not redacted: %#v", got)
 	}
@@ -246,7 +251,7 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	defer workspace.Cleanup()
 
 	t.Setenv("HOST_ONLY", "host-canary-not-inherited")
-	result, err := engine.Run(ctx, workspace, prepared, []string{"sh", "-c", "printf 'hello'; printf '%s' \"${HOST_ONLY:-missing}\"; printf '%s' \"$BUILD_MARKER\"; touch 'space ü.txt'"}, map[string]string{"BUILD_MARKER": "marker-to-redact"})
+	result, err := engine.Run(ctx, workspace, prepared, []string{"sh", "-c", "printf 'hello'; printf '%s' \"${HOST_ONLY:-missing}\"; printf '%s' \"$BUILD_MARKER\"; touch 'space ü.txt'"}, map[string]string{"BUILD_MARKER": "left|right"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,9 +264,19 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(workspace.Path(), "space ü.txt")); err != nil {
 		t.Fatalf("worker could not write in its dedicated workspace: %v", err)
 	}
+	if err := os.WriteFile(filepath.Join(workspace.Path(), "go.mod"), []byte("module scratch.example/test\n\ngo 1.23\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace.Path(), "scratch_test.go"), []byte("package scratch\n\nimport \"testing\"\n\nfunc TestScratch(t *testing.T) {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	goResult, err := engine.Run(ctx, workspace, goPrepared, []string{"go", "version"}, nil)
 	if err != nil || goResult.ExitCode != 0 || !strings.Contains(goResult.Logs, "go version") {
 		t.Fatalf("pinned image environment did not support its declared tool: result=%+v err=%v", goResult, err)
+	}
+	goTestResult, err := engine.Run(ctx, workspace, goPrepared, []string{"go", "test", "./..."}, nil)
+	if err != nil || goTestResult.ExitCode != 0 || !strings.Contains(goTestResult.Logs, "ok\t") {
+		t.Fatalf("Go test binary did not execute from controlled workspace scratch: result=%+v err=%v", goTestResult, err)
 	}
 	networkResult, err := engine.Run(ctx, workspace, prepared, []string{"sh", "-c", "command -v wget >/dev/null || exit 9; if wget -T 2 -q -O /dev/null https://example.com; then exit 8; else exit 0; fi"}, nil)
 	if err != nil || networkResult.ExitCode != 0 {

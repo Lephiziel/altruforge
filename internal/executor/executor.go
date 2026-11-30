@@ -120,6 +120,12 @@ func PrepareWorkspace(parent string) (*Workspace, error) {
 		_ = os.RemoveAll(path)
 		return nil, fmt.Errorf("restrict workspace permissions: %w", err)
 	}
+	for _, dir := range []string{".altruforge/home", ".altruforge/tmp", ".altruforge/tmp/go", ".altruforge/cache/go-build", ".altruforge/go/pkg/mod"} {
+		if err := os.MkdirAll(filepath.Join(path, filepath.FromSlash(dir)), 0o700); err != nil {
+			_ = os.RemoveAll(path)
+			return nil, fmt.Errorf("prepare controlled workspace scratch directory: %w", err)
+		}
+	}
 	return &Workspace{path: path}, nil
 }
 
@@ -321,8 +327,13 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 		"--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
 		"--mount", "type=bind,source=" + workspace.path + ",target=" + containerWorkDir,
 		"--workdir", containerWorkDir,
-		"--env", "HOME=/tmp/home",
+		"--env", "HOME=/workspace/.altruforge/home",
 		"--env", "LANG=C.UTF-8",
+		"--env", "TMPDIR=/workspace/.altruforge/tmp",
+		"--env", "GOTMPDIR=/workspace/.altruforge/tmp/go",
+		"--env", "GOCACHE=/workspace/.altruforge/cache/go-build",
+		"--env", "GOPATH=/workspace/.altruforge/go",
+		"--env", "GOMODCACHE=/workspace/.altruforge/go/pkg/mod",
 	}
 	if _, hasImagePath := imageEnv["PATH"]; !hasImagePath {
 		createArgs = append(createArgs, "--env", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
@@ -505,50 +516,47 @@ func cleanupContainerByLabel(ctx context.Context, docker, runID string) error {
 }
 
 func verifyContainerConfig(ctx context.Context, docker, id, workspace string, identity Identity, networkName string, env, imageEnv map[string]string) error {
-	format := "{{json .HostConfig}}|{{json .Mounts}}|{{json .Config.Env}}|{{json .NetworkSettings.Networks}}"
+	format := "{{json .}}"
 	out, err := run(ctx, docker, []string{"container", "inspect", "--format", format, id}, nil, nil)
 	if err != nil {
 		return err
 	}
-	parts := strings.SplitN(strings.TrimSpace(string(out)), "|", 4)
-	if len(parts) != 4 {
-		return errors.New("Docker returned incomplete worker configuration")
+	var inspected struct {
+		HostConfig struct {
+			NetworkMode  string            `json:"NetworkMode"`
+			NanoCPUs     int64             `json:"NanoCpus"`
+			Memory       int64             `json:"Memory"`
+			PidsLimit    int64             `json:"PidsLimit"`
+			ReadonlyRoot bool              `json:"ReadonlyRootfs"`
+			CapDrop      []string          `json:"CapDrop"`
+			SecurityOpts []string          `json:"SecurityOpt"`
+			Tmpfs        map[string]string `json:"Tmpfs"`
+			DNS          []string          `json:"Dns"`
+		} `json:"HostConfig"`
+		Mounts []struct {
+			Type        string `json:"Type"`
+			Source      string `json:"Source"`
+			Destination string `json:"Destination"`
+			RW          bool   `json:"RW"`
+		} `json:"Mounts"`
+		Config struct {
+			Env []string `json:"Env"`
+		} `json:"Config"`
+		NetworkSettings struct {
+			Networks map[string]struct {
+				NetworkID string `json:"NetworkID"`
+				Gateway   string `json:"Gateway"`
+				IPAddress string `json:"IPAddress"`
+			} `json:"Networks"`
+		} `json:"NetworkSettings"`
 	}
-	var config struct {
-		NetworkMode  string            `json:"NetworkMode"`
-		NanoCPUs     int64             `json:"NanoCpus"`
-		Memory       int64             `json:"Memory"`
-		PidsLimit    int64             `json:"PidsLimit"`
-		ReadonlyRoot bool              `json:"ReadonlyRootfs"`
-		CapDrop      []string          `json:"CapDrop"`
-		SecurityOpts []string          `json:"SecurityOpt"`
-		Tmpfs        map[string]string `json:"Tmpfs"`
-		DNS          []string          `json:"Dns"`
+	if err := json.Unmarshal(out, &inspected); err != nil {
+		return fmt.Errorf("parse worker inspection: %w", err)
 	}
-	if err := json.Unmarshal([]byte(parts[0]), &config); err != nil {
-		return fmt.Errorf("parse worker host configuration: %w", err)
-	}
-	var mounts []struct {
-		Type        string `json:"Type"`
-		Source      string `json:"Source"`
-		Destination string `json:"Destination"`
-		RW          bool   `json:"RW"`
-	}
-	if err := json.Unmarshal([]byte(parts[1]), &mounts); err != nil {
-		return fmt.Errorf("parse worker mounts: %w", err)
-	}
-	var workerEnv []string
-	if err := json.Unmarshal([]byte(parts[2]), &workerEnv); err != nil {
-		return fmt.Errorf("parse worker environment: %w", err)
-	}
-	var networks map[string]struct {
-		NetworkID string `json:"NetworkID"`
-		Gateway   string `json:"Gateway"`
-		IPAddress string `json:"IPAddress"`
-	}
-	if err := json.Unmarshal([]byte(parts[3]), &networks); err != nil {
-		return fmt.Errorf("parse worker network attachments: %w", err)
-	}
+	config := inspected.HostConfig
+	mounts := inspected.Mounts
+	workerEnv := inspected.Config.Env
+	networks := inspected.NetworkSettings.Networks
 	if networkName == "none" {
 		none, ok := networks["none"]
 		if len(networks) != 1 || !ok || none.NetworkID != "" || none.Gateway != "" || none.IPAddress != "" {
@@ -574,12 +582,17 @@ func verifyContainerConfig(ctx context.Context, docker, id, workspace string, id
 	if len(mounts) != 1 || mounts[0].Type != "bind" || mounts[0].Destination != containerWorkDir || !mounts[0].RW || !samePath(mounts[0].Source, workspace) {
 		return errors.New("worker does not have exactly the dedicated workspace as its only host bind mount")
 	}
-	wantEnv := make(map[string]string, len(imageEnv)+len(env)+3)
+	wantEnv := make(map[string]string, len(imageEnv)+len(env)+8)
 	for key, value := range imageEnv {
 		wantEnv[key] = value
 	}
-	wantEnv["HOME"] = "/tmp/home"
+	wantEnv["HOME"] = "/workspace/.altruforge/home"
 	wantEnv["LANG"] = "C.UTF-8"
+	wantEnv["TMPDIR"] = "/workspace/.altruforge/tmp"
+	wantEnv["GOTMPDIR"] = "/workspace/.altruforge/tmp/go"
+	wantEnv["GOCACHE"] = "/workspace/.altruforge/cache/go-build"
+	wantEnv["GOPATH"] = "/workspace/.altruforge/go"
+	wantEnv["GOMODCACHE"] = "/workspace/.altruforge/go/pkg/mod"
 	if _, hasImagePath := wantEnv["PATH"]; !hasImagePath {
 		wantEnv["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 	}
@@ -633,7 +646,7 @@ func readImageEnvironment(ctx context.Context, docker, image string) (map[string
 
 func imageRestrictedEnvName(name string) bool {
 	switch strings.ToUpper(name) {
-	case "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "SSH_AUTH_SOCK",
+	case "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "SSH_AUTH_SOCK", "HOME", "TMPDIR", "GOTMPDIR", "GOCACHE", "GOPATH", "GOMODCACHE",
 		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY":
 		return true
 	default:
@@ -653,7 +666,7 @@ func contains(values []string, value string) bool {
 func restrictedEnvName(name string) bool {
 	name = strings.ToUpper(name)
 	switch name {
-	case "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "SSH_AUTH_SOCK", "HOME", "PATH", "LANG",
+	case "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "SSH_AUTH_SOCK", "HOME", "PATH", "LANG", "TMPDIR", "GOTMPDIR", "GOCACHE", "GOPATH", "GOMODCACHE",
 		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY":
 		return true
 	default:
