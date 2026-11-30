@@ -4,7 +4,7 @@
 
 - Task: [MVP-08](../tasks/MVP-08.md), [GitHub issue #10](https://github.com/Lephiziel/altruforge/issues/10)
 - Branch: `mvp-08-lease-coordinator`
-- Tested source commit: `af532020bcd5d5d0f01e4be40cc708e41fc7c7ee` (`test: exercise lease lifecycle against live GitHub CAS`)
+- Tested source commit: `03ed8ac73edc0d0eec41f352fb69b7cadaa5c4b2` (`fix: harden GitHub lease coordination review findings`)
 - Environment: GitHub.com repository `Lephiziel/altruforge`; Linux x86_64; Go `go1.27.4-X:nodwarf5`; GitHub CLI `2.105.0`.
 
 ## Resulting behavior
@@ -15,7 +15,7 @@ The trusted coordinator stores grants on `altruforge/leases`, uses non-forced Gi
 
 | Command or scenario | Environment | Observed result |
 | --- | --- | --- |
-| `go test ./... -count=1` | Linux x86_64, Go 1.27.4 | Passed all packages. |
+| `go test ./... -count=1` | Linux x86_64, Go 1.27.4 | Passed all packages after review fixes. |
 | `go vet ./...` | Linux x86_64, Go 1.27.4 | Passed. |
 | `go test -race ./...` | Linux x86_64, Go 1.27.4 with CGO | Passed all packages. |
 | `CGO_ENABLED=0 go build -o /tmp/opencode/altruforge-mvp-08-bin ./cmd/altruforge` | Linux x86_64, Go 1.27.4 | Passed. |
@@ -37,13 +37,17 @@ ALTRUFORGE_GITHUB_TOKEN="$(gh auth token)" \
 go test ./internal/coordinator -run '^TestGitHubNonForcedRefCAS$' -count=1 -v
 ```
 
-Observed PASS on GitHub.com. The expanded test created disposable branch `refs/heads/altruforge/cas-proof-b737ca490131801c` and launched two independent Git Data API CAS updates concurrently from parent `91d43b9d0bb28b3371202989f5a3424407048128`. Writer B advanced the ref to `83f58dbe41e05a6186b2a15110206cc60ef16797`; writer A's sibling update was rejected as non-fast-forward. Writer A reread the new head and retried as descendant `2aba7c1e785ab964ab27d067013fc9bf61730da8`. The final ref contained both writes.
+Observed PASS on GitHub.com. The final test run created disposable branch `refs/heads/altruforge/cas-proof-a522583449a569eb` and launched two independent Git Data API CAS updates concurrently from parent `2359d289b1f51f68acbb79707394fbcca157c68d`. Writer A advanced the ref to `eddfa9bbebd3ba8a67ce78bc310f669a1f49bf47`; writer B's sibling update was rejected as non-fast-forward. Writer B reread the new head and retried as descendant `ff28e626aa2bc9b560885ba392173326a5d94816`. The final ref contained both writes.
 
 On that same live GitHub backend/ref, the test also concurrently replayed one claim request and verified both callers received the same generation-1 lease; rejected renewal by a different actor; rejected a second claim that exceeded reserved PR capacity; installed an expired lease using the GitHub server timestamp and rejected its renewal; reconciled the expired reservation; granted generation 2 and rejected generation 1; and revoked an actor and rejected its later claim. These checks passed against actual persisted GitHub state, not only the in-memory test backend. The test cleanup deleted the temporary branch; a subsequent GitHub API lookup returned not found.
 
+## Review fixes
+
+Code review found and fixed several fail-closed/race issues: incomplete persisted state could be normalized into an empty state (resetting fencing); user-authored comments could spoof coordinator reply markers; reply recovery searched only the first comment page; reconciliation accepted the first PR when multiple PRs had the same run/task markers; and PR-close events racing publication could leave a closed PR tracked as open. State is now strictly validated, reply recovery paginates and requires a bot-authored exact marker, duplicate matching PRs fail closed, and a matching in-flight PR close uses a lease-bound tombstone that is removed on release/reconciliation. Regression tests cover these cases. The opt-in workflow now serializes events per issue/PR.
+
 ## Boundaries and remaining verification
 
-- The evidence proves GitHub's actual concurrent non-forced ref behavior, retry path, and the listed lease-engine scenarios against a live disposable GitHub ref. Issue-comment Actions workflow deployment was not performed or executed in GitHub Actions.
+- The evidence proves GitHub's actual concurrent non-forced ref behavior, retry path, and listed lease-engine scenarios against a live disposable GitHub ref. New review fixes for malformed state, reply reconciliation, duplicate PR markers, and close/publication races are covered by local tests; issue-comment Actions workflow deployment was not performed or executed in GitHub Actions.
 - The live integration scenario ran only on Linux. The ordinary Go CI matrix is configured for Windows, macOS, and Linux, but this revision has no successful Actions run yet.
 - The repository's own project manifest remains disabled; no privileged workflow is installed here. A target maintainer must opt in, review both immutable SHA pins, configure the required permissions, and protect the state branch.
 - The local contribution run lifecycle does not yet acquire or consume coordinator grants. MVP-09 can implement eligible selection using this coordinator; publication/orchestration remain separate tasks.
