@@ -40,6 +40,11 @@ type issueCommentEvent struct {
 	} `json:"comment"`
 }
 
+var (
+	prRunMarkerPattern  = regexp.MustCompile(`<!-- altruforge-run:(run_[0-9a-f]{32}) -->`)
+	prTaskMarkerPattern = regexp.MustCompile(`<!-- altruforge-task:(github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*) -->`)
+)
+
 // ProcessIssueComment accepts only a real issue_comment event for the configured
 // repository. It treats the comment as a tiny data protocol and never executes it.
 func ProcessIssueComment(ctx context.Context, eventPath, repo, projectDir, baseSHA, token string) error {
@@ -240,6 +245,7 @@ func ProcessPullRequestClosed(ctx context.Context, eventPath, repo, token string
 			Number   int    `json:"number"`
 			ID       int64  `json:"id"`
 			ClosedAt string `json:"closed_at"`
+			Body     string `json:"body"`
 		} `json:"pull_request"`
 	}
 	if err = json.NewDecoder(io.LimitReader(data, 1<<20)).Decode(&event); err != nil {
@@ -270,8 +276,43 @@ func ProcessPullRequestClosed(ctx context.Context, eventPath, repo, token string
 	if !exists {
 		return nil
 	}
+	runID, taskID := parsePRMarkers(event.PullRequest.Body)
+	state, _, _, err := backend.Read(ctx)
+	if err != nil {
+		return err
+	}
+	_, tracked := state.Published[event.PullRequest.Number]
+	pending := false
+	if taskID != "" && runID != "" {
+		if reservation, ok := state.Reservations[taskID]; ok && reservation.RunID == runID {
+			pending = true
+		}
+	}
+	if !tracked && !pending {
+		return nil
+	}
 	engine := Engine{Backend: backend}
-	return engine.ClosePullRequest(ctx, fmt.Sprintf("pr-closed-%d-%s", event.PullRequest.ID, event.PullRequest.ClosedAt), event.PullRequest.Number)
+	return engine.ClosePullRequest(ctx, fmt.Sprintf("pr-closed-%d-%s", event.PullRequest.ID, event.PullRequest.ClosedAt), event.PullRequest.Number, taskID, runID)
+}
+
+func parsePRMarkers(body string) (runID, taskID string) {
+	runs := prRunMarkerPattern.FindAllStringSubmatch(body, -1)
+	tasks := prTaskMarkerPattern.FindAllStringSubmatch(body, -1)
+	if len(runs) == 0 || len(tasks) == 0 {
+		return "", ""
+	}
+	runID, taskID = runs[0][1], tasks[0][1]
+	for _, match := range runs[1:] {
+		if match[1] != runID {
+			return "", ""
+		}
+	}
+	for _, match := range tasks[1:] {
+		if match[1] != taskID {
+			return "", ""
+		}
+	}
+	return runID, taskID
 }
 
 func readIssueComment(path string) (issueCommentEvent, error) {

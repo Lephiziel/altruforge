@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"testing"
@@ -26,15 +27,15 @@ func TestGitHubNonForcedRefCAS(t *testing.T) {
 	}
 	b := &GitHubBackend{Owner: owner, Repository: repo, Token: token}
 	branch := "altruforge/cas-proof-" + randomSuffix(t)
-	if err := createProofBranch(context.Background(), b, branch); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("created disposable refs/heads/%s for live GitHub CAS proof", branch)
 	t.Cleanup(func() {
 		if err := deleteProofBranch(context.Background(), b, branch); err != nil {
 			t.Errorf("delete temporary GitHub proof branch %s: %v", branch, err)
 		}
 	})
+	if err := createProofBranch(context.Background(), b, branch); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("created disposable refs/heads/%s for live GitHub CAS proof", branch)
 	b.Branch = branch
 	state, rev, _, err := b.Read(context.Background())
 	if err != nil {
@@ -178,7 +179,20 @@ func createProofBranch(ctx context.Context, b *GitHubBackend, branch string) err
 	if err := b.defaults(); err != nil {
 		return err
 	}
-	ref := b.endpoint("/git/ref/heads/main", nil)
+	repoResp, err := b.request(ctx, http.MethodGet, b.endpoint("", nil), nil)
+	if err != nil {
+		return err
+	}
+	var repository struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	if err = decodeResponse(repoResp, &repository); err != nil {
+		return err
+	}
+	if repository.DefaultBranch == "" {
+		return errors.New("GitHub test repository has no default branch")
+	}
+	ref := b.endpoint("/git/ref/heads/"+url.PathEscape(repository.DefaultBranch), nil)
 	resp, err := b.request(ctx, "GET", ref, nil)
 	if err != nil {
 		return err

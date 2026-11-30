@@ -46,6 +46,13 @@ func TestPRMarkersAreStableAndValidated(t *testing.T) {
 	if _, err := PRMarkers("run_bad", taskID); err == nil {
 		t.Fatal("invalid run marker accepted")
 	}
+	parsedRun, parsedTask := parsePRMarkers("Title\n" + markers + "\nDetails")
+	if parsedRun != runID || parsedTask != taskID {
+		t.Fatalf("close-event markers were not parsed: run=%q task=%q", parsedRun, parsedTask)
+	}
+	if parsedRun, parsedTask = parsePRMarkers(markers + "\n<!-- altruforge-run:run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -->"); parsedRun != "" || parsedTask != "" {
+		t.Fatal("conflicting PR markers were accepted as a lease identity")
+	}
 }
 
 func TestIssueCommentRejectsForgedRepositoryAndPROrigin(t *testing.T) {

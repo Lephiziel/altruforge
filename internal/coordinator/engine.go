@@ -23,7 +23,7 @@ type Engine struct {
 }
 
 func (e *Engine) Do(ctx context.Context, r Request) (Result, error) {
-	if e.Backend == nil {
+	if e == nil || e.Backend == nil {
 		return Result{}, errors.New("coordinator backend is required")
 	}
 	if err := validateRequest(r); err != nil {
@@ -41,9 +41,8 @@ func (e *Engine) Do(ctx context.Context, r Request) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		state.normalize()
-		if state.SchemaVersion != SchemaVersion {
-			return Result{}, fmt.Errorf("unsupported coordinator state schema %q", state.SchemaVersion)
+		if err = state.validate(); err != nil {
+			return Result{}, fmt.Errorf("invalid coordinator state: %w", err)
 		}
 		if state.Revoked[r.Holder.GitHubUserID] {
 			return Result{}, errors.New("GitHub actor access has been revoked")
@@ -123,6 +122,7 @@ func (e *Engine) apply(s *State, r Request, now time.Time, revision string) (Res
 		if r.Action == "release" {
 			delete(s.Leases, r.TaskID)
 			delete(s.Reservations, r.TaskID)
+			removeClosedPullRequestTombstones(s, lease.LeaseID)
 			return Result{Released: true}, nil
 		}
 		lease.ExpiresAt = now.Add(time.Duration(r.DurationSeconds) * time.Second)
@@ -132,6 +132,9 @@ func (e *Engine) apply(s *State, r Request, now time.Time, revision string) (Res
 		return Result{Lease: &lease}, nil
 	case "publish":
 		lease, ok := s.Leases[r.TaskID]
+		if _, closed := s.ClosedPullRequests[r.PullRequestNumber]; closed {
+			return Result{}, errors.New("pull request is already closed")
+		}
 		if published, exists := s.Published[r.PullRequestNumber]; exists {
 			if published.TaskID == r.TaskID && published.LeaseID == r.LeaseID && published.ResultCommit == r.ResultCommit && published.Generation == r.Generation && published.HolderUserID == r.Holder.GitHubUserID && published.BaseSHA == r.BaseSHA && published.BaseRef == r.BaseRef && published.PolicyDigest == r.Policy {
 				return Result{Released: true, PullRequestNumber: r.PullRequestNumber}, nil
@@ -170,7 +173,10 @@ func (e *Engine) apply(s *State, r Request, now time.Time, revision string) (Res
 
 // ClosePullRequest frees one recorded project-wide publication slot. The trusted
 // workflow calls this only after receiving GitHub's pull_request:closed event.
-func (e *Engine) ClosePullRequest(ctx context.Context, requestID string, number int) error {
+func (e *Engine) ClosePullRequest(ctx context.Context, requestID string, number int, taskID, runID string) error {
+	if e == nil || e.Backend == nil {
+		return errors.New("coordinator backend is required")
+	}
 	if requestID == "" || number < 1 {
 		return errors.New("request identity and pull request number are required")
 	}
@@ -179,18 +185,20 @@ func (e *Engine) ClosePullRequest(ctx context.Context, requestID string, number 
 		if err != nil {
 			return err
 		}
-		s.normalize()
-		fp := fmt.Sprintf("close-pr:%d", number)
+		if err = s.validate(); err != nil {
+			return fmt.Errorf("invalid coordinator state: %w", err)
+		}
+		fp := fingerprintValue(fmt.Sprintf("close-pr:%d:%s:%s", number, taskID, runID))
 		if prior, ok := s.Requests[requestID]; ok {
 			if prior.Fingerprint != fp {
 				return errors.New("request_id was already used with different content")
 			}
 			return nil
 		}
-		if _, tracked := s.Published[number]; !tracked {
-			return nil
-		}
 		delete(s.Published, number)
+		if reservation, ok := s.Reservations[taskID]; ok && reservation.RunID == runID && taskID != "" && runID != "" {
+			s.ClosedPullRequests[number] = ClosedPullRequest{TaskID: taskID, RunID: runID, LeaseID: reservation.LeaseID}
+		}
 		s.Requests[requestID] = RequestRecord{Fingerprint: fp, Result: Result{Released: true}}
 		if _, err = e.Backend.CompareAndSwap(ctx, revision, s); err == nil {
 			return nil
@@ -206,6 +214,9 @@ func (e *Engine) ClosePullRequest(ctx context.Context, requestID string, number 
 // has queried GitHub's open PRs for the immutable run marker. Existing PRs are
 // recorded; absent PRs release the slot. API lookup errors must never call this.
 func (e *Engine) ReconcileExpired(ctx context.Context, requestID, taskID, leaseID string, generation uint64, openPRNumber int, resultCommit string, maintainer bool) error {
+	if e == nil || e.Backend == nil {
+		return errors.New("coordinator backend is required")
+	}
 	if !maintainer {
 		return errors.New("only a project maintainer can reconcile an expired lease")
 	}
@@ -217,8 +228,10 @@ func (e *Engine) ReconcileExpired(ctx context.Context, requestID, taskID, leaseI
 		if err != nil {
 			return err
 		}
-		s.normalize()
-		fp := fmt.Sprintf("reconcile:%s:%d:%d:%s", taskID, generation, openPRNumber, resultCommit)
+		if err = s.validate(); err != nil {
+			return fmt.Errorf("invalid coordinator state: %w", err)
+		}
+		fp := fingerprintValue(fmt.Sprintf("reconcile:%s:%d:%d:%s", taskID, generation, openPRNumber, resultCommit))
 		if prior, ok := s.Requests[requestID]; ok {
 			if prior.Fingerprint != fp {
 				return errors.New("request_id was already used with different content")
@@ -232,10 +245,14 @@ func (e *Engine) ReconcileExpired(ctx context.Context, requestID, taskID, leaseI
 		if lease.ExpiresAt.After(now) {
 			return errors.New("live lease reservations cannot be administratively reconciled")
 		}
+		if _, closed := s.ClosedPullRequests[openPRNumber]; openPRNumber > 0 && closed {
+			return errors.New("matching pull request is already recorded as closed")
+		}
 		if current, ok := s.Leases[taskID]; ok && current.Generation == generation {
 			delete(s.Leases, taskID)
 		}
 		delete(s.Reservations, taskID)
+		removeClosedPullRequestTombstones(&s, leaseID)
 		if openPRNumber > 0 {
 			if prior, exists := s.Published[openPRNumber]; exists && prior.LeaseID != leaseID {
 				return errors.New("pull request is already bound to another lease")
@@ -253,9 +270,20 @@ func (e *Engine) ReconcileExpired(ctx context.Context, requestID, taskID, leaseI
 	return errors.New("coordinator state remained contended")
 }
 
+func removeClosedPullRequestTombstones(s *State, leaseID string) {
+	for number, closed := range s.ClosedPullRequests {
+		if closed.LeaseID == leaseID {
+			delete(s.ClosedPullRequests, number)
+		}
+	}
+}
+
 // Revoke is intentionally a maintainer-only administrative operation. It is
 // exposed to trusted integrations, not parsed from ordinary contributor text.
 func (e *Engine) Revoke(ctx context.Context, requestID string, actor Holder, userID int64, maintainer bool) error {
+	if e == nil || e.Backend == nil {
+		return errors.New("coordinator backend is required")
+	}
 	if !maintainer {
 		return errors.New("only a project maintainer can revoke access")
 	}
@@ -267,8 +295,10 @@ func (e *Engine) Revoke(ctx context.Context, requestID string, actor Holder, use
 		if err != nil {
 			return err
 		}
-		s.normalize()
-		fp := fmt.Sprintf("revoke:%d", userID)
+		if err = s.validate(); err != nil {
+			return fmt.Errorf("invalid coordinator state: %w", err)
+		}
+		fp := fingerprintValue(fmt.Sprintf("revoke:%d", userID))
 		if prior, ok := s.Requests[requestID]; ok {
 			if prior.Fingerprint != fp {
 				return errors.New("request_id was already used with different content")

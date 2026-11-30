@@ -166,7 +166,6 @@ func (b *GitHubBackend) Read(ctx context.Context) (State, string, time.Time, err
 	if err = decoder.Decode(new(any)); err != io.EOF {
 		return State{}, "", time.Time{}, errors.New("lease state contains trailing JSON data")
 	}
-	state.normalize()
 	if err = state.validate(); err != nil {
 		return State{}, "", time.Time{}, fmt.Errorf("invalid lease state at %s: %w", ref.Object.SHA, err)
 	}
@@ -286,7 +285,6 @@ func (b *GitHubBackend) CompareAndSwap(ctx context.Context, expected string, sta
 	if !shaPattern.MatchString(expected) {
 		return "", errors.New("expected lease state revision must be a commit ID")
 	}
-	state.normalize()
 	if err := state.validate(); err != nil {
 		return "", fmt.Errorf("refuse invalid coordinator state: %w", err)
 	}
@@ -413,23 +411,34 @@ func (b *GitHubBackend) replyOnce(ctx context.Context, issue int, requestID, bod
 		return err
 	}
 	marker := "<!-- altruforge-request:" + requestID + " -->"
-	commentsURL := b.endpoint("/issues/"+fmt.Sprint(issue)+"/comments", url.Values{"per_page": {"100"}})
-	resp, err := b.request(ctx, http.MethodGet, commentsURL, nil)
-	if err != nil {
-		return err
-	}
-	var comments []struct {
-		Body string `json:"body"`
-	}
-	if err = decodeResponse(resp, &comments); err != nil {
-		return err
-	}
-	for _, comment := range comments {
-		if strings.Contains(comment.Body, marker) {
-			return nil
+	for page := 1; page <= 10; page++ {
+		commentsURL := b.endpoint("/issues/"+fmt.Sprint(issue)+"/comments", url.Values{"per_page": {"100"}, "page": {fmt.Sprint(page)}})
+		resp, err := b.request(ctx, http.MethodGet, commentsURL, nil)
+		if err != nil {
+			return err
+		}
+		var comments []struct {
+			Body string `json:"body"`
+			User struct {
+				Type string `json:"type"`
+			} `json:"user"`
+		}
+		if err = decodeResponse(resp, &comments); err != nil {
+			return err
+		}
+		for _, comment := range comments {
+			// A commenter can predict their own comment ID and forge a marker in
+			// their request. Only recognize a coordinator-style bot reply whose
+			// marker is the complete first line.
+			if comment.User.Type == "Bot" && strings.HasPrefix(comment.Body, marker+"\n") {
+				return nil
+			}
+		}
+		if len(comments) < 100 {
+			return b.comment(ctx, issue, marker+"\n"+body)
 		}
 	}
-	return b.comment(ctx, issue, marker+"\n"+body)
+	return errors.New("cannot safely reconcile coordinator reply after 1000 issue comments")
 }
 
 func (b *GitHubBackend) maintainer(ctx context.Context, login string) (bool, error) {
@@ -459,6 +468,8 @@ func (b *GitHubBackend) openPullRequestForRun(ctx context.Context, runID, taskID
 	if err := b.defaults(); err != nil {
 		return 0, "", err
 	}
+	var foundNumber int
+	var foundCommit string
 	for page := 1; page <= 10; page++ {
 		query := url.Values{"state": {"open"}, "per_page": {"100"}, "page": {fmt.Sprint(page)}}
 		resp, err := b.request(ctx, http.MethodGet, b.endpoint("/pulls", query), nil)
@@ -484,14 +495,17 @@ func (b *GitHubBackend) openPullRequestForRun(ctx context.Context, runID, taskID
 		}
 		for _, pull := range pulls {
 			if strings.Contains(pull.Body, "<!-- altruforge-run:"+runID+" -->") && strings.Contains(pull.Body, "<!-- altruforge-task:"+taskID+" -->") {
+				if foundNumber != 0 {
+					return 0, "", errors.New("multiple open pull requests match this lease; refusing to reconcile capacity")
+				}
 				if err := b.verifyPullRequest(ctx, pull.Number, runID, taskID, pull.Head.SHA, baseSHA, baseBranch); err != nil {
 					return 0, "", err
 				}
-				return pull.Number, pull.Head.SHA, nil
+				foundNumber, foundCommit = pull.Number, pull.Head.SHA
 			}
 		}
 		if len(pulls) < 100 {
-			return 0, "", nil
+			return foundNumber, foundCommit, nil
 		}
 	}
 	return 0, "", errors.New("open pull-request reconciliation exceeded 1000 records; refusing to free capacity")
@@ -538,8 +552,8 @@ func (b *GitHubBackend) verifyPullRequest(ctx context.Context, number int, runID
 	if err = decodeResponse(resp, &pull); err != nil {
 		return err
 	}
-	markers, _ := PRMarkers(runID, taskID)
-	if pull.Number != number || pull.State != "open" || !pull.Draft || !strings.Contains(pull.Body, markers) || !strings.EqualFold(pull.Base.Repo.FullName, b.Owner+"/"+b.Repository) || pull.Base.Ref != baseBranch || pull.Head.SHA != resultCommit || pull.Head.Ref == "" || pull.Head.Repo.FullName == "" {
+	bodyRunID, bodyTaskID := parsePRMarkers(pull.Body)
+	if pull.Number != number || pull.State != "open" || !pull.Draft || bodyRunID != runID || bodyTaskID != taskID || !strings.EqualFold(pull.Base.Repo.FullName, b.Owner+"/"+b.Repository) || pull.Base.Ref != baseBranch || pull.Head.SHA != resultCommit || pull.Head.Ref == "" || pull.Head.Repo.FullName == "" {
 		return errors.New("pull request is not an open Draft PR for this lease, base branch, and immutable result commit")
 	}
 	comparePath := "/compare/" + url.PathEscape(baseSHA+"..."+pull.Head.Repo.FullName+":"+pull.Head.Ref)

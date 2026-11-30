@@ -39,7 +39,6 @@ func cloneState(s State) State {
 	data, _ := json.Marshal(s)
 	var out State
 	_ = json.Unmarshal(data, &out)
-	out.normalize()
 	return out
 }
 
@@ -140,11 +139,39 @@ func TestPublishAndClosePRUseReservedCapacity(t *testing.T) {
 	if _, err = e.Do(ctx, claimRequest("claim-capacity", "github:owner/repo#9", 9)); err == nil {
 		t.Fatal("open PR did not retain its capacity slot")
 	}
-	if err = e.ClosePullRequest(ctx, "close-pr-42", 42); err != nil {
+	if err = e.ClosePullRequest(ctx, "close-pr-42", 42, l.TaskID, l.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = e.Do(ctx, claimRequest("claim-after-close", "github:owner/repo#9", 9)); err != nil {
 		t.Fatalf("closed PR did not free capacity: %v", err)
+	}
+	if _, exists := b.state.ClosedPullRequests[42]; exists {
+		t.Fatal("already-published PR unnecessarily retained an in-flight tombstone")
+	}
+}
+
+func TestCloseEventRacingPublicationPreventsClosedPRRegistration(t *testing.T) {
+	ctx := context.Background()
+	b := newMemoryBackend(time.Now().UTC())
+	e := testEngine(b)
+	grant, err := e.Do(ctx, claimRequest("race-claim", "github:owner/repo#77", 77))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease := grant.Lease
+	// The close event commits before the delayed publish event reaches its CAS.
+	if err = e.ClosePullRequest(ctx, "race-close", 88, lease.TaskID, lease.RunID); err != nil {
+		t.Fatal(err)
+	}
+	if closed, ok := b.state.ClosedPullRequests[88]; !ok || closed.LeaseID != lease.LeaseID {
+		t.Fatal("close event racing publication did not persist a matching tombstone")
+	}
+	publish := Request{RequestID: "race-publish", Action: "publish", TaskID: lease.TaskID, LeaseID: lease.LeaseID, Generation: lease.Generation, Holder: lease.Holder, BaseSHA: lease.BaseSHA, BaseRef: lease.BaseRef, Policy: lease.PolicyDigest, PullRequestNumber: 88, ResultCommit: strings.Repeat("2", 40)}
+	if _, err = e.Do(ctx, publish); err == nil || !strings.Contains(err.Error(), "already closed") {
+		t.Fatalf("late publication did not observe close tombstone: %v", err)
+	}
+	if _, tracked := b.state.Published[88]; tracked {
+		t.Fatal("closed PR was registered as open")
 	}
 }
 
@@ -198,6 +225,47 @@ func TestClaimLabelEligibilityUsesRequiredAndExcludedRules(t *testing.T) {
 	}
 	if eligibleTaskLabels(map[string]bool{"agent-ready": true, "good-first-task": true, "security": true}, required, excluded) {
 		t.Fatal("excluded label accepted")
+	}
+}
+
+func TestStateValidationRejectsMissingSchemaMapsAndOrphanReservations(t *testing.T) {
+	if err := (State{}).validate(); err == nil {
+		t.Fatal("empty persisted state was normalized into a valid empty coordinator state")
+	}
+	missingSchema := emptyState()
+	missingSchema.SchemaVersion = ""
+	if err := missingSchema.validate(); err == nil {
+		t.Fatal("missing schema version was accepted")
+	}
+	missingMap := emptyState()
+	missingMap.Reservations = nil
+	if err := missingMap.validate(); err == nil {
+		t.Fatal("state with a missing reservation map was accepted")
+	}
+	state := emptyState()
+	lease := claimRequest("state-check", "github:owner/repo#55", 55)
+	state.Generation[lease.TaskID] = 1
+	state.Reservations[lease.TaskID] = Lease{SchemaVersion: SchemaVersion, LeaseID: "lease_test", TaskID: lease.TaskID, RunID: lease.RunID, Holder: lease.Holder, Generation: 1, IssuedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(10 * time.Minute), BaseSHA: lease.BaseSHA, BaseRef: lease.BaseRef, PolicyDigest: lease.Policy, StateCommit: strings.Repeat("b", 40)}
+	if err := state.validate(); err == nil {
+		t.Fatal("orphan capacity reservation was accepted")
+	}
+}
+
+func TestCoordinatorOperationsRejectMissingBackend(t *testing.T) {
+	var engine *Engine
+	ctx := context.Background()
+	if _, err := engine.Do(ctx, claimRequest("nil-engine", "github:owner/repo#1", 1)); err == nil {
+		t.Fatal("Do panicked or accepted a nil engine")
+	}
+	empty := &Engine{}
+	if err := empty.ClosePullRequest(ctx, "close", 1, "", ""); err == nil {
+		t.Fatal("close accepted a missing backend")
+	}
+	if err := empty.ReconcileExpired(ctx, "reconcile", "github:owner/repo#1", "lease", 1, 0, "", true); err == nil {
+		t.Fatal("reconcile accepted a missing backend")
+	}
+	if err := empty.Revoke(ctx, "revoke", Holder{GitHubLogin: "admin", GitHubUserID: 1}, 2, true); err == nil {
+		t.Fatal("revoke accepted a missing backend")
 	}
 }
 

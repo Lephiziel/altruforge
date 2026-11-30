@@ -14,10 +14,11 @@ import (
 const SchemaVersion = "0.1"
 
 var (
-	taskIDPattern = regexp.MustCompile(`^github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$`)
-	runIDPattern  = regexp.MustCompile(`^run_[0-9a-f]{32}$`)
-	shaPattern    = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
-	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	taskIDPattern    = regexp.MustCompile(`^github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$`)
+	runIDPattern     = regexp.MustCompile(`^run_[0-9a-f]{32}$`)
+	shaPattern       = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+	digestPattern    = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	digestHexPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // Holder is identified by GitHub's immutable numeric account ID as well as its login.
@@ -91,53 +92,43 @@ type PullRequest struct {
 	ResultCommit string `json:"result_commit"`
 }
 
+type ClosedPullRequest struct {
+	TaskID  string `json:"task_id"`
+	RunID   string `json:"run_id"`
+	LeaseID string `json:"lease_id"`
+}
+
 type State struct {
-	SchemaVersion string                   `json:"schema_version"`
-	Generation    map[string]uint64        `json:"generation"`
-	Leases        map[string]Lease         `json:"leases"`
-	Requests      map[string]RequestRecord `json:"requests"`
-	Revoked       map[int64]bool           `json:"revoked"`
-	Reservations  map[string]Lease         `json:"reservations"`
-	Published     map[int]PullRequest      `json:"published"`
+	SchemaVersion      string                    `json:"schema_version"`
+	Generation         map[string]uint64         `json:"generation"`
+	Leases             map[string]Lease          `json:"leases"`
+	Requests           map[string]RequestRecord  `json:"requests"`
+	Revoked            map[int64]bool            `json:"revoked"`
+	Reservations       map[string]Lease          `json:"reservations"`
+	Published          map[int]PullRequest       `json:"published"`
+	ClosedPullRequests map[int]ClosedPullRequest `json:"closed_pull_requests"`
 }
 
 func emptyState() State {
-	return State{SchemaVersion: SchemaVersion, Generation: map[string]uint64{}, Leases: map[string]Lease{}, Requests: map[string]RequestRecord{}, Revoked: map[int64]bool{}, Reservations: map[string]Lease{}, Published: map[int]PullRequest{}}
+	return State{SchemaVersion: SchemaVersion, Generation: map[string]uint64{}, Leases: map[string]Lease{}, Requests: map[string]RequestRecord{}, Revoked: map[int64]bool{}, Reservations: map[string]Lease{}, Published: map[int]PullRequest{}, ClosedPullRequests: map[int]ClosedPullRequest{}}
 }
 
 func fingerprint(r Request) string {
 	b := []byte(r.RequestID + "\x00" + r.Action + "\x00" + r.TaskID + "\x00" + r.RunID + "\x00" + r.Holder.GitHubLogin + "\x00" + fmt.Sprint(r.Holder.GitHubUserID) + "\x00" + r.BaseSHA + "\x00" + r.BaseRef + "\x00" + r.Policy + "\x00" + r.LeaseID + "\x00" + fmt.Sprint(r.Generation) + "\x00" + fmt.Sprint(r.DurationSeconds) + "\x00" + fmt.Sprint(r.PullRequestNumber) + "\x00" + r.ResultCommit)
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	return fingerprintValue(string(b))
 }
 
-func (s *State) normalize() {
-	if s.SchemaVersion == "" {
-		s.SchemaVersion = SchemaVersion
-	}
-	if s.Generation == nil {
-		s.Generation = map[string]uint64{}
-	}
-	if s.Leases == nil {
-		s.Leases = map[string]Lease{}
-	}
-	if s.Requests == nil {
-		s.Requests = map[string]RequestRecord{}
-	}
-	if s.Revoked == nil {
-		s.Revoked = map[int64]bool{}
-	}
-	if s.Reservations == nil {
-		s.Reservations = map[string]Lease{}
-	}
-	if s.Published == nil {
-		s.Published = map[int]PullRequest{}
-	}
+func fingerprintValue(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
 }
 
 func (s State) validate() error {
 	if s.SchemaVersion != SchemaVersion {
 		return fmt.Errorf("unsupported coordinator state schema %q", s.SchemaVersion)
+	}
+	if s.Generation == nil || s.Leases == nil || s.Requests == nil || s.Revoked == nil || s.Reservations == nil || s.Published == nil || s.ClosedPullRequests == nil {
+		return errors.New("coordinator state is missing a required map")
 	}
 	for task, lease := range s.Leases {
 		duration := lease.ExpiresAt.Sub(lease.IssuedAt)
@@ -154,10 +145,22 @@ func (s State) validate() error {
 		if !taskIDPattern.MatchString(task) || lease.TaskID != task || lease.SchemaVersion != SchemaVersion || lease.LeaseID == "" || !runIDPattern.MatchString(lease.RunID) || lease.Generation == 0 || s.Generation[task] < lease.Generation || lease.Holder.GitHubUserID < 1 || lease.Holder.GitHubLogin == "" || !shaPattern.MatchString(lease.BaseSHA) || !validBaseRef(lease.BaseRef) || !digestPattern.MatchString(lease.PolicyDigest) || !shaPattern.MatchString(lease.StateCommit) || duration < time.Minute || duration > 24*time.Hour {
 			return fmt.Errorf("invalid capacity reservation for %q", task)
 		}
+		if active, ok := s.Leases[task]; !ok || active != lease {
+			return fmt.Errorf("capacity reservation %q has no matching active lease record", task)
+		}
 	}
 	for number, pr := range s.Published {
 		if number < 1 || pr.Number != number || !taskIDPattern.MatchString(pr.TaskID) || !runIDPattern.MatchString(pr.RunID) || pr.LeaseID == "" || pr.Generation == 0 || pr.HolderUserID < 1 || !shaPattern.MatchString(pr.BaseSHA) || !validBaseRef(pr.BaseRef) || !digestPattern.MatchString(pr.PolicyDigest) || !shaPattern.MatchString(pr.ResultCommit) {
 			return fmt.Errorf("invalid tracked pull request %d", number)
+		}
+	}
+	for number, closed := range s.ClosedPullRequests {
+		reservation, exists := s.Reservations[closed.TaskID]
+		if number < 1 || !taskIDPattern.MatchString(closed.TaskID) || !runIDPattern.MatchString(closed.RunID) || closed.LeaseID == "" || !exists || reservation.RunID != closed.RunID || reservation.LeaseID != closed.LeaseID {
+			return fmt.Errorf("invalid closed pull-request tombstone %d", number)
+		}
+		if _, exists := s.Published[number]; exists {
+			return fmt.Errorf("pull request %d is both open and closed", number)
 		}
 	}
 	for task, generation := range s.Generation {
@@ -168,6 +171,17 @@ func (s State) validate() error {
 	for userID := range s.Revoked {
 		if userID < 1 {
 			return errors.New("invalid revoked GitHub user ID")
+		}
+	}
+	for requestID, record := range s.Requests {
+		if strings.TrimSpace(requestID) == "" || len(requestID) > 200 || !digestHexPattern.MatchString(record.Fingerprint) || record.Result.Lease == nil && !record.Result.Released || record.Result.Lease != nil && record.Result.Released || record.Result.PullRequestNumber < 0 {
+			return fmt.Errorf("invalid idempotency record %q", requestID)
+		}
+		if lease := record.Result.Lease; lease != nil {
+			duration := lease.ExpiresAt.Sub(lease.IssuedAt)
+			if !taskIDPattern.MatchString(lease.TaskID) || lease.SchemaVersion != SchemaVersion || lease.LeaseID == "" || !runIDPattern.MatchString(lease.RunID) || lease.Generation == 0 || s.Generation[lease.TaskID] < lease.Generation || lease.Holder.GitHubUserID < 1 || lease.Holder.GitHubLogin == "" || !shaPattern.MatchString(lease.BaseSHA) || !validBaseRef(lease.BaseRef) || !digestPattern.MatchString(lease.PolicyDigest) || !shaPattern.MatchString(lease.StateCommit) || duration < time.Minute || duration > 24*time.Hour {
+				return fmt.Errorf("invalid lease result in idempotency record %q", requestID)
+			}
 		}
 	}
 	return nil
