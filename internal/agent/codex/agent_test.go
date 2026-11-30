@@ -216,6 +216,26 @@ func TestWireRejectsMalformedAndTruncatedJSONLines(t *testing.T) {
 	}
 }
 
+func TestWireCallCancellationUnblocksBlockedWrite(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	w := newWire(writer, stringReadCloser{strings.NewReader("")})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	_, err := w.call(ctx, "large-request", map[string]string{"payload": strings.Repeat("x", 256<<10)})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("blocked call returned %v, want deadline exceeded", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("blocked write outlived cancellation: %s", elapsed)
+	}
+	// Closing the writer must release the in-flight io.Pipe.Write goroutine.
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close writer after cancellation: %v", err)
+	}
+}
+
 func TestAgentRejectsUnsupportedVersionBeforeStarting(t *testing.T) {
 	started := false
 	a := &Agent{Checkpoints: &memoryCheckpoints{}, VersionCheck: func(context.Context, string) (string, error) { return "0.172.0", nil }, StartServer: func(context.Context, string, string) (client, func(), error) { started = true; return nil, nil, nil }}

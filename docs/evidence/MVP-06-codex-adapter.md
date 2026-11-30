@@ -30,11 +30,12 @@ The adapter persists only the opaque `thr_...` reference and phase through `Stor
 | Command or scenario | Environment | Result |
 | --- | --- | --- |
 | `go test ./internal/agent/codex ./internal/store` | Linux amd64, Go 1.27.4-X:nodwarf5 | PASS; contract fixture, start/resume, safe checkpoint round-trip, required profile, version gate, error redaction, malformed/truncated JSONL, process death, terminal failure, and cancellation intent/interrupt ordering. |
+| Non-reading stdin peer regression: a 256 KiB JSON-RPC request through `io.Pipe` with a 20 ms deadline | Linux amd64, Go 1.27.4-X:nodwarf5 | PASS after review fix; `call` returns `context.DeadlineExceeded` within one second and closes the transport so the blocked write is released. |
 | `codex --version`; `codex login status` | Linux amd64 | `codex-cli 0.171.0`; logged in using ChatGPT. |
 | Live adapter fail-closed check with the host's default Codex configuration | Linux amd64 | Rejected before `turn/start` because `workspace-only` was not active. This confirms an ordinary/default profile is not silently accepted. |
 | Budgeted live smoke: `timeout --signal=INT --kill-after=3s 60s codex exec --sandbox read-only --json --ephemeral --skip-git-repo-check -C <worktree> 'Reply with exactly MVP06_LIVE_SMOKE_OK. Do not call tools, inspect files, or provide anything else.'` | Linux amd64, Codex CLI `0.171.0`, existing ChatGPT login | PASS in one turn; exact response `MVP06_LIVE_SMOKE_OK`, 12 output tokens, 16,701 input tokens (7,040 cached). This validates provider availability only; it does **not** exercise the Go adapter or app-server. No API key or paid API fallback was configured. |
 | `CODEX_HOME=<temporary strict-profile home> ALTRUFORGE_CODEX_LIVE=1 go test ./internal/agent/codex -run '^TestLiveAppServerSmoke$' -count=1 -v` | Linux amd64, Codex CLI `0.171.0`; temporary CODEX_HOME with the MVP-01 `workspace-only` profile and a symlink to the existing provider-owned `auth.json` (no credential copy/read); ephemeral Git workspace | PASS; Go adapter completed one live app-server v2 turn in 6.195 seconds under a 40-second run budget. Prompt requested a fixed response and no tools. Temporary CODEX_HOME/workspace removed. Token usage was not exposed by the adapter; subscription usage may apply. |
-| `go test ./...`, `go vet ./...`, `go test -race ./...`, `CGO_ENABLED=0 go build ./cmd/altruforge`, `git diff --check` | Linux amd64, Go 1.27.4-X:nodwarf5 | PASS. |
+| `go test ./...`, `go vet ./...`, `go test -race ./...`, `CGO_ENABLED=0 go build ./cmd/altruforge`, `git diff --check` | Linux amd64, Go 1.27.4-X:nodwarf5 | PASS after review fix. |
 
 ## Boundaries and follow-up
 

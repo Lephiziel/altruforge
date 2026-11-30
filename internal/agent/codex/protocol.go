@@ -29,13 +29,14 @@ type rpcError struct {
 }
 
 type wire struct {
-	in      io.WriteCloser
-	out     io.ReadCloser
-	mu      sync.Mutex
-	waiters map[int64]chan rpcMessage
-	nextID  int64
-	notify  chan rpcMessage
-	done    chan error
+	in        io.WriteCloser
+	out       io.ReadCloser
+	mu        sync.Mutex
+	waiters   map[int64]chan rpcMessage
+	nextID    int64
+	notify    chan rpcMessage
+	done      chan error
+	closeOnce sync.Once
 }
 
 type client interface {
@@ -93,16 +94,40 @@ func (w *wire) readLoop() {
 }
 
 func (w *wire) send(v any) error {
+	return w.sendContext(context.Background(), v)
+}
+
+func (w *wire) sendContext(ctx context.Context, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if _, err = w.in.Write(append(b, '\n')); err != nil {
-		return errors.New("write app-server request")
+	writeDone := make(chan error, 1)
+	go func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		_, writeErr := w.in.Write(append(b, '\n'))
+		writeDone <- writeErr
+	}()
+	select {
+	case err = <-writeDone:
+		if err != nil {
+			return errors.New("write app-server request")
+		}
+		return nil
+	case <-ctx.Done():
+		// Closing the owned pipe unblocks an in-flight Write. The app-server is
+		// no longer usable after a cancelled/partial JSON-RPC request.
+		w.closeTransport()
+		return ctx.Err()
 	}
-	return nil
+}
+
+func (w *wire) closeTransport() {
+	w.closeOnce.Do(func() {
+		_ = w.in.Close()
+		_ = w.out.Close()
+	})
 }
 
 func (w *wire) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
@@ -112,7 +137,10 @@ func (w *wire) call(ctx context.Context, method string, params any) (json.RawMes
 	ch := make(chan rpcMessage, 1)
 	w.waiters[id] = ch
 	w.mu.Unlock()
-	if err := w.send(map[string]any{"id": id, "method": method, "params": params}); err != nil {
+	if err := w.sendContext(ctx, map[string]any{"id": id, "method": method, "params": params}); err != nil {
+		w.mu.Lock()
+		delete(w.waiters, id)
+		w.mu.Unlock()
 		return nil, err
 	}
 	select {
