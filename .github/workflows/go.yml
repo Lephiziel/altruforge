@@ -114,6 +114,29 @@ jobs:
       - name: Build Windows-to-WSL Docker path adapter
         shell: pwsh
         run: go build -o (Join-Path $env:RUNNER_TEMP 'docker-wsl.exe') ./internal/executor/testdata/dockerwsl
+      - name: Initialize the Windows-to-WSL Docker CLI path
+        shell: pwsh
+        env:
+          ALTRUFORGE_DOCKER_WSL_DEBUG: '1'
+        run: |
+          $start = [System.Diagnostics.ProcessStartInfo]::new()
+          $start.FileName = Join-Path $env:RUNNER_TEMP 'docker-wsl.exe'
+          $start.UseShellExecute = $false
+          $start.RedirectStandardOutput = $true
+          $start.RedirectStandardError = $true
+          foreach ($argument in @('version', '--format', '{{.Client.Version}}|{{.Server.Version}}')) {
+            $start.ArgumentList.Add($argument)
+          }
+          $process = [System.Diagnostics.Process]::Start($start)
+          if (-not $process.WaitForExit(60000)) {
+            $process.Kill($true)
+            throw 'Windows-to-WSL Docker CLI adapter did not return within 60 seconds'
+          }
+          $stdout = $process.StandardOutput.ReadToEnd()
+          $stderr = $process.StandardError.ReadToEnd()
+          if ($process.ExitCode -ne 0) { throw "Windows-to-WSL Docker CLI failed ($($process.ExitCode)): $stderr" }
+          if ($stdout.Trim() -notmatch '^\d+\.\d+\.\d+\|\d+\.\d+\.\d+$') { throw "Unexpected Docker client/server versions: $stdout" }
+          Write-Host "Windows adapter connected to WSL2 Docker Engine: $stdout"
       - name: Verify WSL adapter under Go process output capture
         shell: pwsh
         env:
