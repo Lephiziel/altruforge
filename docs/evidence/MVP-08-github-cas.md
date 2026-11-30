@@ -4,7 +4,7 @@
 
 - Task: [MVP-08](../tasks/MVP-08.md), [GitHub issue #10](https://github.com/Lephiziel/altruforge/issues/10)
 - Branch: `mvp-08-lease-coordinator`
-- Tested source commit: `c8d7b8f44ffdab090946658449938f36759786c9` (`feat: implement authoritative GitHub leases (MVP-08)`)
+- Tested source commit: `af532020bcd5d5d0f01e4be40cc708e41fc7c7ee` (`test: exercise lease lifecycle against live GitHub CAS`)
 - Environment: GitHub.com repository `Lephiziel/altruforge`; Linux x86_64; Go `go1.27.4-X:nodwarf5`; GitHub CLI `2.105.0`.
 
 ## Resulting behavior
@@ -37,11 +37,13 @@ ALTRUFORGE_GITHUB_TOKEN="$(gh auth token)" \
 go test ./internal/coordinator -run '^TestGitHubNonForcedRefCAS$' -count=1 -v
 ```
 
-Observed PASS on GitHub.com. The test created disposable branch `refs/heads/altruforge/cas-proof-c1ef435c2b719025` and launched two independent Git Data API CAS updates concurrently from parent `3c28c1c937763c0f9a1d487c7ff05eba7c992017`. Writer B advanced the ref to `ba8b392636087c6e5611e55a3ed07491c2184c88`; writer A's sibling update was rejected as non-fast-forward. Writer A reread the new head and retried as descendant `f58b843eede9a34cbe401da3aa5c92a8c9a1b4ad`. The final ref contained both writes. The test cleanup deleted the temporary branch; a subsequent GitHub API lookup returned not found.
+Observed PASS on GitHub.com. The expanded test created disposable branch `refs/heads/altruforge/cas-proof-b737ca490131801c` and launched two independent Git Data API CAS updates concurrently from parent `91d43b9d0bb28b3371202989f5a3424407048128`. Writer B advanced the ref to `83f58dbe41e05a6186b2a15110206cc60ef16797`; writer A's sibling update was rejected as non-fast-forward. Writer A reread the new head and retried as descendant `2aba7c1e785ab964ab27d067013fc9bf61730da8`. The final ref contained both writes.
+
+On that same live GitHub backend/ref, the test also concurrently replayed one claim request and verified both callers received the same generation-1 lease; rejected renewal by a different actor; rejected a second claim that exceeded reserved PR capacity; installed an expired lease using the GitHub server timestamp and rejected its renewal; reconciled the expired reservation; granted generation 2 and rejected generation 1; and revoked an actor and rejected its later claim. These checks passed against actual persisted GitHub state, not only the in-memory test backend. The test cleanup deleted the temporary branch; a subsequent GitHub API lookup returned not found.
 
 ## Boundaries and remaining verification
 
-- The evidence proves GitHub's actual concurrent non-forced ref behavior and retry path. Protocol behavior outside that path is covered by Go tests; the issue-comment workflow was not deployed to a separate target project or executed in GitHub Actions.
+- The evidence proves GitHub's actual concurrent non-forced ref behavior, retry path, and the listed lease-engine scenarios against a live disposable GitHub ref. Issue-comment Actions workflow deployment was not performed or executed in GitHub Actions.
 - The live integration scenario ran only on Linux. The ordinary Go CI matrix is configured for Windows, macOS, and Linux, but this revision has no successful Actions run yet.
 - The repository's own project manifest remains disabled; no privileged workflow is installed here. A target maintainer must opt in, review both immutable SHA pins, configure the required permissions, and protect the state branch.
 - The local contribution run lifecycle does not yet acquire or consume coordinator grants. MVP-09 can implement eligible selection using this coordinator; publication/orchestration remain separate tasks.
