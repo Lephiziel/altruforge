@@ -57,7 +57,7 @@ Custom browser-session extraction, organization-wide access changes, and private
 
 ### Boundaries
 
-This adapter does not take ownership of or implement removal of the user's global `gh` session. No live fork was created; fork creation and existing-fork behavior are fixture-covered. Full project-manifest validation remains the responsibility of the manifest task/runtime; this adapter enforces the enabled flag, repository identity, duplicate-key rejection and trusted-base location. MVP-01's separate credential/execution isolation gate remains unproven.
+This adapter does not take ownership of or implement removal of the user's global `gh` session. No live fork was created; fork creation and existing-fork behavior are fixture-covered. Full project-manifest validation remains the responsibility of the manifest task/runtime; this adapter enforces the enabled flag, repository identity, duplicate-key rejection and trusted-base location. MVP-01 research evidence is accepted under its issue-only macOS waiver; production runtime integration and public release readiness remain separate gates.
 
 ### Dependency handoff
 
