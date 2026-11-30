@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"testing"
+	"time"
 )
 
 // This destructive-to-no-user-data integration test creates one temporary branch
@@ -94,6 +95,74 @@ func TestGitHubNonForcedRefCAS(t *testing.T) {
 		t.Fatalf("retry did not preserve both updates: %#v", state.Generation)
 	}
 	t.Logf("loser re-read %s, retried as descendant %s, final ref %s contains both writes", current, retried, final)
+
+	// Exercise idempotency, actor fencing, expiry and reconciliation against the
+	// same real GitHub backend, still confined to this disposable ref.
+	engine := Engine{Backend: b, Limits: Limits{MaxActiveLeases: 3, MaxOpenPullRequests: 1}}
+	claim := claimRequest("live-comment-7001", "github:"+owner+"/"+repo+"#987654330", 7001)
+	start = make(chan struct{})
+	claims := make(chan Result, 2)
+	claimErrors := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			<-start
+			result, err := engine.Do(context.Background(), claim)
+			claims <- result
+			claimErrors <- err
+		}()
+	}
+	close(start)
+	grantA, grantB := <-claims, <-claims
+	errA, errB := <-claimErrors, <-claimErrors
+	if errA != nil || errB != nil || grantA.Lease == nil || grantB.Lease == nil || grantA.Lease.LeaseID != grantB.Lease.LeaseID || grantA.Lease.Generation != 1 || grantB.Lease.Generation != 1 {
+		t.Fatalf("actual GitHub request replay was not idempotent: %v / %v, %#v / %#v", errA, errB, grantA, grantB)
+	}
+	lease := grantA.Lease
+	wrongActor := Request{RequestID: "live-wrong-actor", Action: "renew", TaskID: lease.TaskID, LeaseID: lease.LeaseID, Generation: lease.Generation, Holder: Holder{GitHubLogin: "other", GitHubUserID: 7002}, DurationSeconds: 600}
+	if _, err = engine.Do(context.Background(), wrongActor); err == nil {
+		t.Fatal("actual GitHub state accepted a different actor for renewal")
+	}
+	if _, err = engine.Do(context.Background(), claimRequest("live-over-capacity", "github:"+owner+"/"+repo+"#987654331", 7003)); err == nil {
+		t.Fatal("actual GitHub state oversubscribed reserved PR capacity")
+	}
+	state, revision, serverNow, err := b.Read(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired := state.Leases[lease.TaskID]
+	expired.IssuedAt, expired.ExpiresAt = serverNow.Add(-10*time.Minute), serverNow.Add(-time.Minute)
+	state.Leases[lease.TaskID], state.Reservations[lease.TaskID] = expired, expired
+	if _, err = b.CompareAndSwap(context.Background(), revision, state); err != nil {
+		t.Fatalf("install expired test lease on disposable ref: %v", err)
+	}
+	renew := Request{RequestID: "live-expired-renew", Action: "renew", TaskID: lease.TaskID, LeaseID: lease.LeaseID, Generation: lease.Generation, Holder: lease.Holder, DurationSeconds: 600}
+	if _, err = engine.Do(context.Background(), renew); err == nil {
+		t.Fatal("expired GitHub lease was renewed")
+	}
+	if err = engine.ReconcileExpired(context.Background(), "live-reconcile", lease.TaskID, lease.LeaseID, lease.Generation, 0, "", true); err != nil {
+		t.Fatalf("actual GitHub expired reservation reconciliation failed: %v", err)
+	}
+	next := claimRequest("live-new-generation", lease.TaskID, 7003)
+	next.RunID = "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	grant, err := engine.Do(context.Background(), next)
+	if err != nil {
+		t.Fatalf("claim after reconciliation failed: %v", err)
+	}
+	if grant.Lease.Generation != 2 {
+		t.Fatalf("new claim did not fence old generation: got %d, want 2", grant.Lease.Generation)
+	}
+	stale := renew
+	stale.RequestID, stale.LeaseID, stale.Generation = "live-stale-generation", lease.LeaseID, lease.Generation
+	if _, err = engine.Do(context.Background(), stale); err == nil {
+		t.Fatal("actual GitHub state accepted a stale generation")
+	}
+	if err = engine.Revoke(context.Background(), "live-revoke", Holder{GitHubLogin: "maintainer", GitHubUserID: 7004}, 7003, true); err != nil {
+		t.Fatalf("actual GitHub actor revocation failed: %v", err)
+	}
+	if _, err = engine.Do(context.Background(), claimRequest("live-revoked-actor", "github:"+owner+"/"+repo+"#987654332", 7003)); err == nil {
+		t.Fatal("revoked actor was accepted by actual GitHub state")
+	}
+	t.Logf("actual GitHub backend also passed same-request replay, actor binding, capacity, server-time expiry, generation fencing, and maintainer reconciliation")
 }
 
 func randomSuffix(t *testing.T) string {
