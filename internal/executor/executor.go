@@ -29,6 +29,7 @@ const (
 	defaultMaxLogBytes = 1 << 20
 	containerWorkDir   = "/workspace"
 	cleanupTimeout     = 30 * time.Second
+	commandWaitDelay   = 2 * time.Second
 	egressProxyImage   = "ubuntu/squid:6.13-25.04_edge"
 )
 
@@ -814,6 +815,7 @@ func (e Executor) maxLogBytes() int {
 
 func run(ctx context.Context, binary string, args []string, stdout io.Writer, stderr io.Writer) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd.WaitDelay = commandWaitDelay
 	var output bytes.Buffer
 	if stdout == nil {
 		cmd.Stdout = &output
@@ -845,11 +847,12 @@ func runContainerWait(ctx context.Context, docker, id string) ([]byte, error) {
 	result := make(chan commandResult, 1)
 	go func() {
 		cmd := exec.CommandContext(waitCtx, docker, "container", "wait", id)
-		cmd.WaitDelay = 2 * time.Second
+		cmd.WaitDelay = commandWaitDelay
 		var output bytes.Buffer
 		cmd.Stdout = &output
 		cmd.Stderr = &output
-		result <- commandResult{output: output.Bytes(), err: cmd.Run()}
+		err := cmd.Run()
+		result <- commandResult{output: output.Bytes(), err: err}
 	}()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()

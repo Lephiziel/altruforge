@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -156,6 +157,49 @@ func TestContainerWaitDoesNotHangOnInheritedOutputPipe(t *testing.T) {
 	}
 	if elapsed := time.Since(started); elapsed > 5*time.Second {
 		t.Fatalf("exited container state was not observed promptly: took %s", elapsed)
+	}
+}
+
+func TestRunBoundsInheritedOutputPipeAfterCommandExit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell process fixture is Unix-specific")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "docker")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n(sleep 10) &\nprintf 'version-output\\n'\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	out, err := run(context.Background(), path, nil, nil, nil)
+	if !errors.Is(err, exec.ErrWaitDelay) {
+		t.Fatalf("expected bounded pipe-drain error, got output=%q err=%v", out, err)
+	}
+	if !strings.Contains(string(out), "version-output") {
+		t.Fatalf("command output was lost while bounding pipe drain: %q", out)
+	}
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("inherited output pipe was not bounded: took %s", elapsed)
+	}
+}
+
+func TestContainerWaitPreservesSuccessfulWaitOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell process fixture is Unix-specific")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "docker")
+	script := "#!/bin/sh\nif [ \"$2\" = wait ]; then printf '7\\n'; exit 0; fi\nexit 42\n"
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := runContainerWait(ctx, path, "test-container")
+	if err != nil {
+		t.Fatalf("successful wait output was not accepted: output=%q err=%v", out, err)
+	}
+	if strings.TrimSpace(string(out)) != "7" {
+		t.Fatalf("wait output was not preserved: got %q, want 7", out)
 	}
 }
 
