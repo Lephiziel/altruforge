@@ -381,7 +381,7 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 		result.Canceled = errors.Is(ctx.Err(), context.Canceled)
 		return result, fmt.Errorf("start worker container: %w", err)
 	}
-	waitOutput, waitErr := run(ctx, docker, []string{"container", "wait", id}, nil, nil)
+	waitOutput, waitErr := runContainerWait(ctx, docker, id)
 	result.FinishedAt = time.Now().UTC()
 	if waitErr != nil {
 		result.TimedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
@@ -833,6 +833,23 @@ func run(ctx context.Context, binary string, args []string, stdout io.Writer, st
 		return output.Bytes(), err
 	}
 	return output.Bytes(), nil
+}
+
+// runContainerWait bounds pipe draining because some Docker CLI transports
+// leave a descendant holding the inherited output descriptor after the CLI
+// has exited. The wait result is usable only when the CLI itself succeeded and
+// emitted a complete integer status (validated by the caller).
+func runContainerWait(ctx context.Context, docker, id string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, docker, "container", "wait", id)
+	cmd.WaitDelay = 5 * time.Second
+	var output bytes.Buffer
+	cmd.Stdout = &output
+	cmd.Stderr = &output
+	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		return output.Bytes(), nil
+	}
+	return output.Bytes(), err
 }
 
 type limitedBuffer struct {

@@ -136,6 +136,28 @@ func TestRunRejectsUnpreparedExecution(t *testing.T) {
 	}
 }
 
+func TestContainerWaitDoesNotHangOnInheritedOutputPipe(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell process fixture is Unix-specific")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "docker")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n(sleep 10) &\nprintf '0\\n'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	out, err := runContainerWait(context.Background(), path, "test-container")
+	if err != nil {
+		t.Fatalf("container wait failed despite successful CLI status: output=%q err=%v", out, err)
+	}
+	if strings.TrimSpace(string(out)) != "0" {
+		t.Fatalf("unexpected container exit status: %q", out)
+	}
+	if elapsed := time.Since(started); elapsed > 8*time.Second {
+		t.Fatalf("pipe drain was not bounded: took %s", elapsed)
+	}
+}
+
 func TestValidationRejectsSecretEnvironmentAndMalformedCommand(t *testing.T) {
 	if err := validateEnvironment(map[string]string{"GITHUB_TOKEN": "not-for-worker"}); err == nil {
 		t.Fatal("secret-like environment variable was accepted")
