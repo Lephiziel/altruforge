@@ -840,16 +840,65 @@ func run(ctx context.Context, binary string, args []string, stdout io.Writer, st
 // has exited. The wait result is usable only when the CLI itself succeeded and
 // emitted a complete integer status (validated by the caller).
 func runContainerWait(ctx context.Context, docker, id string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, docker, "container", "wait", id)
-	cmd.WaitDelay = 5 * time.Second
-	var output bytes.Buffer
-	cmd.Stdout = &output
-	cmd.Stderr = &output
-	err := cmd.Run()
-	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
-		return output.Bytes(), nil
+	waitCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	result := make(chan commandResult, 1)
+	go func() {
+		cmd := exec.CommandContext(waitCtx, docker, "container", "wait", id)
+		cmd.WaitDelay = 2 * time.Second
+		var output bytes.Buffer
+		cmd.Stdout = &output
+		cmd.Stderr = &output
+		result <- commandResult{output: output.Bytes(), err: cmd.Run()}
+	}()
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case waited := <-result:
+			if waited.err != nil {
+				return waited.output, waited.err
+			}
+			return waited.output, nil
+		case <-ticker.C:
+			state, err := inspectContainerState(ctx, docker, id)
+			if err != nil || state.status != "exited" {
+				continue
+			}
+			cancel()
+			return []byte(strconv.Itoa(state.exitCode)), nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
-	return output.Bytes(), err
+}
+
+type commandResult struct {
+	output []byte
+	err    error
+}
+
+type containerState struct {
+	status   string
+	exitCode int
+}
+
+func inspectContainerState(ctx context.Context, docker, id string) (containerState, error) {
+	output, err := run(ctx, docker, []string{"container", "inspect", "--format", "{{json .State}}", id}, nil, nil)
+	if err != nil {
+		return containerState{}, err
+	}
+	var state struct {
+		Status   string `json:"Status"`
+		ExitCode int    `json:"ExitCode"`
+	}
+	if err := json.Unmarshal(output, &state); err != nil {
+		return containerState{}, fmt.Errorf("parse worker state: %w", err)
+	}
+	if state.Status == "" {
+		return containerState{}, errors.New("Docker returned an empty worker state")
+	}
+	return containerState{status: state.Status, exitCode: state.ExitCode}, nil
 }
 
 type limitedBuffer struct {

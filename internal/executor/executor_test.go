@@ -142,7 +142,8 @@ func TestContainerWaitDoesNotHangOnInheritedOutputPipe(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "docker")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n(sleep 10) &\nprintf '0\\n'\n"), 0o700); err != nil {
+	script := "#!/bin/sh\nif [ \"$2\" = wait ]; then (sleep 10) & printf '0\\n'; exit 0; fi\nprintf '{\\\"Status\\\":\\\"exited\\\",\\\"ExitCode\\\":0}\\n'\n"
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	started := time.Now()
@@ -153,8 +154,8 @@ func TestContainerWaitDoesNotHangOnInheritedOutputPipe(t *testing.T) {
 	if strings.TrimSpace(string(out)) != "0" {
 		t.Fatalf("unexpected container exit status: %q", out)
 	}
-	if elapsed := time.Since(started); elapsed > 8*time.Second {
-		t.Fatalf("pipe drain was not bounded: took %s", elapsed)
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("exited container state was not observed promptly: took %s", elapsed)
 	}
 }
 
