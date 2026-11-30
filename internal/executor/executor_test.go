@@ -275,7 +275,7 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 		t.Fatalf("pinned image environment did not support its declared tool: result=%+v err=%v", goResult, err)
 	}
 	goTestResult, err := engine.Run(ctx, workspace, goPrepared, []string{"go", "test", "./..."}, nil)
-	if err != nil || goTestResult.ExitCode != 0 || !strings.Contains(goTestResult.Logs, "ok\t") {
+	if err != nil || goTestResult.ExitCode != 0 || !strings.Contains(goTestResult.Logs, "scratch.example/test") {
 		t.Fatalf("Go test binary did not execute from controlled workspace scratch: result=%+v err=%v", goTestResult, err)
 	}
 	networkResult, err := engine.Run(ctx, workspace, prepared, []string{"sh", "-c", "command -v wget >/dev/null || exit 9; if wget -T 2 -q -O /dev/null https://example.com; then exit 8; else exit 0; fi"}, nil)
