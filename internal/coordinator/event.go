@@ -1,0 +1,394 @@
+package coordinator
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/Lephiziel/altruforge/internal/manifest"
+)
+
+type issueCommentEvent struct {
+	Action     string `json:"action"`
+	Repository struct {
+		FullName string `json:"full_name"`
+	} `json:"repository"`
+	Issue struct {
+		Number      int             `json:"number"`
+		PullRequest json.RawMessage `json:"pull_request"`
+	} `json:"issue"`
+	Sender struct {
+		Login string `json:"login"`
+		ID    int64  `json:"id"`
+		Type  string `json:"type"`
+	} `json:"sender"`
+	Comment struct {
+		ID   int64  `json:"id"`
+		Body string `json:"body"`
+		User struct {
+			Login string `json:"login"`
+			ID    int64  `json:"id"`
+			Type  string `json:"type"`
+		} `json:"user"`
+	} `json:"comment"`
+}
+
+// ProcessIssueComment accepts only a real issue_comment event for the configured
+// repository. It treats the comment as a tiny data protocol and never executes it.
+func ProcessIssueComment(ctx context.Context, eventPath, repo, projectDir, baseSHA, token string) error {
+	event, err := readIssueComment(eventPath)
+	if err != nil {
+		return err
+	}
+	owner, name, err := parseRepository(repo)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(event.Repository.FullName, repo) {
+		return errors.New("event repository does not match the configured target")
+	}
+	if event.Action != "created" || event.Issue.Number < 1 || event.Comment.ID < 1 {
+		return errors.New("unsupported or incomplete issue-comment event")
+	}
+	if len(event.Issue.PullRequest) > 0 && string(event.Issue.PullRequest) != "null" {
+		return errors.New("pull-request comments are not accepted as task lease requests")
+	}
+	if event.Sender.Type != "User" || event.Sender.ID < 1 || event.Sender.ID != event.Comment.User.ID || !strings.EqualFold(event.Sender.Login, event.Comment.User.Login) {
+		return errors.New("GitHub event actor does not match the authenticated comment author")
+	}
+	backend := &GitHubBackend{Owner: owner, Repository: name, Token: token}
+	currentIssue, err := backend.issueState(ctx, event.Issue.Number)
+	if err != nil {
+		return err
+	}
+	if currentIssue.IsPullRequest {
+		return errors.New("pull requests cannot be leased as issues")
+	}
+	actor := Holder{GitHubLogin: event.Sender.Login, GitHubUserID: event.Sender.ID}
+	if len(baseSHA) != 40 && len(baseSHA) != 64 {
+		return errors.New("trusted workflow must provide the pinned base commit")
+	}
+	manifestFile, err := os.Open(filepath.Join(projectDir, ".altruforge", "project.yaml"))
+	if err != nil {
+		return fmt.Errorf("open trusted project manifest: %w", err)
+	}
+	policy, err := manifest.Load(manifestFile, projectDir, baseSHA, manifest.ContributorLimits{})
+	manifestFile.Close()
+	if err != nil {
+		return fmt.Errorf("load trusted project policy: %w", err)
+	}
+	if !strings.EqualFold(policy.Manifest.Project.Repository, repo) {
+		return errors.New("project manifest repository does not match event repository")
+	}
+	if len(event.Comment.Body) > 2048 || strings.ContainsAny(event.Comment.Body, "\r\n") {
+		return errors.New("coordinator command must be a single line under 2048 bytes")
+	}
+	fields := strings.Fields(event.Comment.Body)
+	requestID := "comment-" + strconv.FormatInt(event.Comment.ID, 10)
+	adminCommand := len(fields) > 1 && (fields[1] == "revoke" || fields[1] == "reconcile")
+	command := ""
+	if len(fields) > 1 {
+		command = fields[1]
+	}
+	if !adminCommand && command != "release" && currentIssue.State != "open" {
+		return errors.New("only open issues can be claimed, renewed, or published")
+	}
+	if len(fields) > 0 && fields[0] == "/altruforge" && len(fields) > 1 && fields[1] == "revoke" {
+		if len(fields) != 3 {
+			return errors.New("usage: /altruforge revoke <github-user-id>")
+		}
+		userID, parseErr := strconv.ParseInt(fields[2], 10, 64)
+		if parseErr != nil || userID < 1 {
+			return errors.New("GitHub user ID must be a positive integer")
+		}
+		maintainer, err := backend.maintainer(ctx, actor.GitHubLogin)
+		if err != nil {
+			return err
+		}
+		if !maintainer {
+			return errors.New("GitHub actor lacks maintainer permission to revoke access")
+		}
+		if err = backend.EnsureStateBranch(ctx); err != nil {
+			return err
+		}
+		engine := Engine{Backend: backend}
+		if err = engine.Revoke(ctx, requestID, actor, userID, true); err != nil {
+			return err
+		}
+		return backend.replyOnce(ctx, event.Issue.Number, requestID, fmt.Sprintf("GitHub account ID %d has been revoked from future lease operations.", userID))
+	}
+	if len(fields) > 0 && fields[0] == "/altruforge" && len(fields) > 1 && fields[1] == "reconcile" {
+		if len(fields) != 4 {
+			return errors.New("usage: /altruforge reconcile <lease-id> <generation>")
+		}
+		generation, parseErr := strconv.ParseUint(fields[3], 10, 64)
+		if parseErr != nil || generation == 0 {
+			return errors.New("generation must be a positive integer")
+		}
+		maintainer, err := backend.maintainer(ctx, actor.GitHubLogin)
+		if err != nil {
+			return err
+		}
+		if !maintainer {
+			return errors.New("GitHub actor lacks maintainer permission to reconcile leases")
+		}
+		taskID := "github:" + repo + "#" + strconv.Itoa(event.Issue.Number)
+		current, _, _, err := backend.Read(ctx)
+		if err != nil {
+			return err
+		}
+		reservation, ok := current.Reservations[taskID]
+		if !ok || reservation.LeaseID != fields[2] || reservation.Generation != generation {
+			return errors.New("no matching lease reservation exists for this issue")
+		}
+		prNumber, resultCommit, err := backend.openPullRequestForRun(ctx, reservation.RunID, taskID, reservation.BaseSHA, reservation.BaseRef)
+		if err != nil {
+			return err
+		}
+		engine := Engine{Backend: backend}
+		if err = engine.ReconcileExpired(ctx, requestID, taskID, fields[2], generation, prNumber, resultCommit, true); err != nil {
+			return err
+		}
+		message := "Expired lease reservation reconciled; no matching open PR remains."
+		if prNumber > 0 {
+			message = fmt.Sprintf("Expired lease reservation reconciled to open PR #%d.", prNumber)
+		}
+		return backend.replyOnce(ctx, event.Issue.Number, requestID, message)
+	}
+	request, err := parseComment(event.Comment.Body, event.Comment.ID, event.Issue.Number, repo, actor)
+	if err != nil {
+		return fmt.Errorf("invalid lease request: %w", err)
+	}
+	if request.Action != "claim" && request.Action != "renew" && request.Action != "release" && request.Action != "publish" {
+		return errors.New("unsupported issue-comment action")
+	}
+	if !policy.CanStartContribution() && request.Action != "release" {
+		return errors.New("project contributions are disabled")
+	}
+	if request.Action == "claim" {
+		if !eligibleTaskLabels(currentIssue.Labels, policy.Manifest.Tasks.RequiredLabels, policy.Manifest.Tasks.ExcludedLabels) {
+			return errors.New("issue labels do not satisfy project task eligibility policy")
+		}
+		request.BaseSHA = strings.ToLower(baseSHA)
+		request.BaseRef = policy.Manifest.Project.DefaultBranch
+		request.Policy = "sha256:" + policy.PolicyDigest
+	}
+	if request.Action == "publish" {
+		state, _, _, readErr := backend.Read(ctx)
+		if readErr != nil {
+			return readErr
+		}
+		lease, ok := state.Leases[request.TaskID]
+		if !ok || lease.LeaseID != request.LeaseID || lease.Generation != request.Generation || lease.Holder.GitHubUserID != actor.GitHubUserID {
+			return errors.New("publish request is not from the current lease holder")
+		}
+		request.RunID, request.BaseSHA, request.BaseRef, request.Policy = lease.RunID, lease.BaseSHA, lease.BaseRef, lease.PolicyDigest
+		if err = backend.verifyPullRequest(ctx, request.PullRequestNumber, lease.RunID, lease.TaskID, request.ResultCommit, lease.BaseSHA, lease.BaseRef); err != nil {
+			return err
+		}
+	}
+	if request.Action == "claim" {
+		if err = backend.EnsureStateBranch(ctx); err != nil {
+			return err
+		}
+	}
+	if err = validateRequest(request); err != nil {
+		return fmt.Errorf("invalid lease request: %w", err)
+	}
+	engine := Engine{Backend: backend, Limits: Limits{MaxActiveLeases: policy.Manifest.Tasks.MaxActiveLeases, MaxOpenPullRequests: policy.Manifest.Tasks.MaxOpenPullRequests}}
+	result, err := engine.Do(ctx, request)
+	if err != nil {
+		return err
+	}
+	body := formatResult(request, result)
+	return backend.replyOnce(ctx, event.Issue.Number, "comment-"+strconv.FormatInt(event.Comment.ID, 10), body)
+}
+
+func eligibleTaskLabels(labels map[string]bool, required, excluded []string) bool {
+	for _, label := range required {
+		if !labels[strings.ToLower(label)] {
+			return false
+		}
+	}
+	for _, label := range excluded {
+		if labels[strings.ToLower(label)] {
+			return false
+		}
+	}
+	return true
+}
+
+func ProcessPullRequestClosed(ctx context.Context, eventPath, repo, token string) error {
+	data, err := os.Open(eventPath)
+	if err != nil {
+		return fmt.Errorf("read GitHub event: %w", err)
+	}
+	defer data.Close()
+	var event struct {
+		Action     string `json:"action"`
+		Repository struct {
+			FullName string `json:"full_name"`
+		} `json:"repository"`
+		PullRequest struct {
+			Number   int    `json:"number"`
+			ID       int64  `json:"id"`
+			ClosedAt string `json:"closed_at"`
+		} `json:"pull_request"`
+	}
+	if err = json.NewDecoder(io.LimitReader(data, 1<<20)).Decode(&event); err != nil {
+		return fmt.Errorf("parse GitHub event: %w", err)
+	}
+	if event.Action != "closed" || !strings.EqualFold(event.Repository.FullName, repo) || event.PullRequest.Number < 1 || event.PullRequest.ID < 1 || event.PullRequest.ClosedAt == "" {
+		return errors.New("invalid pull-request-closed event origin")
+	}
+	owner, name, err := parseRepository(repo)
+	if err != nil {
+		return err
+	}
+	backend := &GitHubBackend{Owner: owner, Repository: name, Token: token}
+	current, err := backend.issueState(ctx, event.PullRequest.Number)
+	if err != nil {
+		return err
+	}
+	if !current.IsPullRequest {
+		return errors.New("closed event does not identify a pull request")
+	}
+	if current.State != "closed" {
+		return nil
+	}
+	exists, err := backend.HasStateBranch(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
+	engine := Engine{Backend: backend}
+	return engine.ClosePullRequest(ctx, fmt.Sprintf("pr-closed-%d-%s", event.PullRequest.ID, event.PullRequest.ClosedAt), event.PullRequest.Number)
+}
+
+func readIssueComment(path string) (issueCommentEvent, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return issueCommentEvent{}, fmt.Errorf("read GitHub event: %w", err)
+	}
+	defer file.Close()
+	var event issueCommentEvent
+	if err = json.NewDecoder(io.LimitReader(file, 1<<20)).Decode(&event); err != nil {
+		return event, fmt.Errorf("parse GitHub event: %w", err)
+	}
+	return event, nil
+}
+
+func parseRepository(value string) (string, string, error) {
+	parts := strings.Split(value, "/")
+	component := regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+	if len(parts) != 2 || !component.MatchString(parts[0]) || !component.MatchString(parts[1]) || parts[0] == "." || parts[0] == ".." || parts[1] == "." || parts[1] == ".." {
+		return "", "", errors.New("repository must be owner/name")
+	}
+	return parts[0], parts[1], nil
+}
+
+func parseComment(body string, commentID int64, issue int, repo string, actor Holder) (Request, error) {
+	if commentID < 1 || issue < 1 {
+		return Request{}, errors.New("invalid GitHub comment identity")
+	}
+	if len(body) > 2048 || strings.ContainsAny(body, "\r\n") {
+		return Request{}, errors.New("command must be a single line under 2048 bytes")
+	}
+	fields := strings.Fields(body)
+	if len(fields) < 3 || fields[0] != "/altruforge" {
+		return Request{}, errors.New("expected /altruforge claim, renew, or release")
+	}
+	task := "github:" + repo + "#" + strconv.Itoa(issue)
+	r := Request{RequestID: "comment-" + strconv.FormatInt(commentID, 10), Action: fields[1], TaskID: task, Holder: actor}
+	switch r.Action {
+	case "claim":
+		if len(fields) < 3 || len(fields) > 4 || !runIDPattern.MatchString(fields[2]) {
+			return Request{}, errors.New("usage: /altruforge claim run_<32 lowercase hex> [duration-seconds]")
+		}
+		r.RunID = fields[2]
+		r.DurationSeconds = 1800
+		if len(fields) == 4 {
+			n, err := strconv.ParseInt(fields[3], 10, 64)
+			if err != nil {
+				return Request{}, errors.New("duration-seconds must be an integer")
+			}
+			r.DurationSeconds = n
+		}
+	case "renew":
+		if len(fields) < 4 || len(fields) > 5 {
+			return Request{}, errors.New("usage: /altruforge renew <lease-id> <generation> [duration-seconds]")
+		}
+		r.LeaseID = fields[2]
+		gen, err := strconv.ParseUint(fields[3], 10, 64)
+		if err != nil {
+			return Request{}, errors.New("generation must be a positive integer")
+		}
+		r.Generation = gen
+		r.DurationSeconds = 1800
+		if len(fields) == 5 {
+			n, err := strconv.ParseInt(fields[4], 10, 64)
+			if err != nil {
+				return Request{}, errors.New("duration-seconds must be an integer")
+			}
+			r.DurationSeconds = n
+		}
+	case "release":
+		if len(fields) != 4 {
+			return Request{}, errors.New("usage: /altruforge release <lease-id> <generation>")
+		}
+		r.LeaseID = fields[2]
+		gen, err := strconv.ParseUint(fields[3], 10, 64)
+		if err != nil {
+			return Request{}, errors.New("generation must be a positive integer")
+		}
+		r.Generation = gen
+	case "publish":
+		if len(fields) != 6 {
+			return Request{}, errors.New("usage: /altruforge publish <lease-id> <generation> <pr-number> <result-commit>")
+		}
+		r.LeaseID = fields[2]
+		gen, err := strconv.ParseUint(fields[3], 10, 64)
+		if err != nil {
+			return Request{}, errors.New("generation must be a positive integer")
+		}
+		r.Generation = gen
+		number, err := strconv.Atoi(fields[4])
+		if err != nil {
+			return Request{}, errors.New("pull request number must be an integer")
+		}
+		r.PullRequestNumber = number
+		r.ResultCommit = strings.ToLower(fields[5])
+	default:
+		return Request{}, errors.New("unknown command")
+	}
+	if r.Action == "claim" {
+		if r.DurationSeconds < 60 || r.DurationSeconds > 86400 {
+			return Request{}, errors.New("lease duration must be between 60 and 86400 seconds")
+		}
+		return r, nil // Base and policy are derived from the trusted pinned project tree.
+	}
+	if r.Action == "publish" {
+		if r.LeaseID == "" || r.Generation == 0 || r.Holder.GitHubUserID < 1 || r.PullRequestNumber < 1 || !shaPattern.MatchString(r.ResultCommit) {
+			return Request{}, errors.New("publish command has invalid lease, actor, PR, or result identity")
+		}
+		return r, nil // Base and policy are read from the authoritative active lease.
+	}
+	return r, validateRequest(r)
+}
+
+func formatResult(r Request, result Result) string {
+	if result.Lease != nil {
+		l := result.Lease
+		return fmt.Sprintf("Task lease %s: **%s**, generation %d, expires %s (UTC). Base `%s`; policy `%s`. Based on authoritative state commit `%s`.", l.LeaseID, r.Action, l.Generation, l.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z"), l.BaseSHA, l.PolicyDigest, l.StateCommit)
+	}
+	return fmt.Sprintf("Task lease request **%s** completed.", r.Action)
+}

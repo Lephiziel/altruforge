@@ -2,7 +2,7 @@
 
 ## Current checkout
 
-[PR #20](https://github.com/Lephiziel/altruforge/pull/20) merged the MVP-02 Go bootstrap: minimal Cobra help/error handling and a real SQLite persistence test. MVP-04 adds a local durable run store; see the [storage contract](storage.md) and [task handoff](tasks/MVP-04.md). No executable release is published. Provider sign-in, contributor task execution, isolation, cancellation, orchestration-integrated recovery, and publication remain unimplemented or unverified.
+[PR #20](https://github.com/Lephiziel/altruforge/pull/20) merged the MVP-02 Go bootstrap: minimal Cobra help/error handling and a real SQLite persistence test. MVP-04 adds a local durable run store; see the [storage contract](storage.md) and [task handoff](tasks/MVP-04.md). MVP-08 adds a tested GitHub CAS lease coordinator and an opt-in reusable workflow template; no target workflow is activated, and the local run lifecycle does not yet consume leases. No executable release is published. Provider sign-in, contributor task execution, isolation, cancellation, orchestration-integrated recovery, and publication remain unimplemented or unverified.
 
 The independently reviewed source commit is `65f0d894d40db5d34c48d403a1efd8e3fc430c27` with tree `2df63d0ba0c1d1fd9dba9dc3262ae77b6efd1912`. It passed 12/12 mandatory isolated offline checks before and after exceptional operator-maintenance local integration, and received fresh independent external APPROVED review. This is not an autonomous Harness approval or remote merge.
 

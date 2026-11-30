@@ -4,7 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 
+	"github.com/Lephiziel/altruforge/internal/coordinator"
 	"github.com/spf13/cobra"
 )
 
@@ -27,6 +30,33 @@ func Execute(args []string, stdout, stderr io.Writer) error {
 	}
 	root.SetOut(stdout)
 	root.SetErr(stderr)
+	root.AddCommand(&cobra.Command{
+		Use:   "coordinator",
+		Short: "Handle a trusted GitHub coordinator event",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			eventPath := os.Getenv("GITHUB_EVENT_PATH")
+			repo := os.Getenv("GITHUB_REPOSITORY")
+			token := os.Getenv("ALTRUFORGE_TOKEN")
+			if eventPath == "" || repo == "" || token == "" {
+				return errors.New("GITHUB_EVENT_PATH, GITHUB_REPOSITORY, and ALTRUFORGE_TOKEN are required")
+			}
+			ctx := cmd.Context()
+			switch os.Getenv("GITHUB_EVENT_NAME") {
+			case "issue_comment":
+				base := os.Getenv("GITHUB_SHA")
+				projectDir := os.Getenv("ALTRUFORGE_PROJECT_DIR")
+				if projectDir == "" {
+					projectDir = filepath.Join(".", "project")
+				}
+				return coordinator.ProcessIssueComment(ctx, eventPath, repo, projectDir, base, token)
+			case "pull_request_target":
+				return coordinator.ProcessPullRequestClosed(ctx, eventPath, repo, token)
+			default:
+				return fmt.Errorf("unsupported GitHub event %q", os.Getenv("GITHUB_EVENT_NAME"))
+			}
+		},
+	})
 	root.SetArgs(args)
 	// Cobra's HelpFunc has no error return. Preserve its writer failure and
 	// return it from Execute, including when Cobra handles the help flag.

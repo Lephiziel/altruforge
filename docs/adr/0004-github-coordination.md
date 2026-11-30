@@ -1,28 +1,28 @@
 # ADR 0004 GitHub-controlled task leases
 
-Status: proposed, evidence-gated.
-Date: 2026-11-13.
+Status: accepted for the reference GitHub backend; end-to-end product integration remains unverified.
+Date: 2026-11-30.
 
 ## Context
 
 Contributors do not have upstream write access. Files and local SQLite cannot guarantee exclusive task ownership across independent machines. The maintainer prefers repository-owned configuration without operating a separate server.
 
-## Candidate approach
+## Decision
 
-A minimal trusted GitHub workflow handles authenticated issue-comment requests as structured input. It runs only trusted coordinator code from the maintained integration. It never executes submitted issue/PR content with its write token.
+A target repository opts in with an `issue_comment`/`pull_request_target: closed` workflow that calls an immutable reusable workflow and pins the same reviewed Altruforge commit for the Go source. The close-event trigger uses `pull_request_target` only to receive a write-capable token for fork PR closure; it checks out the base and never checks out or executes PR code. The coordinator handles authenticated issue-comment requests as a bounded data protocol. It never executes issue text, PR code, repository scripts, or an agent workspace with its write token.
 
-Keep lease state in a dedicated upstream state branch. For each mutation, read its head, build a child commit, and update the ref without force. Concurrent sibling updates must conflict; the losing writer re-reads and retries. Every grant increments a fenced generation.
+Lease state is a strict JSON document in `.altruforge/lease-state.json` on the dedicated `altruforge/leases` branch. For each mutation, read its head, build a child commit, and update the ref with `force: false`. Concurrent sibling updates conflict; the losing writer rereads and retries its idempotent request. Every new grant increments a fenced generation. A claim reserves lease and open-PR capacity in the same CAS update.
 
-The workflow needs only the GitHub permissions required to read requests, update its state, and reply. The contributor never receives the upstream token.
+The workflow requests `contents: write`, `issues: write`, and `pull-requests: read`. `GITHUB_TOKEN` is repository-scoped and therefore broader than the lease branch; it is available only to the pinned trusted coordinator job. Contributors do not receive the upstream token.
 
-## Required proof
+## Evidence and remaining limits
 
-MVP-08 must prove the actual GitHub concurrency behavior, retry/idempotency rules, actor binding, expiry, stale-generation rejection, and failure reconciliation. A read-then-comment convention is insufficient.
+The required live GitHub proof is recorded in [MVP-08 evidence](../evidence/MVP-08-github-cas.md): two concurrent sibling commits from one parent produced one successful non-forced ref update and one non-fast-forward conflict; the loser reread and retried successfully. Protocol tests exercise idempotency, capacity, actor binding, expiry, revocation, stale generations, forged event origins, publication fencing, and reconciliation. A read-then-comment convention is insufficient.
 
-The exact integration is a candidate until that evidence exists. The bootstrap repository does not install a live coordinator.
+The repository includes the reusable workflow and a safe opt-in target-project template, but does not activate a privileged workflow for itself. Live end-to-end Actions deployment and local run-lifecycle integration remain unverified and are separate product evidence gates.
 
 ## Consequences
 
-A target repository adds a small workflow as well as `.altruforge/`. GitHub supplies the state authority and compute, avoiding a mandatory Altruforge-hosted service.
+A target repository adds a small workflow as well as `.altruforge/`. GitHub supplies state authority and compute, avoiding a mandatory Altruforge-hosted service. See the [integration guide](../coordinator-github.md) for permission boundaries, pinning, operations, expiration, and reconciliation.
 
-A lease cannot physically stop an offline computer. It fences authorization for subsequent publication; a resumed worker must refresh authority.
+A lease cannot physically stop an offline computer. It fences authorization for subsequent publication; a resumed worker must refresh authority. `state_commit` records the parent state commit used by the CAS decision; the current ref head is authoritative. Expired publication reservations remain fail-closed until a maintainer reconciles them against open PRs with exact run/task markers. The reference implementation rejects reconciliation searches beyond 1000 open PRs rather than freeing capacity on incomplete evidence.

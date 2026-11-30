@@ -53,11 +53,18 @@
       "type": "string",
       "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
     },
+    "base_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+    },
     "policy_digest": {
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$"
     },
     "state_commit": {
+      "description": "The authoritative parent state commit on which this lease transition's non-forced ref update was based. The current state ref head remains authoritative.",
       "type": "string",
       "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
     }
@@ -72,6 +79,7 @@
     "issued_at",
     "expires_at",
     "base_sha",
+    "base_ref",
     "policy_digest",
     "state_commit"
   ],

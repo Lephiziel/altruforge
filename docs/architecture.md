@@ -15,7 +15,7 @@ The reference runtime is one Go CLI with a modular core and adapters at external
 | Forge | Read GitHub state, manage forks, and publish an idempotent Draft PR |
 | Store | Persist transitions, checkpoints, events, and side-effect identifiers |
 
-These are design boundaries, not generated interface stubs. Define the smallest concrete Go APIs needed in MVP-02 and the relevant adapter task.
+These are design boundaries, not generated interface stubs. MVP-08 implements the trusted GitHub lease backend; it is not yet wired into a complete local contribution run.
 
 ## Authority and flow
 
@@ -37,7 +37,7 @@ A Draft PR follows successful local required checks. It remains a draft while tr
 | `internal/project/` | Manifest loading, validation, and policy digests |
 | `internal/policy/` | Enforced task, path, and publication restrictions |
 | `internal/task/` | Normalized work and discovery |
-| `internal/coordinator/` | Lease client and trusted GitHub coordinator |
+| `internal/coordinator/` | Trusted GitHub lease coordinator and backend; local lease-client integration remains pending |
 | `internal/agent/codex/` | Documented Codex protocol adapter |
 | `internal/executor/` | Controlled execution and lifecycle |
 | `internal/verify/` | Required checks and evidence |
@@ -45,7 +45,7 @@ A Draft PR follows successful local required checks. It remains a draft while tr
 | `internal/store/` | SQLite and migrations |
 | `spec/` | Language-independent draft contracts |
 
-These application directories are created by implementation tasks. Empty packages and placeholder implementations are deliberately absent.
+Remaining application paths are created by their implementation tasks. Empty packages and placeholder implementations are deliberately absent. The GitHub coordinator is an opt-in trusted workflow; no privileged workflow is enabled in this repository.
 
 ## Extension model
 

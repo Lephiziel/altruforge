@@ -1,0 +1,22 @@
+name: Altruforge task coordination
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  coordinator:
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: read
+    uses: Lephiziel/altruforge/.github/workflows/lease-coordinator.yml@<REVIEWED_40_CHARACTER_COMMIT_SHA>
+    with:
+      integration_sha: <REVIEWED_40_CHARACTER_COMMIT_SHA>
