@@ -69,13 +69,21 @@ jobs:
           go-version: '1.27.3'
           cache: false
       - name: Install and import an isolated Ubuntu WSL2 guest
+        timeout-minutes: 15
         shell: pwsh
         run: |
+          Write-Host 'Enabling WSL without installing a default distribution'
           wsl --install --no-distribution
+          if ($LASTEXITCODE -ne 0) { throw "wsl --install failed with exit code $LASTEXITCODE" }
+          Write-Host 'Selecting WSL2 as the default version'
           wsl --set-default-version 2
+          if ($LASTEXITCODE -ne 0) { throw "wsl --set-default-version failed with exit code $LASTEXITCODE" }
           $rootfs = Join-Path $env:RUNNER_TEMP 'ubuntu-noble-wsl.rootfs.tar.gz'
           $imageBase = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current'
-          Invoke-WebRequest "$imageBase/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz" -OutFile $rootfs
+          Write-Host 'Downloading the pinned Ubuntu 24.04 WSL root filesystem (10-minute limit)'
+          curl.exe --fail --location --retry 3 --retry-all-errors --connect-timeout 30 --max-time 600 --output $rootfs "$imageBase/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz"
+          if ($LASTEXITCODE -ne 0) { throw "Ubuntu WSL rootfs download failed with curl exit code $LASTEXITCODE" }
+          Write-Host "Downloaded rootfs bytes: $((Get-Item $rootfs).Length)"
           $expected = '8251e27ffff381a4af5f41dcb94d867de3e0d9774a9241908ab34555d99315ea'
           $actual = (Get-FileHash $rootfs -Algorithm SHA256).Hash
           if ($actual -ine $expected) {
@@ -83,7 +91,10 @@ jobs:
             Write-Host "Downloaded rootfs SHA256: $actual"
             throw 'Ubuntu WSL2 rootfs checksum verification failed'
           }
+          Write-Host 'Importing the verified Ubuntu root filesystem into WSL2'
           wsl --import altruforge (Join-Path $env:RUNNER_TEMP 'altruforge-wsl') $rootfs --version 2
+          if ($LASTEXITCODE -ne 0) { throw "wsl --import failed with exit code $LASTEXITCODE" }
+          Write-Host 'WSL2 guest import completed'
       - name: Install and start a local Linux Docker Engine in WSL2
         shell: pwsh
         run: |
