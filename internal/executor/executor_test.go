@@ -142,7 +142,7 @@ func TestContainerWaitDoesNotHangOnInheritedOutputPipe(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "docker")
-	script := "#!/bin/sh\nif [ \"$2\" = wait ]; then (sleep 10) & printf '0\\n'; exit 0; fi\nprintf '{\\\"Status\\\":\\\"exited\\\",\\\"ExitCode\\\":0}\\n'\n"
+	script := "#!/bin/sh\nif [ \"$2\" = wait ]; then (sleep 10) & printf '0\\n'; exit 0; fi\nprintf '{\"Status\":\"exited\",\"ExitCode\":0}\\n'\n"
 	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}

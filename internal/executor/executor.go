@@ -856,10 +856,21 @@ func runContainerWait(ctx context.Context, docker, id string) ([]byte, error) {
 	for {
 		select {
 		case waited := <-result:
+			if waited.err == nil {
+				if _, err := strconv.Atoi(strings.TrimSpace(string(waited.output))); err == nil {
+					return waited.output, nil
+				}
+			}
+			if err := ctx.Err(); err != nil {
+				return waited.output, err
+			}
+			state, err := inspectContainerState(ctx, docker, id)
+			if err == nil && state.status == "exited" {
+				return []byte(strconv.Itoa(state.exitCode)), nil
+			}
 			if waited.err != nil {
 				return waited.output, waited.err
 			}
-			return waited.output, nil
 		case <-ticker.C:
 			state, err := inspectContainerState(ctx, docker, id)
 			if err != nil || state.status != "exited" {
