@@ -240,6 +240,32 @@ func TestLogCaptureIsBoundedAndRedactsValues(t *testing.T) {
 	}
 }
 
+func TestRunKeepsSuccessfulStdoutSeparateFromDiagnostics(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX fixture command")
+	}
+	dir := t.TempDir()
+	script := filepath.Join(dir, "docker stdout fixture")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf 'JSON_MARKER'\nprintf 'DIAGNOSTIC_MARKER' >&2\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(context.Background(), script, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != "JSON_MARKER" {
+		t.Fatalf("stderr contaminated structured stdout: %q", out)
+	}
+	failing := filepath.Join(dir, "docker failing fixture")
+	if err := os.WriteFile(failing, []byte("#!/bin/sh\nprintf 'JSON_MARKER'\nprintf 'DIAGNOSTIC_MARKER' >&2\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, err = run(context.Background(), failing, nil, nil, nil)
+	if err == nil || string(out) != "JSON_MARKERDIAGNOSTIC_MARKER" {
+		t.Fatalf("failed command did not preserve both streams: output=%q err=%v", out, err)
+	}
+}
+
 func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	if os.Getenv("ALTRUFORGE_DOCKER_INTEGRATION") != "1" {
 		t.Skip("set ALTRUFORGE_DOCKER_INTEGRATION=1 to exercise a live Docker Engine")

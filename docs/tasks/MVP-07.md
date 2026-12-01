@@ -1,6 +1,6 @@
 # MVP-07 Implement the controlled Linux executor
 
-Status: implementation in review; Linux and macOS live executor integration passed, including enforced hostname allow-lists. Acceptance remains incomplete for live Windows-hosted Linux executor evidence.
+Status: implementation in review; Linux and local Windows/WSL2 live executor integration passed, including enforced hostname allow-lists and cancellation. The current GitHub-hosted Windows Server WSL2 integration still times out in the executor's initial Docker version query; macOS is being retested after moving tool scratch to container-local tmpfs.
 Dependencies: [MVP-01](MVP-01.md), [MVP-02](MVP-02.md), [MVP-03](MVP-03.md)
 
 ## Outcome
@@ -18,8 +18,8 @@ Execute project work/check commands in the proven boundary with predictable life
 - [x] Prepare a dedicated workspace and resolve an immutable image digest, platform, and Docker client/server versions before project commands. `Prepare` requires a durable checkpoint callback and returns an opaque prepared execution only after the callback commits.
 - [x] Use argument arrays, an explicit worker environment, declared CPU/memory/PID limits, enforceable `network: deny`, and hostname/port allow-lists through a digest-pinned egress proxy behind an internal-only worker network. Live tests cover allowed and denied hosts, direct egress, and external DNS denial.
 - [x] Do not mount host home, credentials, or the Docker daemon socket into a worker; mount only the tool-created workspace.
-- [x] On the tested Linux host, cancel the full container job, force-remove the tool-owned container, and verify that it no longer exists. Windows/macOS cancellation has not been exercised.
-- [ ] Verify the documented Windows/macOS/Linux host routes with live Docker Engine integration. Linux and macOS live evidence passed; Windows application CI passes, but a live Linux Docker executor route has not been verified there.
+- [x] On tested Linux and Windows/WSL2 hosts, cancel the full container job, force-remove the tool-owned container, and verify that it no longer exists. The latest macOS rerun remains pending.
+- [ ] Verify the documented Windows/macOS/Linux host routes with live Docker Engine integration. Linux and local Windows/WSL2 evidence pass. The GitHub-hosted Windows Server route still times out during the initial executor Docker version query; Docker Desktop is not validated by WSL2 evidence. The latest macOS rerun remains pending.
 - [x] Reject execution-policy or Docker-version changes against the pinned identity; collect bounded, redacted logs and observed command results.
 
 ## Out of scope
@@ -62,6 +62,8 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | [macOS-hosted Colima/QEMU executor integration](https://github.com/Lephiziel/altruforge/actions/runs/46244595631/job/141288756844) | GitHub Actions `macos-latest`; Colima/QEMU; Linux `aarch64` guest | PASS: full live executor integration, including allow-listed/denied HTTP egress, direct egress and external DNS denial, cancellation, and cleanup |
 | [Ubuntu-hosted Docker executor integration](https://github.com/Lephiziel/altruforge/actions/runs/46244595631/job/141288756637) | GitHub Actions `ubuntu-latest`; Docker Engine 29.4.2 | PASS: full live integration, including allow-list enforcement |
 | [Windows-hosted WSL2 attempt](https://github.com/Lephiziel/altruforge/actions/runs/46244595631/job/141288756826) | GitHub Actions Windows Server 2025 | BLOCKED before executor testing: Ubuntu WSL2 rootfs download completed, but workflow checksum-line parsing rejected it; no Windows live executor evidence from this attempt |
+| [Windows 11/WSL2 live executor evidence](../evidence/MVP-07-windows-wsl.md) | Maintainer-provided Windows 11 Pro build 26300.9974 / QEMU-KVM; Ubuntu 24.04.5 WSL2; Docker Engine 29.1.3 | PASS at `f281c7b`: native adapter build, four direct Docker version calls, Go-captured adapter probe, full live executor/cancellation test, and no leftover managed resources |
+| [GitHub-hosted Windows Server 2025 WSL2 integration](https://github.com/Lephiziel/altruforge/actions/runs/46645885032/job/142636870471) | GitHub Actions `windows-2025` | FAIL at `f281c7b`: direct adapter initialization and captured probe pass, but the executor's initial Docker version query times out after `30.007387s` with no output. This remains separate from local VM evidence. |
 | `npx --yes markdownlint-cli2@0.23.2 "**/*.md"` | Linux | PASS, 64 Markdown files |
 | Pinned `check-jsonschema==0.39.0` schema and fixture commands from `CONTRIBUTING.md` | Linux, isolated Python virtual environment | PASS for all schemas and project, report, event, and lease fixtures |
 | Cross-compile executor test binaries for `windows/amd64` and `darwin/arm64` | Linux amd64, Go 1.27.4-X:nodwarf5 | PASS compilation only; not platform execution evidence |
@@ -71,11 +73,11 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 ### Boundaries
 
 - Allow-lists support HTTP and HTTPS CONNECT only, and tools must honor standard proxy environment variables. Non-HTTP protocols are unsupported; there is no unrestricted fallback.
-- Windows Go application CI passes, but no live Windows-hosted Linux Docker engine boundary, limits, workspace, and cancellation test has passed. The WSL2 attempt currently fails during rootfs checksum parsing, before Docker is started; this provisional route is not counted as evidence. The GitHub-hosted Windows daemon route is not treated as a Linux-container route.
-- Linux and macOS-hosted Colima/QEMU integration tests validate cancellation by confirming the worker container is removed. Docker Desktop on Windows has not been exercised.
+- The maintainer-provided Windows 11/WSL2 VM passes the live Docker boundary, resource, workspace, network, cancellation, and cleanup test. The GitHub-hosted Windows Server 2025 job still times out in the initial executor Docker version query after separate direct and captured adapter probes pass. The KVM evidence is not equivalent to hosted Windows Server evidence. Docker Desktop on Windows remains unverified.
+- Linux live executor integration passed. A prior macOS-hosted Colima/QEMU run passed before the executor moved tool scratch to container-local tmpfs; the latest macOS rerun is pending and must pass before this criterion is complete.
 - `Prepare` enforces a checkpoint callback before a worker can run. The caller must connect that callback to durable run storage and revalidate pinned base, policy digest, workspace, and task lease on resume; the executor package does not select a run-store record or orchestrate resume.
 - This executor handles project commands/checks only. It is not a Codex sandbox, does not isolate the agent provider session, and does not implement a complete task-to-Draft-PR flow.
 
 ### Dependency handoff and review notes
 
-MVP-01, MVP-02, and MVP-03 are accepted in upstream history. This PR now has live Linux and macOS-hosted Linux Docker evidence, including hostname allow-list enforcement, but does not claim all MVP-07 acceptance gates complete. The task remains open for live Windows-hosted Linux Docker boundary, resource, and cancellation evidence. No host fallback or daemon socket mount is introduced.
+MVP-01, MVP-02, and MVP-03 are accepted in upstream history. Linux and local Windows/WSL2 live Linux Docker evidence passes, including hostname allow-list enforcement. MVP-07 remains open while the hosted Windows timeout is diagnosed and the latest macOS Colima/QEMU run completes. No host fallback or daemon socket mount is introduced.

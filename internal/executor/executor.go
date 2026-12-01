@@ -812,6 +812,7 @@ func run(ctx context.Context, binary string, args []string, stdout io.Writer, st
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.WaitDelay = commandWaitDelay
 	var output bytes.Buffer
+	var errorOutput bytes.Buffer
 	if stdout == nil {
 		cmd.Stdout = &output
 	} else {
@@ -819,7 +820,7 @@ func run(ctx context.Context, binary string, args []string, stdout io.Writer, st
 	}
 	if stderr == nil {
 		if stdout == nil {
-			cmd.Stderr = &output
+			cmd.Stderr = &errorOutput
 		} else {
 			cmd.Stderr = stdout
 		}
@@ -827,6 +828,12 @@ func run(ctx context.Context, binary string, args []string, stdout io.Writer, st
 		cmd.Stderr = stderr
 	}
 	if err := cmd.Run(); err != nil {
+		if stdout == nil && stderr == nil {
+			combined := make([]byte, 0, output.Len()+errorOutput.Len())
+			combined = append(combined, output.Bytes()...)
+			combined = append(combined, errorOutput.Bytes()...)
+			return combined, err
+		}
 		return output.Bytes(), err
 	}
 	return output.Bytes(), nil
