@@ -17,8 +17,9 @@ func TestAdapterWorksWithCapturedOutput(t *testing.T) {
 		t.Skip("ALTRUFORGE_DOCKER_CLI is not set")
 	}
 	for attempt := 1; attempt <= 4; attempt++ {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		cmd := exec.CommandContext(ctx, adapter, "version", "--format", "{{.Client.Version}}|{{.Server.Version}}")
+		cmd.WaitDelay = 2 * time.Second
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
