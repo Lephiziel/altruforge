@@ -98,9 +98,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "wsl --import failed with exit code $LASTEXITCODE" }
           Write-Host 'WSL2 guest import completed'
       - name: Install and start a local Linux Docker Engine in WSL2
+        timeout-minutes: 20
         shell: pwsh
         run: |
-          wsl -d altruforge -u root -- bash -lc 'set -e; printf "#!/bin/sh\nexit 101\n" >/usr/sbin/policy-rc.d; chmod +x /usr/sbin/policy-rc.d; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io; rm -f /usr/sbin/policy-rc.d'
+          wsl -d altruforge -u root -- bash -lc 'set -e; sed -i "s|http://archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|https://security.ubuntu.com/ubuntu|g" /etc/apt/sources.list.d/ubuntu.sources; printf "#!/bin/sh\nexit 101\n" >/usr/sbin/policy-rc.d; chmod +x /usr/sbin/policy-rc.d; apt-get -o Acquire::https::Timeout=30 -o Acquire::Retries=2 update; DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::https::Timeout=30 -o Acquire::Retries=2 install -y docker.io; rm -f /usr/sbin/policy-rc.d'
           wsl -d altruforge -u root -- bash -lc 'set -e; printf "[boot]\nsystemd=true\n" >/etc/wsl.conf; mkdir -p /etc/systemd/system/docker.service.d; printf "[Service]\nExecStart=\nExecStart=/usr/bin/dockerd --host=unix:///var/run/docker.sock --host=tcp://0.0.0.0:23750\n" >/etc/systemd/system/docker.service.d/wsl.conf'
           wsl --terminate altruforge
           wsl -d altruforge -u root -- systemctl enable docker
