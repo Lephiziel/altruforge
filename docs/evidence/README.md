@@ -19,6 +19,6 @@ Add evidence records when a task actually runs. A document describing a scenario
 | Record | Status |
 | --- | --- |
 | [MVP-01 boundary](MVP-01-boundary.md) | Linux and Windows research evidence complete for issue #3 under maintainer-directed macOS waiver; product/macOS release gates remain open |
-| [MVP-07 Windows WSL2 live executor](MVP-07-windows-wsl.md) | Local Windows/WSL2 live executor integration passed at `f281c7b`; not Windows Server or Docker Desktop evidence |
+| [MVP-07 Windows WSL2 live executor](MVP-07-windows-wsl.md) | Local Windows/WSL2 live executor integration passed at PR revision `04206df`; not Windows Server or Docker Desktop evidence |
 
 Store public evidence as `docs/evidence/MVP-XX-<topic>.md`. Keep private account artifacts outside the repository.

@@ -4,7 +4,7 @@
 
 - Task: MVP-07, [Issue #9](https://github.com/Lephiziel/altruforge/issues/9).
 - Branch: `implementation/mvp-07-executor`.
-- Tested source revision: `f281c7b7d16712b7b70ba158faaee1423b8e84fc`.
+- Tested source revision: `04206df` (`fix(executor): expand bounded build scratch`).
 - Environment: maintainer-provided Windows VM accessed over `ssh windows-dev`; not a GitHub-hosted runner and not Docker Desktop.
 - Date: 2026-12-01.
 
@@ -36,9 +36,9 @@ All repository commands below ran from the native Windows clone `C:\Users\zahar\
 | `go build -o docker-wsl.exe ./internal/executor/testdata/dockerwsl` | PASS, exit 0 |
 | Four consecutive `docker-wsl.exe version --format '{{.Client.Version}}\|{{.Server.Version}}'` calls with `ALTRUFORGE_DOCKER_WSL_DEBUG=1` | PASS; each returned `29.1.3\|29.1.3`, exit 0; first cold-start call completed in under 10 seconds |
 | `go test ./internal/executor/testdata/dockerwsl -run TestAdapterWorksWithCapturedOutput -count=1 -v` with the adapter path and debug environment set | PASS, exit 0; test duration `8.11s`; this was repeated after a WSL shutdown/start cycle |
-| `ALTRUFORGE_DOCKER_INTEGRATION=1 go test ./internal/executor -run TestDockerIntegrationRunAndCancellation -count=1 -v` with the Windows-to-WSL adapter and debug logging disabled | PASS, exit 0; test duration `76.99s` at `f281c7b`; the test covers pinned identity/checkpoint, live resource inspection, Unicode/spaced workspace paths, environment filtering/redaction, deny and allow-list networking, cancellation, and worker cleanup |
-| `go test ./...` | PASS, exit 0 on native Windows at `f281c7b` |
-| `go vet ./...` | PASS, exit 0 on native Windows at `f281c7b` |
+| `ALTRUFORGE_DOCKER_INTEGRATION=1 go test ./internal/executor -run '^TestDockerIntegrationRunAndCancellation$' -count=1 -v` with the Windows-to-WSL adapter | PASS, exit 0; 58.495s at `04206df`; covers pinned identity/checkpoint, live resource inspection, Unicode/spaced workspace paths, environment filtering/redaction, deny and allow-list networking, cancellation, and worker cleanup |
+| `go test ./...` | PASS, exit 0 on native Windows at `04206df` |
+| `go vet ./...` | PASS, exit 0 on native Windows at `04206df` |
 | `docker ps -a --filter label=com.altruforge.managed=true` and `docker network ls --filter label=com.altruforge.managed=true` after integration | PASS; no tool-owned containers or networks remained |
 
 The initial test attempt with adapter debug enabled inside the executor test failed in `verifyResourceCapabilities`: adapter diagnostics on stderr were combined with Docker JSON stdout (`invalid character 'd'`). This was a diagnostic-output interaction, not an isolation failure. The CI integration step now leaves adapter debug disabled; standalone adapter and captured-output probes retain debug diagnostics.
@@ -47,10 +47,11 @@ The initial test attempt with adapter debug enabled inside the executor test fai
 
 - This is live Windows-hosted WSL2 Linux Engine evidence on a local KVM VM. It is not Windows Server 2025 evidence and must not be described as equivalent to GitHub-hosted Windows CI.
 - Docker Desktop for Windows was not installed or tested. This evidence does not certify its CLI path translation or lifecycle behavior.
-- The workflow's separate GitHub-hosted Windows Server WSL2 run is tracked independently; local VM evidence does not make a failing hosted check pass.
+- The workflow's separate GitHub-hosted Windows Server WSL2 run is tracked independently; local VM evidence does not make a failing hosted check pass. The maintainer accepts the local Windows 11/WSL2 host route for Issue #9 closure and waives hosted Windows Server evidence.
+- A live macOS run was explicitly waived by the maintainer for Issue #9 closure. Existing macOS CI may execute but is not claimed as current-revision live evidence or as a product release gate waiver.
 - This validates the executor package and its Windows-to-WSL test adapter, not a full Altruforge task-to-Draft-PR scenario.
 - QEMU nested virtualization smoke test intentionally ended by timeout after KVM acceleration initialized; no nested guest OS was installed or booted.
 
 ## Review
 
-Self-recorded from command output and test results. No credentials or private keys are included.
+Self-recorded from command output and test results on 2026-12-01. No credentials or private keys are included.
