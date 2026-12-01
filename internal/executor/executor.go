@@ -320,7 +320,9 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 		"--read-only", "--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges:true",
 		"--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
-		"--tmpfs", "/run/altruforge:rw,exec,nosuid,nodev,size=256m,mode=1777",
+		// Go's cold module and build caches exceed 400 MiB for this repository.
+		// Keep scratch bounded but large enough for dependency-bearing builds.
+		"--tmpfs", "/run/altruforge:rw,exec,nosuid,nodev,size=1g,mode=1777",
 		"--mount", "type=bind,source=" + workspace.path + ",target=" + containerWorkDir,
 		"--workdir", containerWorkDir,
 		"--env", "HOME=/run/altruforge",
