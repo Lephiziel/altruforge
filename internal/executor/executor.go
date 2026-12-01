@@ -121,12 +121,6 @@ func PrepareWorkspace(parent string) (*Workspace, error) {
 		_ = os.RemoveAll(path)
 		return nil, fmt.Errorf("restrict workspace permissions: %w", err)
 	}
-	for _, dir := range []string{".altruforge/home", ".altruforge/tmp", ".altruforge/tmp/go", ".altruforge/cache/go-build", ".altruforge/go/pkg/mod"} {
-		if err := os.MkdirAll(filepath.Join(path, filepath.FromSlash(dir)), 0o700); err != nil {
-			_ = os.RemoveAll(path)
-			return nil, fmt.Errorf("prepare controlled workspace scratch directory: %w", err)
-		}
-	}
 	return &Workspace{path: path}, nil
 }
 
@@ -326,15 +320,16 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 		"--read-only", "--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges:true",
 		"--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
+		"--tmpfs", "/run/altruforge:rw,exec,nosuid,nodev,size=256m,mode=1777",
 		"--mount", "type=bind,source=" + workspace.path + ",target=" + containerWorkDir,
 		"--workdir", containerWorkDir,
-		"--env", "HOME=/workspace/.altruforge/home",
+		"--env", "HOME=/run/altruforge",
 		"--env", "LANG=C.UTF-8",
-		"--env", "TMPDIR=/workspace/.altruforge/tmp",
-		"--env", "GOTMPDIR=/workspace/.altruforge/tmp/go",
-		"--env", "GOCACHE=/workspace/.altruforge/cache/go-build",
-		"--env", "GOPATH=/workspace/.altruforge/go",
-		"--env", "GOMODCACHE=/workspace/.altruforge/go/pkg/mod",
+		"--env", "TMPDIR=/run/altruforge",
+		"--env", "GOTMPDIR=/run/altruforge",
+		"--env", "GOCACHE=/run/altruforge/cache",
+		"--env", "GOPATH=/run/altruforge/go",
+		"--env", "GOMODCACHE=/run/altruforge/go/pkg/mod",
 	}
 	if _, hasImagePath := imageEnv["PATH"]; !hasImagePath {
 		createArgs = append(createArgs, "--env", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
@@ -577,7 +572,7 @@ func verifyContainerConfig(ctx context.Context, docker, id, workspace string, id
 	if config.NetworkMode != networkName || config.NanoCPUs != wantCPUs || config.Memory != wantMemory || config.PidsLimit != 256 || !config.ReadonlyRoot {
 		return errors.New("Docker did not apply the requested network, CPU, memory, PID, or read-only-root setting")
 	}
-	if !contains(config.CapDrop, "ALL") || !contains(config.SecurityOpts, "no-new-privileges:true") || !strings.Contains(config.Tmpfs["/tmp"], "noexec") || !strings.Contains(config.Tmpfs["/tmp"], "nosuid") {
+	if !contains(config.CapDrop, "ALL") || !contains(config.SecurityOpts, "no-new-privileges:true") || !strings.Contains(config.Tmpfs["/tmp"], "noexec") || !strings.Contains(config.Tmpfs["/tmp"], "nosuid") || !strings.Contains(config.Tmpfs["/run/altruforge"], "exec") || !strings.Contains(config.Tmpfs["/run/altruforge"], "nosuid") || !strings.Contains(config.Tmpfs["/run/altruforge"], "nodev") {
 		return errors.New("Docker did not apply the requested privilege or temporary-filesystem restrictions")
 	}
 	if len(mounts) != 1 || mounts[0].Type != "bind" || mounts[0].Destination != containerWorkDir || !mounts[0].RW || !samePath(mounts[0].Source, workspace) {
@@ -587,13 +582,13 @@ func verifyContainerConfig(ctx context.Context, docker, id, workspace string, id
 	for key, value := range imageEnv {
 		wantEnv[key] = value
 	}
-	wantEnv["HOME"] = "/workspace/.altruforge/home"
+	wantEnv["HOME"] = "/run/altruforge"
 	wantEnv["LANG"] = "C.UTF-8"
-	wantEnv["TMPDIR"] = "/workspace/.altruforge/tmp"
-	wantEnv["GOTMPDIR"] = "/workspace/.altruforge/tmp/go"
-	wantEnv["GOCACHE"] = "/workspace/.altruforge/cache/go-build"
-	wantEnv["GOPATH"] = "/workspace/.altruforge/go"
-	wantEnv["GOMODCACHE"] = "/workspace/.altruforge/go/pkg/mod"
+	wantEnv["TMPDIR"] = "/run/altruforge"
+	wantEnv["GOTMPDIR"] = "/run/altruforge"
+	wantEnv["GOCACHE"] = "/run/altruforge/cache"
+	wantEnv["GOPATH"] = "/run/altruforge/go"
+	wantEnv["GOMODCACHE"] = "/run/altruforge/go/pkg/mod"
 	if _, hasImagePath := wantEnv["PATH"]; !hasImagePath {
 		wantEnv["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 	}

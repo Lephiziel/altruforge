@@ -51,6 +51,8 @@ jobs:
             for id in $ids; do
               echo "Worker $id state:"
               docker container inspect --format '{{json .State}}' "$id" || true
+              echo "Worker $id processes:"
+              docker container top "$id" || true
               echo "Worker $id recent logs:"
               docker container logs --timestamps --tail 20 "$id" 2>&1 || true
             done
@@ -150,7 +152,6 @@ jobs:
         env:
           ALTRUFORGE_DOCKER_INTEGRATION: '1'
           ALTRUFORGE_DOCKER_CLI: ${{ runner.temp }}\docker-wsl.exe
-          ALTRUFORGE_DOCKER_WSL_DEBUG: '1'
         run: |
           Write-Host 'Starting the Windows-hosted Linux executor integration through WSL2'
           go test ./internal/executor -run '^TestDockerIntegrationRunAndCancellation$' -count=1 -v
