@@ -1,6 +1,6 @@
 # MVP-07 Implement the controlled Linux executor
 
-Status: implementation in review; Linux and local Windows/WSL2 live executor integration passed, including enforced hostname allow-lists and cancellation. The current GitHub-hosted Windows Server WSL2 integration still times out in the executor's initial Docker version query; macOS is being retested after moving tool scratch to container-local tmpfs.
+Status: implementation in review; Linux and local Windows/WSL2 live executor integration passed, including enforced hostname allow-lists and cancellation. The current GitHub-hosted Windows Server WSL2 integration still times out in the executor's initial Docker version query. The latest macOS run reached the Go fixture build but exceeded its 10-minute test deadline; the Go fixture now requests larger bounded resources and requires another hosted run.
 Dependencies: [MVP-01](MVP-01.md), [MVP-02](MVP-02.md), [MVP-03](MVP-03.md)
 
 ## Outcome
@@ -18,8 +18,8 @@ Execute project work/check commands in the proven boundary with predictable life
 - [x] Prepare a dedicated workspace and resolve an immutable image digest, platform, and Docker client/server versions before project commands. `Prepare` requires a durable checkpoint callback and returns an opaque prepared execution only after the callback commits.
 - [x] Use argument arrays, an explicit worker environment, declared CPU/memory/PID limits, enforceable `network: deny`, and hostname/port allow-lists through a digest-pinned egress proxy behind an internal-only worker network. Live tests cover allowed and denied hosts, direct egress, and external DNS denial.
 - [x] Do not mount host home, credentials, or the Docker daemon socket into a worker; mount only the tool-created workspace.
-- [x] On tested Linux and Windows/WSL2 hosts, cancel the full container job, force-remove the tool-owned container, and verify that it no longer exists. The latest macOS rerun remains pending.
-- [ ] Verify the documented Windows/macOS/Linux host routes with live Docker Engine integration. Linux and local Windows/WSL2 evidence pass. The GitHub-hosted Windows Server route still times out during the initial executor Docker version query; Docker Desktop is not validated by WSL2 evidence. The latest macOS rerun remains pending.
+- [x] On tested Linux and Windows/WSL2 hosts, cancel the full container job, force-remove the tool-owned container, and verify that it no longer exists. The latest macOS run timed out during the Go fixture build, before it could exercise cancellation.
+- [ ] Verify the documented Windows/macOS/Linux host routes with live Docker Engine integration. Linux and local Windows/WSL2 evidence pass. The GitHub-hosted Windows Server route still times out during the initial executor Docker version query; Docker Desktop is not validated by WSL2 evidence. macOS needs a passing rerun after the bounded Go fixture resource adjustment.
 - [x] Reject execution-policy or Docker-version changes against the pinned identity; collect bounded, redacted logs and observed command results.
 
 ## Out of scope
@@ -81,3 +81,11 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 ### Dependency handoff and review notes
 
 MVP-01, MVP-02, and MVP-03 are accepted in upstream history. Linux and local Windows/WSL2 live Linux Docker evidence passes, including hostname allow-list enforcement. MVP-07 remains open while the hosted Windows timeout is diagnosed and the latest macOS Colima/QEMU run completes. No host fallback or daemon socket mount is introduced.
+
+## Current handoff (2026-12-01, source `a105585` plus pending test-resource adjustment)
+
+- Local maintainer-provided Windows 11 Pro / KVM / WSL2 Docker Engine 29.1.3 integration passed at `a105585` in 81.40 seconds. The record is [MVP-07 Windows WSL2 live executor evidence](../evidence/MVP-07-windows-wsl.md). This is not Docker Desktop or GitHub-hosted Windows Server evidence.
+- `go test ./...`, `go test -race ./...`, `go vet ./...`, Markdown lint, JSON Schema meta-validation, and a live Linux Docker Engine integration passed at `a105585` in this environment.
+- GitHub run [46647844405](https://github.com/Lephiziel/altruforge/actions/runs/46647844405): Linux executor, application matrix, and documentation checks passed. The Windows-hosted executor again failed at the 30-second Docker version preflight; output confirms the Windows adapter started WSL but no Docker response arrived. Direct adapter and Go-captured probes passed in the same job.
+- The macOS-hosted job in that run reached the worker's first `go test ./...` fixture but exceeded the 10-minute deadline while compiling Go standard-library packages with a cold cache on Colima/QEMU. The observed worker had no OOM or exit error. The fixture now requests 2 CPUs and 2048 MiB (still explicit and bounded) for another run; it has not yet been revalidated on the macOS host.
+- This task and Issue #9 remain open. PR #41 remains Draft. Do not mark the Windows/macOS route gate complete or claim Docker Desktop validation until those surfaces have passing evidence.

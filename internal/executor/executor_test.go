@@ -327,6 +327,12 @@ func TestDockerIntegrationRunAndCancellation(t *testing.T) {
 	}
 	goExecution := testExecution()
 	goExecution.Image = "golang:1.27-alpine"
+	// Compiling the first Go test binary inside Colima/QEMU is substantially
+	// slower than the lightweight worker probes above. Give this fixture enough
+	// bounded resources to exercise executable scratch without timing out on the
+	// cold Go build cache.
+	goExecution.CPUs = 2
+	goExecution.MemoryMB = 2048
 	goPrepared, err := prepare(goExecution)
 	if err != nil {
 		t.Fatal(err)
