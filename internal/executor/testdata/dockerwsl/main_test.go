@@ -19,13 +19,13 @@ func TestAdapterWorksWithCapturedOutput(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, adapter, "version", "--format", "{{.Client.Version}}|{{.Server.Version}}")
-	var output bytes.Buffer
-	cmd.Stdout = &output
-	cmd.Stderr = &output
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		t.Fatalf("captured adapter command failed: %v; output=%q", err, output.String())
+		t.Fatalf("captured adapter command failed: %v; stdout=%q; stderr=%q", err, stdout.String(), stderr.String())
 	}
-	if output.Len() == 0 {
+	if stdout.Len() == 0 {
 		t.Fatal("captured adapter command returned no Docker versions")
 	}
 }
