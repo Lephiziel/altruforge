@@ -16,16 +16,19 @@ func TestAdapterWorksWithCapturedOutput(t *testing.T) {
 	if adapter == "" {
 		t.Skip("ALTRUFORGE_DOCKER_CLI is not set")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, adapter, "version", "--format", "{{.Client.Version}}|{{.Server.Version}}")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("captured adapter command failed: %v; stdout=%q; stderr=%q", err, stdout.String(), stderr.String())
-	}
-	if stdout.Len() == 0 {
-		t.Fatal("captured adapter command returned no Docker versions")
+	for attempt := 1; attempt <= 4; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		cmd := exec.CommandContext(ctx, adapter, "version", "--format", "{{.Client.Version}}|{{.Server.Version}}")
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			cancel()
+			t.Fatalf("captured adapter command %d failed: %v; stdout=%q; stderr=%q", attempt, err, stdout.String(), stderr.String())
+		}
+		cancel()
+		if stdout.Len() == 0 {
+			t.Fatalf("captured adapter command %d returned no Docker versions", attempt)
+		}
 	}
 }
