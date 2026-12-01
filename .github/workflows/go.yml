@@ -156,7 +156,13 @@ jobs:
         run: |
           Write-Host 'Starting the Windows-hosted Linux executor integration through WSL2'
           go test ./internal/executor -run '^TestDockerIntegrationRunAndCancellation$' -count=1 -v
-          if ($LASTEXITCODE -ne 0) { throw "Windows live executor integration failed with exit code $LASTEXITCODE" }
+          if ($LASTEXITCODE -ne 0) {
+            $testExit = $LASTEXITCODE
+            Write-Host 'Bounded direct WSL Docker diagnostic after executor failure'
+            wsl -d altruforge -u root -- bash -lc 'systemctl is-active docker; timeout -k 2 10 docker version; ps -eo pid,ppid,stat,etime,args | grep -E "dockerd|containerd|docker version|timeout" | grep -v grep'
+            Write-Host "Direct WSL diagnostic exit code: $LASTEXITCODE"
+            throw "Windows live executor integration failed with exit code $testExit"
+          }
           $leftovers = & (Join-Path $env:RUNNER_TEMP 'docker-wsl.exe') container ls -a --filter label=com.altruforge.managed=true --format '{{.ID}} {{.Names}}'
           if ($leftovers) { throw "Tool-owned containers remain: $leftovers" }
           $networks = & (Join-Path $env:RUNNER_TEMP 'docker-wsl.exe') network ls --filter label=com.altruforge.managed=true --format '{{.ID}} {{.Name}}'
