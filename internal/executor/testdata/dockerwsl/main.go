@@ -44,7 +44,9 @@ func main() {
 		os.Exit(127)
 	}
 	wslArgs := []string{
-		"-d", "altruforge", "-u", "root", "--exec", "env", "-i",
+		// Do not inherit a Windows test-workspace cwd that WSL may need to
+		// translate through an automounted drive.
+		"-d", "altruforge", "-u", "root", "--cd", "/", "--exec", "env", "-i",
 		"HOME=/root",
 		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 		"DOCKER_HOST=unix:///var/run/docker.sock",
