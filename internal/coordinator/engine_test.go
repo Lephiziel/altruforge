@@ -96,8 +96,18 @@ func TestLeaseFencesExpiryRevocationAndCapacity(t *testing.T) {
 	}
 	lease := first.Lease
 	renew := Request{RequestID: "renew-1", Action: "renew", TaskID: lease.TaskID, LeaseID: lease.LeaseID, Generation: lease.Generation, Holder: lease.Holder, DurationSeconds: 600}
+	b.now = b.now.Add(time.Minute)
 	if _, err = e.Do(ctx, renew); err != nil {
 		t.Fatal(err)
+	}
+	longRenew := renew
+	longRenew.RequestID = "renew-max-after-time-advanced"
+	longRenew.DurationSeconds = 86400
+	if _, err = e.Do(ctx, longRenew); err != nil {
+		t.Fatalf("maximum-duration renewal after time advanced failed: %v", err)
+	}
+	if err = b.state.validate(); err != nil {
+		t.Fatalf("renewal produced invalid persisted lease state: %v", err)
 	}
 	stale := renew
 	stale.RequestID = "renew-stale"
@@ -105,7 +115,7 @@ func TestLeaseFencesExpiryRevocationAndCapacity(t *testing.T) {
 	if _, err = e.Do(ctx, stale); err == nil {
 		t.Fatal("stale generation was accepted")
 	}
-	b.now = lease.ExpiresAt.Add(time.Second)
+	b.now = b.state.Leases[lease.TaskID].ExpiresAt.Add(time.Second)
 	if _, err = e.Do(ctx, Request{RequestID: "expired", Action: "renew", TaskID: lease.TaskID, LeaseID: lease.LeaseID, Generation: lease.Generation, Holder: lease.Holder, DurationSeconds: 600}); err == nil {
 		t.Fatal("expired lease was renewed")
 	}
@@ -172,6 +182,33 @@ func TestCloseEventRacingPublicationPreventsClosedPRRegistration(t *testing.T) {
 	}
 	if _, tracked := b.state.Published[88]; tracked {
 		t.Fatal("closed PR was registered as open")
+	}
+}
+
+func TestPublishingDifferentPRRemovesLeaseBoundCloseTombstones(t *testing.T) {
+	ctx := context.Background()
+	b := newMemoryBackend(time.Now().UTC())
+	e := testEngine(b)
+	grant, err := e.Do(ctx, claimRequest("tombstone-claim", "github:owner/repo#88", 88))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease := grant.Lease
+	if err = e.ClosePullRequest(ctx, "unrelated-close", 88, lease.TaskID, lease.RunID); err != nil {
+		t.Fatal(err)
+	}
+	publish := Request{RequestID: "publish-other-pr", Action: "publish", TaskID: lease.TaskID, LeaseID: lease.LeaseID, Generation: lease.Generation, Holder: lease.Holder, BaseSHA: lease.BaseSHA, BaseRef: lease.BaseRef, Policy: lease.PolicyDigest, PullRequestNumber: 99, ResultCommit: strings.Repeat("2", 40)}
+	if _, err = e.Do(ctx, publish); err != nil {
+		t.Fatalf("publishing the real PR left an orphaned tombstone: %v", err)
+	}
+	if err = b.state.validate(); err != nil {
+		t.Fatalf("published state is invalid: %v", err)
+	}
+	if _, exists := b.state.ClosedPullRequests[88]; exists {
+		t.Fatal("consumed reservation retained a lease-bound tombstone")
+	}
+	if _, err = e.Do(ctx, Request{RequestID: "publish-closed-pr", Action: "publish", TaskID: lease.TaskID, LeaseID: lease.LeaseID, Generation: lease.Generation, Holder: lease.Holder, BaseSHA: lease.BaseSHA, BaseRef: lease.BaseRef, Policy: lease.PolicyDigest, PullRequestNumber: 88, ResultCommit: strings.Repeat("3", 40)}); err == nil {
+		t.Fatal("closed PR was accepted after reservation consumption")
 	}
 }
 

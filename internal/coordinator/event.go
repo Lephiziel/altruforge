@@ -48,6 +48,10 @@ var (
 // ProcessIssueComment accepts only a real issue_comment event for the configured
 // repository. It treats the comment as a tiny data protocol and never executes it.
 func ProcessIssueComment(ctx context.Context, eventPath, repo, projectDir, baseSHA, token string) error {
+	return processIssueComment(ctx, eventPath, repo, projectDir, baseSHA, token, nil)
+}
+
+func processIssueComment(ctx context.Context, eventPath, repo, projectDir, baseSHA, token string, backend *GitHubBackend) error {
 	event, err := readIssueComment(eventPath)
 	if err != nil {
 		return err
@@ -68,7 +72,11 @@ func ProcessIssueComment(ctx context.Context, eventPath, repo, projectDir, baseS
 	if event.Sender.Type != "User" || event.Sender.ID < 1 || event.Sender.ID != event.Comment.User.ID || !strings.EqualFold(event.Sender.Login, event.Comment.User.Login) {
 		return errors.New("GitHub event actor does not match the authenticated comment author")
 	}
-	backend := &GitHubBackend{Owner: owner, Repository: name, Token: token}
+	if backend == nil {
+		backend = &GitHubBackend{Owner: owner, Repository: name, Token: token}
+	} else {
+		backend.Owner, backend.Repository, backend.Token = owner, name, token
+	}
 	currentIssue, err := backend.issueState(ctx, event.Issue.Number)
 	if err != nil {
 		return err
@@ -174,9 +182,6 @@ func ProcessIssueComment(ctx context.Context, eventPath, repo, projectDir, baseS
 	if request.Action != "claim" && request.Action != "renew" && request.Action != "release" && request.Action != "publish" {
 		return errors.New("unsupported issue-comment action")
 	}
-	if !policy.CanStartContribution() && request.Action != "release" {
-		return errors.New("project contributions are disabled")
-	}
 	if request.Action == "claim" {
 		if !eligibleTaskLabels(currentIssue.Labels, policy.Manifest.Tasks.RequiredLabels, policy.Manifest.Tasks.ExcludedLabels) {
 			return errors.New("issue labels do not satisfy project task eligibility policy")
@@ -190,6 +195,20 @@ func ProcessIssueComment(ctx context.Context, eventPath, repo, projectDir, baseS
 		if readErr != nil {
 			return readErr
 		}
+		if record, exists := state.Requests[request.RequestID]; exists && record.Request != nil && matchesPublishReplay(*record.Request, request) {
+			if record.Result.PullRequestNumber != request.PullRequestNumber {
+				return errors.New("saved publication result does not match the repeated request")
+			}
+			if _, published := state.Published[request.PullRequestNumber]; !published {
+				return errors.New("saved publication result has no authoritative published record")
+			}
+			engine := Engine{Backend: backend, Limits: Limits{MaxActiveLeases: policy.Manifest.Tasks.MaxActiveLeases, MaxOpenPullRequests: policy.Manifest.Tasks.MaxOpenPullRequests}}
+			result, replayErr := engine.Do(ctx, *record.Request)
+			if replayErr != nil {
+				return replayErr
+			}
+			return backend.replyOnce(ctx, event.Issue.Number, request.RequestID, formatResult(*record.Request, result))
+		}
 		lease, ok := state.Leases[request.TaskID]
 		if !ok || lease.LeaseID != request.LeaseID || lease.Generation != request.Generation || lease.Holder.GitHubUserID != actor.GitHubUserID {
 			return errors.New("publish request is not from the current lease holder")
@@ -198,6 +217,9 @@ func ProcessIssueComment(ctx context.Context, eventPath, repo, projectDir, baseS
 		if err = backend.verifyPullRequest(ctx, request.PullRequestNumber, lease.RunID, lease.TaskID, request.ResultCommit, lease.BaseSHA, lease.BaseRef); err != nil {
 			return err
 		}
+	}
+	if !policy.CanStartContribution() && request.Action != "release" {
+		return errors.New("project contributions are disabled")
 	}
 	if request.Action == "claim" {
 		if err = backend.EnsureStateBranch(ctx); err != nil {
@@ -214,6 +236,14 @@ func ProcessIssueComment(ctx context.Context, eventPath, repo, projectDir, baseS
 	}
 	body := formatResult(request, result)
 	return backend.replyOnce(ctx, event.Issue.Number, "comment-"+strconv.FormatInt(event.Comment.ID, 10), body)
+}
+
+func matchesPublishReplay(saved, submitted Request) bool {
+	return saved.Action == "publish" && submitted.Action == "publish" &&
+		saved.RequestID == submitted.RequestID && saved.TaskID == submitted.TaskID &&
+		saved.Holder == submitted.Holder && saved.LeaseID == submitted.LeaseID &&
+		saved.Generation == submitted.Generation && saved.PullRequestNumber == submitted.PullRequestNumber &&
+		saved.ResultCommit == submitted.ResultCommit
 }
 
 func eligibleTaskLabels(labels map[string]bool, required, excluded []string) bool {

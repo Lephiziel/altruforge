@@ -556,7 +556,10 @@ func (b *GitHubBackend) verifyPullRequest(ctx context.Context, number int, runID
 	if pull.Number != number || pull.State != "open" || !pull.Draft || bodyRunID != runID || bodyTaskID != taskID || !strings.EqualFold(pull.Base.Repo.FullName, b.Owner+"/"+b.Repository) || pull.Base.Ref != baseBranch || pull.Head.SHA != resultCommit || pull.Head.Ref == "" || pull.Head.Repo.FullName == "" {
 		return errors.New("pull request is not an open Draft PR for this lease, base branch, and immutable result commit")
 	}
-	comparePath := "/compare/" + url.PathEscape(baseSHA+"..."+pull.Head.Repo.FullName+":"+pull.Head.Ref)
+	// Compare immutable commit IDs, not the mutable topic ref. The PR head may
+	// move between fetching the PR and fetching the comparison; ancestry must
+	// be proven for the exact resultCommit authorized by this request.
+	comparePath := "/compare/" + url.PathEscape(baseSHA+"..."+resultCommit)
 	resp, err = b.request(ctx, http.MethodGet, b.endpoint(comparePath, nil), nil)
 	if err != nil {
 		return err

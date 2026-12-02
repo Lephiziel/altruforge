@@ -115,6 +115,9 @@ func TestVerifyPullRequestPinsMarkersBaseAndResult(t *testing.T) {
 			return
 		}
 		if strings.Contains(r.URL.Path, "/compare/") {
+			if !strings.HasSuffix(r.URL.Path, "/compare/"+base+"..."+result) {
+				t.Errorf("ancestry comparison used mutable or unexpected head %q", r.URL.Path)
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"status": compareStatus, "merge_base_commit": map[string]string{"sha": base}})
 			return
 		}

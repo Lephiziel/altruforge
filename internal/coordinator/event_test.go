@@ -1,10 +1,16 @@
 package coordinator
 
 import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseCommentIsNarrowAndActorBound(t *testing.T) {
@@ -30,6 +36,106 @@ func TestParseCommentIsNarrowAndActorBound(t *testing.T) {
 		if _, err := parseComment(body, 77, 8, "Owner/Repo", actor); err == nil {
 			t.Errorf("accepted malformed or unsafe command %q", body)
 		}
+	}
+}
+
+func TestProcessIssueCommentReplaysSavedPublicationAfterLeaseConsumption(t *testing.T) {
+	const (
+		repo         = "owner/repo"
+		base         = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		resultCommit = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	)
+	actor := Holder{GitHubLogin: "alice", GitHubUserID: 123}
+	memory := newMemoryBackend(time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC))
+	grant, err := testEngine(memory).Do(context.Background(), claimRequest("claim-comment-76", "github:owner/repo#8", actor.GitHubUserID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease := grant.Lease
+	request, err := parseComment("/altruforge publish "+lease.LeaseID+" 1 99 "+resultCommit, 77, 8, repo, actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.RunID, request.BaseSHA, request.BaseRef, request.Policy = lease.RunID, lease.BaseSHA, lease.BaseRef, lease.PolicyDigest
+	request.BaseSHA = base
+	lease.BaseSHA = base
+	memory.state.Leases[lease.TaskID] = *lease
+	memory.state.Reservations[lease.TaskID] = *lease
+	if _, err = testEngine(memory).Do(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	stateBytes, err := json.Marshal(memory.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := base64.StdEncoding.EncodeToString(stateBytes)
+	var postedReplies int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/owner/repo/issues/8":
+			_, _ = w.Write([]byte(`{"state":"open","labels":[{"name":"agent-ready"}]}`))
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/git/ref/heads/"):
+			w.Header().Set("Date", "Wed, 02 Dec 2026 12:00:00 GMT")
+			_, _ = w.Write([]byte(`{"object":{"sha":"` + strings.Repeat("c", 40) + `"}}`))
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/git/commits/"):
+			_, _ = w.Write([]byte(`{"tree":{"sha":"` + strings.Repeat("d", 40) + `"}}`))
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/contents/"):
+			_ = json.NewEncoder(w).Encode(map[string]string{"encoding": "base64", "content": content})
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/issues/8/comments"):
+			_, _ = w.Write([]byte(`[]`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/issues/8/comments"):
+			postedReplies++
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			t.Errorf("unexpected GitHub request %s %s", r.Method, r.URL.String())
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	if err = os.Mkdir(filepath.Join(dir, ".altruforge"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	manifestBytes, err := os.ReadFile(filepath.Join("..", "..", "examples", "project.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifestText := strings.Replace(string(manifestBytes), "enabled: false", "enabled: true", 1)
+	manifestText = strings.Replace(manifestText, "example/project", repo, 1)
+	if err = os.WriteFile(filepath.Join(dir, ".altruforge", "project.yaml"), []byte(manifestText), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, ".altruforge", "instructions.md"), []byte("trusted coordinator instructions\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("trusted project instructions\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	eventPath := filepath.Join(dir, "event.json")
+	event := `{"action":"created","repository":{"full_name":"owner/repo"},"issue":{"number":8},"sender":{"login":"alice","id":123,"type":"User"},"comment":{"id":77,"body":"/altruforge publish ` + lease.LeaseID + ` 1 99 ` + resultCommit + `","user":{"login":"alice","id":123,"type":"User"}}}`
+	if err = os.WriteFile(eventPath, []byte(event), 0600); err != nil {
+		t.Fatal(err)
+	}
+	backend := &GitHubBackend{APIURL: server.URL, Client: server.Client()}
+	if err = processIssueComment(context.Background(), eventPath, repo, dir, base, "test-token", backend); err != nil {
+		t.Fatalf("saved publication replay failed after lease consumption: %v", err)
+	}
+	if postedReplies != 1 {
+		t.Fatalf("saved successful publication was not reconciled with exactly one reply; posted=%d", postedReplies)
+	}
+
+	// The replay must still obey current revocation state.
+	memory.state.Revoked[actor.GitHubUserID] = true
+	stateBytes, err = json.Marshal(memory.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content = base64.StdEncoding.EncodeToString(stateBytes)
+	if err = processIssueComment(context.Background(), eventPath, repo, dir, base, "test-token", backend); err == nil || !strings.Contains(err.Error(), "revoked") {
+		t.Fatalf("revoked actor replay was accepted: %v", err)
 	}
 }
 

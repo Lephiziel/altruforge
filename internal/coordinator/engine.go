@@ -58,7 +58,8 @@ func (e *Engine) Do(ctx context.Context, r Request) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		state.Requests[r.RequestID] = RequestRecord{Fingerprint: fp, Result: result}
+		recordedRequest := r
+		state.Requests[r.RequestID] = RequestRecord{Fingerprint: fp, Result: result, Request: &recordedRequest}
 		_, err = e.Backend.CompareAndSwap(ctx, revision, state)
 		if err == nil {
 			return result, nil
@@ -126,6 +127,7 @@ func (e *Engine) apply(s *State, r Request, now time.Time, revision string) (Res
 			return Result{Released: true}, nil
 		}
 		lease.ExpiresAt = now.Add(time.Duration(r.DurationSeconds) * time.Second)
+		lease.IssuedAt = now.UTC()
 		lease.StateCommit = revision
 		s.Leases[r.TaskID] = lease
 		s.Reservations[r.TaskID] = lease
@@ -164,6 +166,7 @@ func (e *Engine) apply(s *State, r Request, now time.Time, revision string) (Res
 			return Result{}, errors.New("project open-PR capacity is full")
 		}
 		s.Published[r.PullRequestNumber] = PullRequest{Number: r.PullRequestNumber, TaskID: lease.TaskID, RunID: lease.RunID, LeaseID: lease.LeaseID, Generation: lease.Generation, HolderUserID: lease.Holder.GitHubUserID, BaseSHA: lease.BaseSHA, BaseRef: lease.BaseRef, PolicyDigest: lease.PolicyDigest, ResultCommit: r.ResultCommit}
+		removeClosedPullRequestTombstones(s, lease.LeaseID)
 		delete(s.Leases, r.TaskID)
 		delete(s.Reservations, r.TaskID)
 		return Result{Released: true, PullRequestNumber: r.PullRequestNumber}, nil

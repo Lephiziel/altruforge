@@ -75,8 +75,9 @@ type Result struct {
 }
 
 type RequestRecord struct {
-	Fingerprint string `json:"fingerprint"`
-	Result      Result `json:"result"`
+	Fingerprint string   `json:"fingerprint"`
+	Result      Result   `json:"result"`
+	Request     *Request `json:"request,omitempty"`
 }
 
 type PullRequest struct {
@@ -181,6 +182,11 @@ func (s State) validate() error {
 			duration := lease.ExpiresAt.Sub(lease.IssuedAt)
 			if !taskIDPattern.MatchString(lease.TaskID) || lease.SchemaVersion != SchemaVersion || lease.LeaseID == "" || !runIDPattern.MatchString(lease.RunID) || lease.Generation == 0 || s.Generation[lease.TaskID] < lease.Generation || lease.Holder.GitHubUserID < 1 || lease.Holder.GitHubLogin == "" || !shaPattern.MatchString(lease.BaseSHA) || !validBaseRef(lease.BaseRef) || !digestPattern.MatchString(lease.PolicyDigest) || !shaPattern.MatchString(lease.StateCommit) || duration < time.Minute || duration > 24*time.Hour {
 				return fmt.Errorf("invalid lease result in idempotency record %q", requestID)
+			}
+		}
+		if record.Request != nil {
+			if err := validateRequest(*record.Request); err != nil || record.Request.RequestID != requestID || fingerprint(*record.Request) != record.Fingerprint {
+				return fmt.Errorf("invalid request payload in idempotency record %q", requestID)
 			}
 		}
 	}
