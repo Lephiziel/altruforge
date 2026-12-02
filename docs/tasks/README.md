@@ -2,9 +2,9 @@
 
 [First MVP tracker](https://github.com/Lephiziel/altruforge/issues/19)
 
-MVP-01 research is complete under the maintainer-directed macOS issue waiver, and MVP-02 is validated in a Draft PR. Runtime implementation tasks remain unimplemented; documentation evidence does not satisfy runtime acceptance.
+MVP-01 evidence is complete under the maintainer-directed macOS issue waiver. MVP-02 is accepted, and MVP-03/MVP-04 have landed on upstream `main`. MVP-07's Docker command executor is under review with Linux integration evidence only; its hostname allow-list and Windows/macOS live-integration gates remain open. Other runtime tasks are not implied to be implemented by documentation or CI alone.
 
-MVP-01 records the tested Linux/Windows Codex boundary and lifecycle evidence. It does not implement the production adapter or executor. MVP-02 establishes a module baseline but does not certify runtime behavior.
+MVP-01 records the tested Linux/Windows Codex boundary and lifecycle evidence. It does not implement the production adapter or certify the executor. MVP-02 establishes a module baseline but does not certify runtime behavior.
 
 | Task | Outcome | Dependencies | GitHub issue |
 | --- | --- | --- | --- |
