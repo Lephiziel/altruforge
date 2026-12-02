@@ -37,6 +37,12 @@ Check formatting with `gofmt -l cmd internal`: output means failure. Apply forma
 
 The offline rejection suite covers duplicate keys, aliases, merge keys, custom tags, unknown fields, unsupported schema versions, duplicate check IDs, incompatible network policy, multiple documents, byte/depth limits, and symlink escape. Run it with `go test ./internal/manifest -count=1`.
 
+### MVP-09 GitHub task selection
+
+`internal/task` lists public GitHub issues through `gh`, filters them with trusted project labels and explicit Acceptance Criteria, removes active leases, unresolved reservations, tracked/open harness PRs, and closed or un-actionable issues, then selects and claims a single candidate. `oldest_first` is deterministic. `agent_ranked` uses a bounded injected ranker and fails explicitly if unavailable or if it returns an issue outside the eligible subset. Selection and lease-claim intent are persisted before the coordinator side effect. See the [task selection contract and limitations](task-selection.md).
+
+The read-only GitHub source integration can be exercised with `ALTRUFORGE_GITHUB_TASK_SOURCE_TEST=1 go test ./internal/task -run '^TestGitHubSourceLiveReadOnly$' -count=1 -v`. This inspects issue and PR metadata only; it does not claim a lease or activate a workflow.
+
 The command supports root help, `--help`, and `-h`. Unsupported commands are rejected. Because Cobra's help callback cannot return an error, `Execute` joins the underlying help-output error with the command execution error.
 
 `TestRootHelpPropagatesWriteError` checks the underlying writer-error identity on all supported help paths. In a disposable regression experiment, the normal test passed, changing `return errors.Join(root.Execute(), helpErr)` to `return root.Execute()` failed as expected, and restoring byte-identical source passed again. The targeted command is:
