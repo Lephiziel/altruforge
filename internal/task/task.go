@@ -1,0 +1,341 @@
+// Package task discovers, filters, selects, and claims project-authorized GitHub issues.
+package task
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/Lephiziel/altruforge/internal/coordinator"
+	"github.com/Lephiziel/altruforge/internal/manifest"
+	"github.com/Lephiziel/altruforge/internal/store"
+)
+
+const (
+	DefaultClaimAttempts = 3
+	MaxRankCandidates    = 20
+	DefaultRankTimeout   = 15 * time.Second
+)
+
+var (
+	ErrRankingUnavailable   = errors.New("agent-ranked selection requires a ranking provider")
+	ErrRankingInvalid       = errors.New("ranker selected an issue outside the eligible candidate set")
+	ErrSelectionBudget      = errors.New("task selection claim budget exhausted")
+	criteriaHeading         = regexp.MustCompile(`(?i)^#{1,6}\s+acceptance\s+criteria\s*$`)
+	criteriaBullet          = regexp.MustCompile(`^\s*(?:[-*+]\s+|\d+[.)]\s+)(.*)$`)
+	criteriaCheckbox        = regexp.MustCompile(`^\[[ xX]\]\s*`)
+	harnessRunMarker        = regexp.MustCompile(`<!--\s*altruforge-run:(run_[0-9a-f]{32})\s*-->`)
+	harnessTaskMarker       = regexp.MustCompile(`<!--\s*altruforge-task:(github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*)\s*-->`)
+	placeholderCriteriaText = map[string]bool{
+		"tbd": true, "todo": true, "n/a": true, "none": true,
+		"to be determined": true, "to be defined": true, "not applicable": true,
+	}
+)
+
+type Candidate struct {
+	Number   int
+	State    string
+	Title    string
+	Body     string
+	Labels   []string
+	Created  time.Time
+	Criteria []string
+}
+
+func (c Candidate) TaskID(repository string) string {
+	return "github:" + repository + "#" + fmt.Sprint(c.Number)
+}
+
+type Source interface {
+	ListIssues(context.Context) ([]Candidate, error)
+	OpenHarnessPRTasks(context.Context) (map[string]bool, error)
+}
+
+// Ranker returns one task ID from the provided eligible subset. It receives issue
+// text only as untrusted data and has no policy or tool authority.
+type Ranker interface {
+	Rank(context.Context, []Candidate) (taskID string, err error)
+}
+
+type RunJournal interface {
+	Transition(context.Context, string, store.State, string, string, json.RawMessage) (store.Run, error)
+	BeginSideEffect(context.Context, string, string, string, json.RawMessage) error
+	SetSideEffectStatus(context.Context, string, string, string) error
+}
+
+type Selector struct {
+	Source            Source
+	Backend           coordinator.Backend
+	Journal           RunJournal
+	Ranker            Ranker
+	MaxClaimAttempts  int
+	MaxRankCandidates int
+	RankTimeout       time.Duration
+}
+
+type Request struct {
+	RunID        string
+	Repository   string
+	Holder       coordinator.Holder
+	BaseSHA      string
+	BaseRef      string
+	PolicyDigest string
+	Policy       manifest.Manifest
+}
+
+type Result struct {
+	NoWork    bool
+	Candidate Candidate
+	Lease     *coordinator.Lease
+	Reason    string
+}
+
+// ActionableCriteria requires an explicit Acceptance Criteria heading and at
+// least one non-placeholder list item. Other issue prose is never interpreted
+// as authority or used to expand the project policy.
+func ActionableCriteria(body string) []string {
+	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	inside := false
+	var criteria []string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !inside {
+			if criteriaHeading.MatchString(trimmed) {
+				inside = true
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "#") {
+			break
+		}
+		match := criteriaBullet.FindStringSubmatch(line)
+		if len(match) != 2 {
+			continue
+		}
+		item := strings.TrimSpace(match[1])
+		item = strings.TrimSpace(criteriaCheckbox.ReplaceAllString(item, ""))
+		if item == "" || placeholderCriteriaText[strings.ToLower(strings.Trim(item, ".:;"))] {
+			continue
+		}
+		criteria = append(criteria, item)
+	}
+	return criteria
+}
+
+func (s *Selector) Select(ctx context.Context, req Request) (Result, error) {
+	if s == nil || s.Source == nil || s.Backend == nil || s.Journal == nil {
+		return Result{}, errors.New("task source, coordinator backend, and run journal are required")
+	}
+	if !repositoryPattern.MatchString(req.Repository) {
+		return Result{}, errors.New("repository must be owner/name")
+	}
+	if !runIDPattern.MatchString(req.RunID) || req.Holder.GitHubUserID < 1 || req.Holder.GitHubLogin == "" || !commitPattern.MatchString(strings.ToLower(req.BaseSHA)) || req.BaseRef == "" || req.BaseRef != req.Policy.Project.DefaultBranch || !policyDigestPattern.MatchString(req.PolicyDigest) {
+		return Result{}, errors.New("selection requires run, authenticated holder, pinned base, branch, and policy digest")
+	}
+	if !req.Policy.Enabled || req.Policy.Tasks.Source != "github_issues" {
+		return Result{}, errors.New("project is disabled or does not use GitHub issues")
+	}
+	if !strings.EqualFold(req.Policy.Project.Repository, req.Repository) {
+		return Result{}, errors.New("selection repository does not match the trusted project policy")
+	}
+	if req.Policy.Tasks.MaxActiveLeases < 1 || req.Policy.Tasks.MaxOpenPullRequests < 1 || req.Policy.Limits.MaxDurationSeconds < 60 || req.Policy.Limits.MaxDurationSeconds > 86400 {
+		return Result{}, errors.New("project lease, open-PR, and run-duration limits are invalid")
+	}
+	if req.Policy.Tasks.Selection != "oldest_first" && req.Policy.Tasks.Selection != "agent_ranked" {
+		return Result{}, fmt.Errorf("unsupported task selection strategy %q", req.Policy.Tasks.Selection)
+	}
+	attempts := s.MaxClaimAttempts
+	if attempts <= 0 {
+		attempts = DefaultClaimAttempts
+	}
+	attempts = min(attempts, DefaultClaimAttempts)
+	for attempt := 1; attempt <= attempts; attempt++ {
+		candidates, err := s.eligible(ctx, req)
+		if err != nil {
+			return Result{}, err
+		}
+		if len(candidates) == 0 {
+			if err = s.recordNoWork(ctx, req.RunID, attempt); err != nil {
+				return Result{}, err
+			}
+			return Result{NoWork: true}, nil
+		}
+		selected, reason, err := s.selectCandidate(ctx, candidates, req.Policy.Tasks.Selection, req.Repository)
+		if err != nil {
+			return Result{}, err
+		}
+		claim := coordinator.Request{
+			RequestID:       fmt.Sprintf("task-claim-%s-%d-%d", req.RunID, selected.Number, attempt),
+			Action:          "claim",
+			TaskID:          selected.TaskID(req.Repository),
+			RunID:           req.RunID,
+			Holder:          req.Holder,
+			BaseSHA:         strings.ToLower(req.BaseSHA),
+			BaseRef:         req.BaseRef,
+			Policy:          "sha256:" + strings.TrimPrefix(req.PolicyDigest, "sha256:"),
+			DurationSeconds: int64(req.Policy.Limits.MaxDurationSeconds),
+		}
+		if claim.DurationSeconds < 60 || claim.DurationSeconds > 86400 {
+			return Result{}, errors.New("project task lease duration must be between 60 and 86400 seconds")
+		}
+		selectionID := fmt.Sprintf("task-selected-%s-%d", req.RunID, attempt)
+		selectionData, _ := json.Marshal(struct {
+			TaskID             string   `json:"task_id"`
+			IssueNumber        int      `json:"issue_number"`
+			Title              string   `json:"title"`
+			AcceptanceCriteria []string `json:"acceptance_criteria"`
+			SelectionReason    string   `json:"selection_reason"`
+			CandidateAttempt   int      `json:"candidate_attempt"`
+		}{claim.TaskID, selected.Number, selected.Title, selected.Criteria, reason, attempt})
+		if _, err = s.Journal.Transition(ctx, req.RunID, store.Claiming, selectionID, "task.selected", selectionData); err != nil {
+			return Result{}, fmt.Errorf("persist task selection event: %w", err)
+		}
+		effectID := "lease-" + strings.TrimPrefix(claim.RequestID, "task-claim-")
+		claimData, _ := json.Marshal(claim)
+		if err = s.Journal.BeginSideEffect(ctx, req.RunID, effectID, "github_task_lease", claimData); err != nil {
+			return Result{}, fmt.Errorf("persist lease claim intent: %w", err)
+		}
+		engine := coordinator.Engine{Backend: s.Backend, Limits: coordinator.Limits{MaxActiveLeases: req.Policy.Tasks.MaxActiveLeases, MaxOpenPullRequests: req.Policy.Tasks.MaxOpenPullRequests}}
+		grant, claimErr := engine.Do(ctx, claim)
+		if claimErr == nil {
+			if err = s.Journal.SetSideEffectStatus(ctx, req.RunID, effectID, "complete"); err != nil {
+				return Result{}, fmt.Errorf("persist acquired lease result: %w", err)
+			}
+			if grant.Lease == nil {
+				return Result{}, errors.New("coordinator returned success without a lease")
+			}
+			return Result{Candidate: selected, Lease: grant.Lease, Reason: reason}, nil
+		}
+		if !errors.Is(claimErr, coordinator.ErrTaskUnavailable) && !errors.Is(claimErr, coordinator.ErrContended) {
+			return Result{}, claimErr
+		}
+		if err = s.Journal.SetSideEffectStatus(ctx, req.RunID, effectID, "observed"); err != nil {
+			return Result{}, fmt.Errorf("persist lease claim conflict: %w", err)
+		}
+		if _, err = s.Journal.Transition(ctx, req.RunID, store.Selecting, "task-reselect-"+req.RunID+fmt.Sprintf("-%d", attempt), "run.state_changed", json.RawMessage(`{"state":"selecting","reason":"lease_conflict"}`)); err != nil {
+			return Result{}, fmt.Errorf("return run to selection after lease conflict: %w", err)
+		}
+	}
+	return Result{}, ErrSelectionBudget
+}
+
+func (s *Selector) eligible(ctx context.Context, req Request) ([]Candidate, error) {
+	issues, err := s.Source.ListIssues(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("discover GitHub issues: %w", err)
+	}
+	openPRTasks, err := s.Source.OpenHarnessPRTasks(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("discover existing harness pull requests: %w", err)
+	}
+	state, _, now, err := s.Backend.Read(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read authoritative lease state: %w", err)
+	}
+	var eligible []Candidate
+	for _, issue := range issues {
+		if issue.Number < 1 || len(issue.Title) > 1024 || len(issue.Body) > 1<<20 || len(issue.Labels) > 100 {
+			return nil, fmt.Errorf("GitHub issue source returned invalid or oversized issue #%d", issue.Number)
+		}
+		if issue.State != "open" || !matchesLabels(issue.Labels, req.Policy.Tasks.RequiredLabels, req.Policy.Tasks.ExcludedLabels) {
+			continue
+		}
+		issue.Criteria = ActionableCriteria(issue.Body)
+		if len(issue.Criteria) == 0 {
+			continue
+		}
+		taskID := issue.TaskID(req.Repository)
+		if openPRTasks[taskID] {
+			continue
+		}
+		if _, exists := state.Published[issue.Number]; exists {
+			continue
+		}
+		if _, exists := state.Reservations[taskID]; exists {
+			continue
+		}
+		if lease, exists := state.Leases[taskID]; exists && lease.ExpiresAt.After(now) {
+			continue
+		}
+		eligible = append(eligible, issue)
+	}
+	sort.Slice(eligible, func(i, j int) bool {
+		if eligible[i].Created.Equal(eligible[j].Created) {
+			return eligible[i].Number < eligible[j].Number
+		}
+		return eligible[i].Created.Before(eligible[j].Created)
+	})
+	return eligible, nil
+}
+
+func (s *Selector) selectCandidate(ctx context.Context, eligible []Candidate, strategy, repository string) (Candidate, string, error) {
+	if strategy == "oldest_first" {
+		return eligible[0], "oldest eligible issue by creation time, then issue number", nil
+	}
+	if s.Ranker == nil {
+		return Candidate{}, "", ErrRankingUnavailable
+	}
+	limit := s.MaxRankCandidates
+	if limit <= 0 || limit > MaxRankCandidates {
+		limit = MaxRankCandidates
+	}
+	bounded := eligible[:min(len(eligible), limit)]
+	timeout := s.RankTimeout
+	if timeout <= 0 || timeout > DefaultRankTimeout {
+		timeout = DefaultRankTimeout
+	}
+	rankCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	taskID, err := s.Ranker.Rank(rankCtx, append([]Candidate(nil), bounded...))
+	if err != nil {
+		return Candidate{}, "", fmt.Errorf("rank eligible GitHub issues: %w", err)
+	}
+	if err = rankCtx.Err(); err != nil {
+		return Candidate{}, "", fmt.Errorf("agent ranking exceeded its time budget: %w", err)
+	}
+	for _, candidate := range bounded {
+		if candidate.TaskID(repository) == taskID {
+			return candidate, "agent-ranked among the bounded eligible candidate set", nil
+		}
+	}
+	return Candidate{}, "", fmt.Errorf("%w: %q", ErrRankingInvalid, taskID)
+}
+
+func (s *Selector) recordNoWork(ctx context.Context, runID string, attempt int) error {
+	data := json.RawMessage(`{"state":"no_work","reason":"no_permitted_github_issue"}`)
+	_, err := s.Journal.Transition(ctx, runID, store.NoWork, fmt.Sprintf("task-no-work-%s-%d", runID, attempt), "run.state_changed", data)
+	if err != nil {
+		return fmt.Errorf("persist no_work outcome: %w", err)
+	}
+	return nil
+}
+
+func matchesLabels(labels, required, excluded []string) bool {
+	set := make(map[string]bool, len(labels))
+	for _, label := range labels {
+		set[strings.ToLower(strings.TrimSpace(label))] = true
+	}
+	for _, label := range required {
+		if !set[strings.ToLower(label)] {
+			return false
+		}
+	}
+	for _, label := range excluded {
+		if set[strings.ToLower(label)] {
+			return false
+		}
+	}
+	return true
+}
+
+var (
+	repositoryPattern   = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	runIDPattern        = regexp.MustCompile(`^run_[0-9a-f]{32}$`)
+	commitPattern       = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+	policyDigestPattern = regexp.MustCompile(`^(?:sha256:)?[0-9a-f]{64}$`)
+)

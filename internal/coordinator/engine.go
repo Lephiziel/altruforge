@@ -9,6 +9,11 @@ import (
 
 var ErrConflict = errors.New("coordinator state changed concurrently")
 
+var (
+	ErrTaskUnavailable = errors.New("task is no longer claimable")
+	ErrContended       = errors.New("coordinator state remained contended")
+)
+
 // Backend is an authoritative compare-and-swap store. Now must come from the
 // authority (for GitHub, the HTTP Date header), never from a contributor clock.
 type Backend interface {
@@ -68,7 +73,7 @@ func (e *Engine) Do(ctx context.Context, r Request) (Result, error) {
 			return Result{}, fmt.Errorf("commit coordinator state (retry with the same request_id to reconcile): %w", err)
 		}
 	}
-	return Result{}, errors.New("coordinator state remained contended; retry with the same request_id")
+	return Result{}, fmt.Errorf("%w; retry with the same request_id", ErrContended)
 }
 
 func (e *Engine) apply(s *State, r Request, now time.Time, revision string) (Result, error) {
@@ -78,15 +83,15 @@ func (e *Engine) apply(s *State, r Request, now time.Time, revision string) (Res
 	switch r.Action {
 	case "claim":
 		if current, ok := s.Leases[r.TaskID]; ok && current.ExpiresAt.After(now) {
-			return Result{}, errors.New("task already has an active lease")
+			return Result{}, fmt.Errorf("%w: task already has an active lease", ErrTaskUnavailable)
 		}
 		for _, pullRequest := range s.Published {
 			if pullRequest.TaskID == r.TaskID {
-				return Result{}, errors.New("task already has an open harness pull request")
+				return Result{}, fmt.Errorf("%w: task already has an open harness pull request", ErrTaskUnavailable)
 			}
 		}
 		if _, ok := s.Reservations[r.TaskID]; ok {
-			return Result{}, errors.New("task has an unresolved publication reservation")
+			return Result{}, fmt.Errorf("%w: task has an unresolved publication reservation", ErrTaskUnavailable)
 		}
 		active := 0
 		for task, lease := range s.Leases {
