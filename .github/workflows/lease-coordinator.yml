@@ -1,0 +1,45 @@
+name: Reusable Altruforge lease coordinator
+
+on:
+  workflow_call:
+    inputs:
+      integration_sha:
+        description: Reviewed immutable commit for the Altruforge coordinator source
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  coordinate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Check out target project policy at the event base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          path: project
+          persist-credentials: false
+      - name: Check out reviewed coordinator source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Lephiziel/altruforge
+          ref: ${{ inputs.integration_sha }}
+          path: altruforge
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          go-version-file: altruforge/go.mod
+          cache: false
+      - name: Process trusted GitHub event
+        working-directory: altruforge
+        env:
+          ALTRUFORGE_TOKEN: ${{ github.token }}
+          ALTRUFORGE_PROJECT_DIR: ${{ github.workspace }}/project
+        run: go run ./cmd/altruforge coordinator

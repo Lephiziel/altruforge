@@ -1,6 +1,6 @@
 # Documentation
 
-Altruforge is pre-implementation. Documents define intended behavior; the [evidence index](evidence/README.md) records what has actually been demonstrated.
+Altruforge is pre-release. Some bounded packages are implemented; documents distinguish those behaviors from the full MVP, and the [evidence index](evidence/README.md) records what has actually been demonstrated.
 
 | Start here | Purpose |
 | --- | --- |
@@ -11,6 +11,7 @@ Altruforge is pre-implementation. Documents define intended behavior; the [evide
 | [Agent implementation guide](agents/START_HERE.md) | How to turn the backlog into reviewable changes |
 | [Task index](tasks/README.md) | Dependencies, acceptance criteria, and current implementation order |
 | [Development](development.md) | Current checks and future runtime checks |
+| [GitHub coordinator](coordinator-github.md) | Opt-in workflow template, lease commands, permissions, and reconciliation |
 | [Run storage](storage.md) | SQLite state, event, checkpoint, and side-effect persistence contract |
 | [Platforms](platforms.md) | Host targets, build environments, and verification status |
 | [Testing](testing.md) | Required behavior and failure-case coverage |
