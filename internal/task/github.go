@@ -110,10 +110,24 @@ func (s GitHubSource) OpenHarnessPRTasks(ctx context.Context) (map[string]bool, 
 		if len(pull.Body) > 1<<20 {
 			return nil, errors.New("GitHub returned an oversized pull-request body")
 		}
-		runs, taskIDs := harnessRunMarker.FindAllStringSubmatch(pull.Body, -1), harnessTaskMarker.FindAllStringSubmatch(pull.Body, -1)
-		if len(runs) == 1 && len(taskIDs) == 1 {
-			tasks[taskIDs[0][1]] = true
+		runID, runOK := uniqueMarker(harnessRunMarker.FindAllStringSubmatch(pull.Body, -1))
+		taskID, taskOK := uniqueMarker(harnessTaskMarker.FindAllStringSubmatch(pull.Body, -1))
+		if runOK && runID != "" && taskOK && taskID != "" {
+			tasks[taskID] = true
 		}
 	}
 	return tasks, nil
+}
+
+func uniqueMarker(matches [][]string) (string, bool) {
+	if len(matches) == 0 {
+		return "", false
+	}
+	value := matches[0][1]
+	for _, match := range matches[1:] {
+		if match[1] != value {
+			return "", false
+		}
+	}
+	return value, true
 }

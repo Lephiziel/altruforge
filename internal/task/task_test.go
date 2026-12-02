@@ -102,7 +102,7 @@ func testPolicy(selection string) manifest.Manifest {
 	return manifest.Manifest{
 		Enabled: true,
 		Project: manifest.Project{Repository: "owner/repo", DefaultBranch: "main"},
-		Tasks:   manifest.Tasks{Source: "github_issues", RequiredLabels: []string{"agent-ready"}, ExcludedLabels: []string{"blocked"}, Selection: selection, MaxActiveLeases: 2, MaxOpenPullRequests: 3},
+		Tasks:   manifest.Tasks{Source: "github_issues", RequiredLabels: []string{"agent-ready"}, ExcludedLabels: []string{"blocked"}, Selection: selection, MaxActiveLeases: 2, MaxOpenPullRequests: 5},
 		Limits:  manifest.Limits{MaxDurationSeconds: 900, MaxAttempts: 2},
 	}
 }
@@ -164,11 +164,13 @@ func TestEligibilityAndOldestFirstSelectionPersistEventAndLeaseIntent(t *testing
 	if err != nil || active.Lease == nil {
 		t.Fatalf("set up active lease: %v", err)
 	}
-	backend.state.Published[9] = coordinator.PullRequest{Number: 9, TaskID: "github:owner/repo#9", RunID: "run_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", LeaseID: "lease-existing", Generation: 1, HolderUserID: 789, BaseSHA: strings.Repeat("a", 40), BaseRef: "main", PolicyDigest: "sha256:" + strings.Repeat("c", 64), ResultCommit: strings.Repeat("e", 40)}
+	backend.state.Published[99] = coordinator.PullRequest{Number: 99, TaskID: "github:owner/repo#9", RunID: "run_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", LeaseID: "lease-existing-9", Generation: 1, HolderUserID: 789, BaseSHA: strings.Repeat("a", 40), BaseRef: "main", PolicyDigest: "sha256:" + strings.Repeat("c", 64), ResultCommit: strings.Repeat("e", 40)}
+	backend.state.Published[98] = coordinator.PullRequest{Number: 98, TaskID: "github:owner/repo#12", RunID: "run_cccccccccccccccccccccccccccccccc", LeaseID: "lease-existing-12", Generation: 1, HolderUserID: 789, BaseSHA: strings.Repeat("a", 40), BaseRef: "main", PolicyDigest: "sha256:" + strings.Repeat("c", 64), ResultCommit: strings.Repeat("d", 40)}
 	source := &fixtureSource{pulls: map[string]bool{"github:owner/repo#6": true}, issues: []Candidate{
 		testCandidate(7, "open", "newest", now.Add(3*time.Hour), "agent-ready"),
 		testCandidate(1, "open", "leased", now, "agent-ready"),
 		testCandidate(9, "open", "tracked published PR", now.Add(30*time.Second), "agent-ready"),
+		testCandidate(12, "open", "published PR uses another number", now.Add(45*time.Second), "agent-ready"),
 		testCandidate(2, "open", "oldest eligible", now.Add(time.Minute), "agent-ready"),
 		testCandidate(10, "open", "same creation time, later number", now.Add(time.Minute), "agent-ready"),
 		testCandidate(3, "closed", "closed issue", now.Add(2*time.Minute), "agent-ready"),

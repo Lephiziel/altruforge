@@ -237,6 +237,10 @@ func (s *Selector) eligible(ctx context.Context, req Request) ([]Candidate, erro
 	if err != nil {
 		return nil, fmt.Errorf("read authoritative lease state: %w", err)
 	}
+	publishedTasks := make(map[string]bool, len(state.Published))
+	for _, pull := range state.Published {
+		publishedTasks[pull.TaskID] = true
+	}
 	var eligible []Candidate
 	for _, issue := range issues {
 		if issue.Number < 1 || len(issue.Title) > 1024 || len(issue.Body) > 1<<20 || len(issue.Labels) > 100 {
@@ -253,7 +257,7 @@ func (s *Selector) eligible(ctx context.Context, req Request) ([]Candidate, erro
 		if openPRTasks[taskID] {
 			continue
 		}
-		if _, exists := state.Published[issue.Number]; exists {
+		if publishedTasks[taskID] {
 			continue
 		}
 		if _, exists := state.Reservations[taskID]; exists {

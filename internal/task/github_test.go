@@ -47,7 +47,7 @@ func TestGitHubSourceParsesPaginatedIssuesAndHarnessPRMarkers(t *testing.T) {
 	runID := "run_0123456789abcdef0123456789abcdef"
 	runner := &recordingRunner{outputs: [][]byte{
 		[]byte(`{"number":4,"state":"open","title":"Unicode issue 🧭","body":"## Acceptance Criteria\n- [ ] Keep policy fixed.\n","labels":["agent-ready"],"created_at":"2026-11-01T10:00:00Z"}` + "\n" + `{"number":5,"state":"closed","title":"closed","body":"","labels":[],"created_at":"2026-11-02T10:00:00Z"}`),
-		[]byte(`{"body":"<!-- altruforge-run:` + runID + ` -->\n<!-- altruforge-task:github:owner/repo#4 -->"}` + "\n" + `{"body":"ordinary PR"}`),
+		[]byte(`{"body":"<!-- altruforge-run:` + runID + ` -->\n<!-- altruforge-task:github:owner/repo#4 -->\n<!-- altruforge-run:` + runID + ` -->\n<!-- altruforge-task:github:owner/repo#4 -->"}` + "\n" + `{"body":"ordinary PR"}` + "\n" + `{"body":"<!-- altruforge-run:` + runID + ` -->\n<!-- altruforge-task:github:owner/repo#4 -->\n<!-- altruforge-run:run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -->"}`),
 	}}
 	source := GitHubSource{Repository: "owner/repo", Runner: runner}
 	issues, err := source.ListIssues(context.Background())
