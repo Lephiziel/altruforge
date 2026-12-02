@@ -45,3 +45,12 @@ MVP-10 can consume the `Selector` API, persisted `task.selected` event, lease gr
 ## Review notes
 
 Ranking is deliberately an injected interface: task selection has no authority to start an agent, and MVP-10 owns orchestration. `agent_ranked` fails explicitly unless the caller supplies a ranker; deterministic oldest-first remains independent of agent availability. The live integration call was read-only; lease mutation is covered by deterministic race fixtures and the separately recorded MVP-08 GitHub CAS experiment.
+
+### PR #44 review follow-up
+
+At source revision `dc731c515210ffe260fa4b4445540a0a6fff0b1f`, both review findings have targeted regression coverage:
+
+- Coordinator publication state is indexed by PR number, so eligibility now builds a task-ID set from the published records and filters the matching issue even when its issue number differs from the PR number. The fixture uses published PRs #98/#99 for issue tasks #12/#9.
+- Marker discovery now accepts repeated identical run/task marker values, consistent with coordinator parsing, but rejects conflicting marker identities. The fixture covers repeated valid markers, an ordinary PR, and conflicting markers.
+
+At this revision `go test ./... -count=1`, `go vet ./...`, `go test -race ./... -count=1`, Markdown lint, and `git diff --check` passed on Linux with Go 1.27.4. No live lease claim was performed.
