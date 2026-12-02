@@ -32,7 +32,7 @@ People already pay for capable coding agents. Open-source maintainers already kn
 
 A contributor supplies their supported AI tool and GitHub account. The maintainer defines eligible work, change boundaries, and acceptance checks. Altruforge selects a task, explains what it will do, carries out the work, and hands the result to the maintainer.
 
-**Current status:** [PR #20](https://github.com/Lephiziel/altruforge/pull/20) merged the minimal Go CLI bootstrap, SQLite persistence test, and application CI workflow. MVP-04 adds a local durable run-state store; see [the storage contract](docs/storage.md) and [task handoff](docs/tasks/MVP-04.md). MVP-08 adds a GitHub-controlled lease coordinator and an opt-in workflow template, with live non-forced GitHub ref-conflict evidence; it does not activate a privileged workflow or complete local run integration. The earlier bootstrap source candidate passed 12 mandatory offline checks and received independent external approval through a one-time local maintenance process. [Go application CI passed on Linux, macOS, and Windows](https://github.com/Lephiziel/altruforge/actions/runs/44932106464), while [documentation and contract checks passed independently](https://github.com/Lephiziel/altruforge/actions/runs/44932106438). This is not a released or complete contributor harness. The workflow below describes the planned product.
+**Current status:** [PR #20](https://github.com/Lephiziel/altruforge/pull/20) merged the minimal Go CLI bootstrap, SQLite persistence test, and application CI workflow. MVP-01 boundary research is complete for Linux and Windows under an issue-specific macOS evidence waiver; macOS remains a public release-readiness requirement. MVP-04 adds a local durable run-state store; see [the storage contract](docs/storage.md) and [task handoff](docs/tasks/MVP-04.md). MVP-07 adds a Docker-based Linux command executor; its live integration has only been exercised on Linux, hostname allow-lists fail closed, and this is not a complete or released contributor harness. See the [executor capability contract](docs/executor.md) and [MVP-07 handoff](docs/tasks/MVP-07.md). MVP-08 adds a GitHub-controlled lease coordinator and an opt-in workflow template, with live non-forced GitHub ref-conflict evidence; it does not activate a privileged workflow or complete local run integration. The workflow below describes the planned product.
 
 ### Try the bootstrap
 
@@ -45,7 +45,7 @@ go test ./...
 go build ./cmd/altruforge
 ```
 
-These developer commands have passing GitHub Actions and offline verification evidence for the reviewed bootstrap candidate. See [development guidance](docs/development.md), [MVP-02 handoff](docs/tasks/MVP-02.md), and [MVP-04 handoff](docs/tasks/MVP-04.md) for exact results and limitations. Login, task execution, isolation, orchestration-integrated recovery, and publication remain planned. Bootstrap checks do not establish MVP-01 evidence or unblock dependent security gates.
+These developer commands have passing GitHub Actions and offline verification evidence for the reviewed bootstrap candidate. See [development guidance](docs/development.md), [MVP-02 handoff](docs/tasks/MVP-02.md), [MVP-04 handoff](docs/tasks/MVP-04.md), and [MVP-07 handoff](docs/tasks/MVP-07.md) for exact results and limitations. Login orchestration, end-to-end task execution, hostname egress allow-lists, cross-platform executor integration, orchestration-integrated recovery, and publication remain incomplete.
 
 ## How it will work
 

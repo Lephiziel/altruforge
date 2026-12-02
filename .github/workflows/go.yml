@@ -9,6 +9,166 @@ permissions:
   contents: read
 
 jobs:
+  executor-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Verify Docker Engine availability
+        run: docker info
+      - name: Exercise controlled executor against Docker Engine
+        env:
+          ALTRUFORGE_DOCKER_INTEGRATION: '1'
+        run: go test ./internal/executor -run TestDockerIntegrationRunAndCancellation -count=1 -v
+
+  executor-integration-macos:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Install Docker CLI and Colima
+        run: brew install docker colima qemu
+      - name: Start a local Linux Docker Engine
+        run: colima start --verbose --vm-type qemu --cpu 3 --memory 6 --disk 30
+      - name: Verify Linux Engine capability
+        run: docker info
+      - name: Exercise controlled executor against the macOS-hosted Engine
+        env:
+          ALTRUFORGE_DOCKER_INTEGRATION: '1'
+        run: |
+          set +e
+          go test ./internal/executor -run TestDockerIntegrationRunAndCancellation -count=1 -v &
+          test_pid=$!
+          while kill -0 "$test_pid" 2>/dev/null; do
+            ids=$(docker ps -q --filter label=com.altruforge.kind=worker)
+            for id in $ids; do
+              echo "Worker $id state:"
+              docker container inspect --format '{{json .State}}' "$id" || true
+              echo "Worker $id processes:"
+              docker container top "$id" || true
+              echo "Worker $id recent logs:"
+              docker container logs --timestamps --tail 20 "$id" 2>&1 || true
+            done
+            sleep 15
+          done
+          wait "$test_pid"
+          exit $?
+
+  executor-integration-windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Install and import an isolated Ubuntu WSL2 guest
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          Write-Host 'Enabling WSL without installing a default distribution'
+          wsl --install --no-distribution
+          if ($LASTEXITCODE -ne 0) { throw "wsl --install failed with exit code $LASTEXITCODE" }
+          Write-Host 'Selecting WSL2 as the default version'
+          wsl --set-default-version 2
+          if ($LASTEXITCODE -ne 0) { throw "wsl --set-default-version failed with exit code $LASTEXITCODE" }
+          $rootfs = Join-Path $env:RUNNER_TEMP 'ubuntu-noble-wsl.rootfs.tar.gz'
+          $imageBase = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current'
+          Write-Host 'Downloading the pinned Ubuntu 24.04 WSL root filesystem (10-minute limit)'
+          curl.exe --fail --location --retry 3 --retry-all-errors --connect-timeout 30 --max-time 600 --output $rootfs "$imageBase/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz"
+          if ($LASTEXITCODE -ne 0) { throw "Ubuntu WSL rootfs download failed with curl exit code $LASTEXITCODE" }
+          Write-Host "Downloaded rootfs bytes: $((Get-Item $rootfs).Length)"
+          $expected = '8251e27ffff381a4af5f41dcb94d867de3e0d9774a9241908ab34555d99315ea'
+          $actual = (Get-FileHash $rootfs -Algorithm SHA256).Hash
+          if ($actual -ine $expected) {
+            Write-Host "Expected rootfs SHA256: $expected"
+            Write-Host "Downloaded rootfs SHA256: $actual"
+            throw 'Ubuntu WSL2 rootfs checksum verification failed'
+          }
+          Write-Host 'Importing the verified Ubuntu root filesystem into WSL2'
+          wsl --import altruforge (Join-Path $env:RUNNER_TEMP 'altruforge-wsl') $rootfs --version 2
+          if ($LASTEXITCODE -ne 0) { throw "wsl --import failed with exit code $LASTEXITCODE" }
+          Write-Host 'WSL2 guest import completed'
+      - name: Install and start a local Linux Docker Engine in WSL2
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          wsl -d altruforge -u root -- bash -lc 'set -e; sed -i "s|http://archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|https://security.ubuntu.com/ubuntu|g" /etc/apt/sources.list.d/ubuntu.sources; printf "#!/bin/sh\nexit 101\n" >/usr/sbin/policy-rc.d; chmod +x /usr/sbin/policy-rc.d; apt-get -o Acquire::https::Timeout=30 -o Acquire::Retries=2 update; DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::https::Timeout=30 -o Acquire::Retries=2 install -y docker.io; rm -f /usr/sbin/policy-rc.d'
+          wsl -d altruforge -u root -- bash -lc 'set -e; printf "[boot]\nsystemd=true\n" >/etc/wsl.conf; mkdir -p /etc/systemd/system/docker.service.d; printf "[Service]\nExecStart=\nExecStart=/usr/bin/dockerd --host=unix:///var/run/docker.sock --host=tcp://0.0.0.0:23750\n" >/etc/systemd/system/docker.service.d/wsl.conf'
+          wsl --terminate altruforge
+          wsl -d altruforge -u root -- systemctl enable docker
+          wsl -d altruforge -u root -- systemctl start docker
+          wsl -d altruforge -u root -- docker info
+          if ($LASTEXITCODE -ne 0) {
+            wsl -d altruforge -u root -- systemctl status docker --no-pager
+            wsl -d altruforge -u root -- journalctl -u docker -n 100 --no-pager
+            throw 'WSL2-hosted Docker Engine did not become ready'
+          }
+          $serverOS = wsl -d altruforge -u root -- docker info --format '{{.OSType}}'
+          if ($serverOS -ne 'linux') { throw "Expected Linux Docker Engine, got $serverOS" }
+      - name: Build Windows-to-WSL Docker path adapter
+        shell: pwsh
+        run: go build -o (Join-Path $env:RUNNER_TEMP 'docker-wsl.exe') ./internal/executor/testdata/dockerwsl
+      - name: Initialize the Windows-to-WSL Docker CLI path
+        shell: pwsh
+        env:
+          ALTRUFORGE_DOCKER_WSL_DEBUG: '1'
+        run: |
+          $start = [System.Diagnostics.ProcessStartInfo]::new()
+          $start.FileName = Join-Path $env:RUNNER_TEMP 'docker-wsl.exe'
+          $start.UseShellExecute = $false
+          $start.RedirectStandardOutput = $true
+          $start.RedirectStandardError = $true
+          foreach ($argument in @('version', '--format', '{{.Client.Version}}|{{.Server.Version}}')) {
+            $start.ArgumentList.Add($argument)
+          }
+          $process = [System.Diagnostics.Process]::Start($start)
+          if (-not $process.WaitForExit(60000)) {
+            $process.Kill($true)
+            throw 'Windows-to-WSL Docker CLI adapter did not return within 60 seconds'
+          }
+          $stdout = $process.StandardOutput.ReadToEnd()
+          $stderr = $process.StandardError.ReadToEnd()
+          if ($process.ExitCode -ne 0) { throw "Windows-to-WSL Docker CLI failed ($($process.ExitCode)): $stderr" }
+          if ($stdout.Trim() -notmatch '^\d+\.\d+\.\d+\|\d+\.\d+\.\d+$') { throw "Unexpected Docker client/server versions: $stdout" }
+          Write-Host "Windows adapter connected to WSL2 Docker Engine: $stdout"
+      - name: Verify WSL adapter under Go process output capture
+        shell: pwsh
+        env:
+          ALTRUFORGE_DOCKER_CLI: ${{ runner.temp }}\docker-wsl.exe
+          ALTRUFORGE_DOCKER_WSL_DEBUG: '1'
+        run: |
+          go test ./internal/executor/testdata/dockerwsl -run '^TestAdapterWorksWithCapturedOutput$' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { throw "Go-captured WSL adapter probe failed with exit code $LASTEXITCODE" }
+      - name: Exercise the executor from Windows against its local WSL2 Linux Engine
+        shell: pwsh
+        env:
+          ALTRUFORGE_DOCKER_INTEGRATION: '1'
+          ALTRUFORGE_DOCKER_CLI: ${{ runner.temp }}\docker-wsl.exe
+          ALTRUFORGE_DOCKER_WSL_DEBUG: '1'
+        run: |
+          Write-Host 'Starting the Windows-hosted Linux executor integration through WSL2'
+          go test ./internal/executor -run '^TestDockerIntegrationRunAndCancellation$' -count=1 -v
+          if ($LASTEXITCODE -ne 0) {
+            $testExit = $LASTEXITCODE
+            Write-Host 'Bounded direct WSL Docker diagnostic after executor failure'
+            wsl -d altruforge -u root -- bash -lc 'systemctl is-active docker; timeout -k 2 10 docker version; ps -eo pid,ppid,stat,etime,args | grep -E "dockerd|containerd|docker version|timeout" | grep -v grep'
+            Write-Host "Direct WSL diagnostic exit code: $LASTEXITCODE"
+            throw "Windows live executor integration failed with exit code $testExit"
+          }
+          $leftovers = & (Join-Path $env:RUNNER_TEMP 'docker-wsl.exe') container ls -a --filter label=com.altruforge.managed=true --format '{{.ID}} {{.Names}}'
+          if ($leftovers) { throw "Tool-owned containers remain: $leftovers" }
+          $networks = & (Join-Path $env:RUNNER_TEMP 'docker-wsl.exe') network ls --filter label=com.altruforge.managed=true --format '{{.ID}} {{.Name}}'
+          if ($networks) { throw "Tool-owned networks remain: $networks" }
+
   application:
     strategy:
       fail-fast: false
