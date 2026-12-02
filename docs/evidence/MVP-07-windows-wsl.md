@@ -47,8 +47,8 @@ The initial test attempt with adapter debug enabled inside the executor test fai
 
 - This is live Windows-hosted WSL2 Linux Engine evidence on a local KVM VM. It is not Windows Server 2025 evidence and must not be described as equivalent to GitHub-hosted Windows CI.
 - Docker Desktop for Windows was not installed or tested. This evidence does not certify its CLI path translation or lifecycle behavior.
-- The workflow's separate GitHub-hosted Windows Server WSL2 run is tracked independently; local VM evidence does not make a failing hosted check pass. The maintainer accepts the local Windows 11/WSL2 host route for Issue #9 closure and waives hosted Windows Server evidence.
-- A live macOS run was explicitly waived by the maintainer for Issue #9 closure. Existing macOS CI may execute but is not claimed as current-revision live evidence or as a product release gate waiver.
+- The workflow's separate GitHub-hosted Windows Server WSL2 timeout is tracked in [issue #42](https://github.com/Lephiziel/altruforge/issues/42); local VM evidence does not make that hosted check pass. The maintainer accepts the local Windows 11/WSL2 host route for Issue #9 closure.
+- The maintainer waived a current-revision macOS run as an Issue #9 closure requirement. The CI workflow nevertheless ran it at the current PR head and it passed; this does not certify Docker Desktop or waive MVP-wide release gates.
 - This validates the executor package and its Windows-to-WSL test adapter, not a full Altruforge task-to-Draft-PR scenario.
 - QEMU nested virtualization smoke test intentionally ended by timeout after KVM acceleration initialized; no nested guest OS was installed or booted.
 
