@@ -45,6 +45,27 @@ On that same live GitHub backend/ref, the test also concurrently replayed one cl
 
 Code review found and fixed several fail-closed/race issues: incomplete persisted state could be normalized into an empty state (resetting fencing); user-authored comments could spoof coordinator reply markers; reply recovery searched only the first comment page; reconciliation accepted the first PR when multiple PRs had the same run/task markers; and PR-close events racing publication could leave a closed PR tracked as open. State is now strictly validated, reply recovery paginates and requires a bot-authored exact marker, duplicate matching PRs fail closed, and a matching in-flight PR close uses a lease-bound tombstone that is removed on release/reconciliation. Regression tests cover these cases. The opt-in workflow now serializes events per issue/PR.
 
+### PR #43 follow-up
+
+At revision `d936f8b`, four additional review findings were fixed with regression coverage:
+
+- Ancestry comparison now uses the immutable submitted result commit SHA, not the mutable PR branch. The test asserts the exact SHA-to-SHA comparison request.
+- Successful publication requests persist their normalized request payload. The issue-comment handler replays a matching saved publication after lease consumption, reconciles the reply, and still rejects a replay after the actor is revoked. This is exercised through `ProcessIssueComment` with an authoritative persisted GitHub-state fixture.
+- Publishing a different PR consumes related lease-bound close tombstones along with its reservation; a regression test checks persisted-state validity and confirms a closed PR cannot itself be published.
+- Renewal resets `issued_at` to the authority's current time, keeping a maximum 24-hour renewal within the persisted duration invariant. A regression test advances authority time before renewing for 86400 seconds.
+
+Validation at `d936f8b`:
+
+| Command | Environment | Observed result |
+| --- | --- | --- |
+| `go test ./... -count=1` | Linux x86_64, Go 1.27.4 | Passed all packages. |
+| `go vet ./...` | Linux x86_64, Go 1.27.4 | Passed. |
+| `go test -race ./... -count=1` | Linux x86_64, Go 1.27.4 with CGO | Passed all packages. |
+| `npx --yes markdownlint-cli2@0.23.2 "**/*.md"` | Linux x86_64 | Passed; 0 Markdown issues. |
+| `git diff --check` | Linux x86_64 | Passed. |
+
+These are local regression checks; the live credentialed GitHub CAS experiment was not repeated for this follow-up.
+
 ## Boundaries and remaining verification
 
 - The evidence proves GitHub's actual concurrent non-forced ref behavior, retry path, and listed lease-engine scenarios against a live disposable GitHub ref. New review fixes for malformed state, reply reconciliation, duplicate PR markers, and close/publication races are covered by local tests; issue-comment Actions workflow deployment was not performed or executed in GitHub Actions.
