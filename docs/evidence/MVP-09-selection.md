@@ -3,12 +3,20 @@
 ## Task and revision
 
 - Task: [MVP-09](../tasks/MVP-09.md), [GitHub issue #11](https://github.com/Lephiziel/altruforge/issues/11)
-- Tested source revision: `a9c16b8` (`test(task): cover oldest-first tie breaking`), including implementation commit `f6ccbd6`
+- Branch/PR: `implementation/mvp-09`, [PR #44](https://github.com/Lephiziel/altruforge/pull/44)
+- Tested source revision: `a9c16b813c7957c22412c2bc8cb3279db884e76c` (`test(task): cover oldest-first tie breaking`), including implementation commit `f6ccbd6`
 - Environment: Linux x86_64; `go1.27.4-X:nodwarf5`; GitHub CLI authenticated as the repository owner.
 
 ## Resulting behavior
 
 `internal/task` lists GitHub issues and open PR metadata through `gh`, enforces the pinned project's required/excluded labels, open-issue state, actionable acceptance criteria, active lease/reservation state, and existing harness PR markers. It supports stable oldest-first ordering and bounded injected agent ranking. Before lease acquisition it persists a `task.selected` event describing the selected issue and criteria and records the claim side-effect intent. A lease conflict transitions back to selection and rediscovers candidates within the same three-attempt maximum. Exhausted eligibility persists `no_work`; issue text is never interpreted as policy or executable authority.
+
+## Changes
+
+- `internal/task/` adds the GitHub TaskSource adapter, eligibility and criteria filter, deterministic/ranked selector, coordinator lease claim, and durable run-store event/side-effect integration.
+- `internal/coordinator/engine.go` exposes typed claim-unavailable/contention errors so the selector can safely distinguish reselection cases from fatal or ambiguous failures.
+- `docs/task-selection.md` defines the selection boundary, limits, and integration constraints; `docs/development.md` links the implementation guide.
+- `docs/tasks/MVP-09.md` records acceptance completion and links this handoff. The evidence index links this record.
 
 ## Validation
 
@@ -33,3 +41,7 @@ Fixtures cover include/exclude labels, closed issues, actionable-criteria reject
 ## Dependency handoff
 
 MVP-10 can consume the `Selector` API, persisted `task.selected` event, lease grant, explicit `no_work` result, and injected bounded `Ranker` interface. It must still integrate the selector with run orchestration and the supported agent adapter.
+
+## Review notes
+
+Ranking is deliberately an injected interface: task selection has no authority to start an agent, and MVP-10 owns orchestration. `agent_ranked` fails explicitly unless the caller supplies a ranker; deterministic oldest-first remains independent of agent availability. The live integration call was read-only; lease mutation is covered by deterministic race fixtures and the separately recorded MVP-08 GitHub CAS experiment.
