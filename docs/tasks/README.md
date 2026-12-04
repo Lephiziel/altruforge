@@ -2,7 +2,7 @@
 
 [First MVP tracker](https://github.com/Lephiziel/altruforge/issues/19)
 
-MVP-01 evidence is complete under the maintainer-directed macOS issue waiver. MVP-02 through MVP-07 have landed on upstream `main`. MVP-08 implements an authoritative GitHub lease backend with live CAS evidence; it does not activate the workflow in this repository or integrate lease acquisition into local run orchestration. Other runtime tasks are not implied to be implemented by documentation or CI alone.
+MVP-01 evidence is complete under the maintainer-directed macOS issue waiver. MVP-02 through MVP-09 have landed on upstream `main`. MVP-08 implements an authoritative GitHub lease backend with live CAS evidence; it does not activate the workflow in this repository. MVP-10 orchestration is implemented locally and awaits review; it is not yet part of upstream `main`. Other runtime tasks are not implied to be implemented by documentation or CI alone.
 
 MVP-01 records the tested Linux/Windows Codex boundary and lifecycle evidence. It does not implement the production adapter or certify the executor. MVP-02 establishes a module baseline but does not certify runtime behavior.
 
