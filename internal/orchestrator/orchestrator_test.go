@@ -373,3 +373,61 @@ func TestAgentRecoveryFieldsPersistWithoutCheckpointAndOnError(t *testing.T) {
 		}
 	})
 }
+
+func TestAdapterReturnCancellationIsPersistedBeforeJournalRead(t *testing.T) {
+	cases := []struct {
+		name     string
+		id       string
+		phase    string
+		deadline bool
+	}{
+		{name: "preparer caller cancellation", id: "run_c123456789abcdef0123456789abcdef", phase: "preparer"},
+		{name: "preparer run deadline", id: "run_d123456789abcdef0123456789abcdef", phase: "preparer", deadline: true},
+		{name: "agent caller cancellation", id: "run_e123456789abcdef0123456789abcdef", phase: "agent"},
+		{name: "agent run deadline", id: "run_f123456789abcdef0123456789abcdef", phase: "agent", deadline: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parent, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			o, db, cfg := newHarness(t, tc.id)
+			if tc.deadline {
+				cfg.ProjectTime, cfg.UserTime = time.Second, time.Second
+			}
+			waitForStop := func(ctx context.Context) {
+				if tc.deadline {
+					<-ctx.Done()
+				} else {
+					cancel()
+				}
+			}
+			prepared := Prepared{Workspace: "/tmp/work", Base: "base", Policy: "policy", ExecutorID: "pinned", Data: json.RawMessage(`{}`)}
+			if tc.phase == "preparer" {
+				o.Preparer = prepFunc(func(ctx context.Context, _ Selection, _ json.RawMessage, persist func(Prepared) error) (Prepared, error) {
+					if err := persist(prepared); err != nil {
+						return Prepared{}, err
+					}
+					waitForStop(ctx)
+					return prepared, nil
+				})
+			} else {
+				o.Agent = agentFunc(func(ctx context.Context, _ string, _ Selection, _ Prepared, _ time.Duration) (AgentResult, error) {
+					waitForStop(ctx)
+					return AgentResult{ProviderID: "thread-after-stop", Checkpoint: json.RawMessage(`{"partial":true}`)}, nil
+				})
+			}
+			out, err := o.Start(parent, cfg)
+			expectedState, expectedErr := store.Cancelled, error(context.Canceled)
+			if tc.deadline {
+				expectedState, expectedErr = store.Failed, context.DeadlineExceeded
+			}
+			if !errors.Is(err, expectedErr) || out.Run.State != expectedState {
+				t.Fatalf("adapter race left incorrect outcome: state=%s reason=%s err=%v", out.Run.State, out.Reason, err)
+			}
+			stored, getErr := db.Get(context.Background(), tc.id)
+			if getErr != nil || stored.State != expectedState {
+				t.Fatalf("adapter race left incorrect durable state: state=%s err=%v", stored.State, getErr)
+			}
+		})
+	}
+}

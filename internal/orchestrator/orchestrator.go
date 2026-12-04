@@ -294,6 +294,9 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		if !persistedIdentity {
 			return o.stop(ctx, run, store.Blocked, "preparation_checkpoint_missing", errors.New("preparer did not durably checkpoint executor identity before running commands"))
 		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return o.classify(ctx, run, "preparation_interrupted", ctxErr)
+		}
 		run, err = o.Journal.Get(ctx, run.ID)
 		if err != nil {
 			return Outcome{}, err
@@ -326,6 +329,11 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 	}
 	if agentErr != nil {
 		outcome, stopErr := o.classify(ctx, run, "implementation_failed", agentErr)
+		outcome.Selection = selected
+		return outcome, stopErr
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		outcome, stopErr := o.classify(ctx, run, "implementation_interrupted", ctxErr)
 		outcome.Selection = selected
 		return outcome, stopErr
 	}
