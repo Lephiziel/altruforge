@@ -39,8 +39,7 @@ func (o *Orchestrator) RecoverInterrupted(ctx context.Context, recoveryID string
 	return o.Journal.RecoverInterrupted(ctx, recoveryID)
 }
 
-// Store satisfies Journal; the interface allows deterministic orchestration
-// tests without replacing the real durable-state tests in internal/store.
+// Selector adapts the eligible-task selection boundary.
 type Selector interface {
 	Select(context.Context, SelectionRequest) (Selection, error)
 }
@@ -312,25 +311,23 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 	}
 	remaining := run.RequestedLimit - run.Elapsed - time.Since(interval)
 	result, err := o.Agent.Implement(ctx, run.ID, selected, prepared, remaining)
-	if err != nil {
-		return o.classify(ctx, run, "implementation_failed", err)
-	}
+	agentErr := err
 	if result.ProviderID != "" {
 		prepared.ProviderID = result.ProviderID
 	}
-	if len(result.Checkpoint) > 0 {
-		var data map[string]json.RawMessage
-		if json.Unmarshal(checkpoint, &data) != nil {
-			return Outcome{}, errors.New("prepared checkpoint is invalid")
+	if len(result.Checkpoint) > 0 || result.ProviderID != "" {
+		updatedCheckpoint, persistErr := persistAgentResult(ctx, o.Journal, run.ID, checkpoint, result)
+		if persistErr != nil {
+			outcome, stopErr := o.classify(ctx, run, "agent_checkpoint_failed", persistErr)
+			outcome.Selection = selected
+			return outcome, stopErr
 		}
-		data["agent_checkpoint"] = result.Checkpoint
-		if result.ProviderID != "" {
-			data["provider_ref"], _ = json.Marshal(result.ProviderID)
-		}
-		checkpoint, _ = json.Marshal(data)
-		if err = o.Journal.SaveCheckpoint(ctx, run.ID, checkpoint, eventID("agent-checkpoint")); err != nil {
-			return Outcome{}, fmt.Errorf("persist agent checkpoint: %w", err)
-		}
+		checkpoint = updatedCheckpoint
+	}
+	if agentErr != nil {
+		outcome, stopErr := o.classify(ctx, run, "implementation_failed", agentErr)
+		outcome.Selection = selected
+		return outcome, stopErr
 	}
 	run, err = o.Journal.Get(ctx, run.ID)
 	if err != nil {
@@ -348,11 +345,25 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		return o.stop(ctx, run, store.Failed, "time_budget_exhausted", errors.New("run time budget exhausted"))
 	}
 	verification, err := o.Verifier.Verify(ctx, prepared, remaining)
+	if saveErr := persistVerification(ctx, o.Journal, run.ID, checkpoint, verification); saveErr != nil {
+		outcome, stopErr := o.classify(ctx, run, "verification_checkpoint_failed", saveErr)
+		outcome.Selection, outcome.Verification = selected, verification
+		return outcome, stopErr
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		outcome, stopErr := o.classify(ctx, run, "verification_interrupted", ctxErr)
+		outcome.Selection, outcome.Verification = selected, verification
+		return outcome, stopErr
+	}
 	if err != nil {
-		return o.classify(ctx, run, "verification_failed", err)
+		outcome, stopErr := o.classify(ctx, run, "verification_failed", err)
+		outcome.Selection, outcome.Verification = selected, verification
+		return outcome, stopErr
 	}
 	if !verification.Passed {
-		return o.stop(ctx, run, store.Failed, "verification_failed", errors.New("required verification did not pass"))
+		outcome, stopErr := o.stop(ctx, run, store.Failed, "verification_failed", errors.New("required verification did not pass"))
+		outcome.Selection, outcome.Verification = selected, verification
+		return outcome, stopErr
 	}
 	// MVP-12 owns publication. Keep the durable run resumable at this handoff
 	// boundary rather than claiming a PR or leaving active work running.
@@ -407,6 +418,64 @@ func (o *Orchestrator) classify(ctx context.Context, run store.Run, reason strin
 	}
 	return o.stop(ctx, run, state, reason, err)
 }
+
+func persistAgentResult(ctx context.Context, journal Journal, runID string, checkpoint json.RawMessage, result AgentResult) (json.RawMessage, error) {
+	var data map[string]json.RawMessage
+	if err := json.Unmarshal(checkpoint, &data); err != nil || data == nil {
+		return nil, errors.New("prepared checkpoint is invalid")
+	}
+	if result.ProviderID != "" {
+		data["provider_ref"], _ = json.Marshal(result.ProviderID)
+	}
+	if len(result.Checkpoint) > 0 {
+		var value map[string]json.RawMessage
+		if !json.Valid(result.Checkpoint) || json.Unmarshal(result.Checkpoint, &value) != nil || value == nil {
+			return nil, errors.New("agent recovery checkpoint must be a JSON object")
+		}
+		data["agent_checkpoint"] = result.Checkpoint
+	}
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return nil, fmt.Errorf("encode agent recovery checkpoint: %w", err)
+	}
+	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err = journal.SaveCheckpoint(persistCtx, runID, encoded, eventID("agent-checkpoint")); err != nil {
+		return nil, fmt.Errorf("persist agent recovery checkpoint: %w", err)
+	}
+	return encoded, nil
+}
+
+func persistVerification(ctx context.Context, journal Journal, runID string, checkpoint json.RawMessage, verification Verification) error {
+	var data map[string]json.RawMessage
+	if err := json.Unmarshal(checkpoint, &data); err != nil || data == nil {
+		return errors.New("prepared checkpoint is invalid")
+	}
+	if len(verification.Data) == 0 {
+		verification.Data = json.RawMessage(`null`)
+	} else if !json.Valid(verification.Data) {
+		return errors.New("verification result data is not valid JSON")
+	}
+	value, err := json.Marshal(struct {
+		Passed bool            `json:"passed"`
+		Data   json.RawMessage `json:"data"`
+	}{verification.Passed, verification.Data})
+	if err != nil {
+		return fmt.Errorf("encode verification result: %w", err)
+	}
+	data["verification_result"] = value
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return fmt.Errorf("encode verified run checkpoint: %w", err)
+	}
+	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err = journal.SaveCheckpoint(persistCtx, runID, encoded, eventID("verification-result")); err != nil {
+		return fmt.Errorf("persist verification result: %w", err)
+	}
+	return nil
+}
+
 func eventID(prefix string) string {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {

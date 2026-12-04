@@ -88,6 +88,9 @@ func TestStartCompletesBoundedFlowAndPersistsHandoffCheckpoint(t *testing.T) {
 	if len(checkpoint["selection"]) == 0 || len(checkpoint["agent_checkpoint"]) == 0 || len(checkpoint["executor_identity"]) == 0 {
 		t.Fatalf("incomplete durable checkpoint: %s", out.Run.Checkpoint)
 	}
+	if len(checkpoint["verification_result"]) == 0 {
+		t.Fatalf("verification result not persisted: %s", out.Run.Checkpoint)
+	}
 	events, err := db.Events(ctx, id, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -248,11 +251,15 @@ func TestFailedVerificationNeverReportsSuccessfulHandoff(t *testing.T) {
 	const id = "run_4123456789abcdef0123456789abcdef"
 	o, _, cfg := newHarness(t, id)
 	o.Verifier = verifyFunc(func(context.Context, Prepared, time.Duration) (Verification, error) {
-		return Verification{Passed: false}, nil
+		return Verification{Passed: false, Data: json.RawMessage(`{"diagnostic":"missing required test"}`)}, nil
 	})
 	out, err := o.Start(ctx, cfg)
-	if err == nil || out.Run.State != store.Failed || out.Reason != "verification_failed" {
+	if err == nil || out.Run.State != store.Failed || out.Reason != "verification_failed" || string(out.Verification.Data) != `{"diagnostic":"missing required test"}` {
 		t.Fatalf("failed verification outcome wrong: %+v %v", out, err)
+	}
+	var checkpoint map[string]json.RawMessage
+	if err = json.Unmarshal(out.Run.Checkpoint, &checkpoint); err != nil || len(checkpoint["verification_result"]) == 0 {
+		t.Fatalf("failed verification result not durable: %s err=%v", out.Run.Checkpoint, err)
 	}
 }
 
@@ -286,4 +293,83 @@ func TestCancellationPersistsCancelledOutcome(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || out.Run.State != store.Cancelled {
 		t.Fatalf("cancellation was not persisted: outcome=%+v err=%v", out, err)
 	}
+}
+
+func TestVerifierCancellationRacePersistsCancelledState(t *testing.T) {
+	parent, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	const id = "run_8123456789abcdef0123456789abcdef"
+	o, db, cfg := newHarness(t, id)
+	o.Verifier = verifyFunc(func(context.Context, Prepared, time.Duration) (Verification, error) {
+		cancel()
+		return Verification{Passed: true, Data: json.RawMessage(`{"diagnostic":"completed-at-cancel"}`)}, nil
+	})
+	out, err := o.Start(parent, cfg)
+	if !errors.Is(err, context.Canceled) || out.Run.State != store.Cancelled || !out.Verification.Passed {
+		t.Fatalf("verification cancellation race was misclassified: outcome=%+v err=%v", out, err)
+	}
+	stored, err := db.Get(context.Background(), id)
+	if err != nil || stored.State != store.Cancelled {
+		t.Fatalf("cancelled outcome was not durable: run=%+v err=%v", stored, err)
+	}
+}
+
+func TestVerifierDeadlineRacePersistsFailedState(t *testing.T) {
+	const id = "run_9123456789abcdef0123456789abcdef"
+	o, db, cfg := newHarness(t, id)
+	cfg.ProjectTime, cfg.UserTime = time.Second, time.Second
+	o.Verifier = verifyFunc(func(ctx context.Context, _ Prepared, _ time.Duration) (Verification, error) {
+		<-ctx.Done()
+		return Verification{Passed: true, Data: json.RawMessage(`{"diagnostic":"finished-after-deadline"}`)}, nil
+	})
+	out, err := o.Start(context.Background(), cfg)
+	if !errors.Is(err, context.DeadlineExceeded) || out.Run.State != store.Failed || out.Reason != "time_budget_exhausted" || !out.Verification.Passed {
+		t.Fatalf("verification deadline race was misclassified: outcome=%+v err=%v", out, err)
+	}
+	stored, err := db.Get(context.Background(), id)
+	if err != nil || stored.State != store.Failed {
+		t.Fatalf("deadline outcome was not durable: run=%+v err=%v", stored, err)
+	}
+}
+
+func TestAgentRecoveryFieldsPersistWithoutCheckpointAndOnError(t *testing.T) {
+	t.Run("provider reference only", func(t *testing.T) {
+		const id = "run_a123456789abcdef0123456789abcdef"
+		o, _, cfg := newHarness(t, id)
+		o.Agent = agentFunc(func(context.Context, string, Selection, Prepared, time.Duration) (AgentResult, error) {
+			return AgentResult{ProviderID: "provider-thread-only"}, nil
+		})
+		out, err := o.Start(context.Background(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var checkpoint map[string]json.RawMessage
+		if err = json.Unmarshal(out.Run.Checkpoint, &checkpoint); err != nil {
+			t.Fatal(err)
+		}
+		var provider string
+		if err = json.Unmarshal(checkpoint["provider_ref"], &provider); err != nil || provider != "provider-thread-only" {
+			t.Fatalf("provider reference lost: %q err=%v checkpoint=%s", provider, err, out.Run.Checkpoint)
+		}
+	})
+	t.Run("partial recovery on adapter error", func(t *testing.T) {
+		const id = "run_b123456789abcdef0123456789abcdef"
+		o, _, cfg := newHarness(t, id)
+		o.Agent = agentFunc(func(context.Context, string, Selection, Prepared, time.Duration) (AgentResult, error) {
+			return AgentResult{ProviderID: "provider-after-timeout", Checkpoint: json.RawMessage(`{"turn":"recoverable"}`)}, context.DeadlineExceeded
+		})
+		out, err := o.Start(context.Background(), cfg)
+		if !errors.Is(err, context.DeadlineExceeded) || out.Run.State != store.Paused {
+			t.Fatalf("adapter timeout outcome=%+v err=%v", out, err)
+		}
+		var checkpoint map[string]json.RawMessage
+		if err = json.Unmarshal(out.Run.Checkpoint, &checkpoint); err != nil {
+			t.Fatal(err)
+		}
+		var provider string
+		var agentCheckpoint map[string]string
+		if json.Unmarshal(checkpoint["provider_ref"], &provider) != nil || provider != "provider-after-timeout" || json.Unmarshal(checkpoint["agent_checkpoint"], &agentCheckpoint) != nil || agentCheckpoint["turn"] != "recoverable" {
+			t.Fatalf("partial recovery result lost: %s", out.Run.Checkpoint)
+		}
+	})
 }

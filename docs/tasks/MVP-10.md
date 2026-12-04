@@ -47,13 +47,14 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - A selected task and lease are checkpointed before preparation. The preparer must persist the resolved base, policy, workspace, and immutable executor identity through the supplied callback before it executes project-controlled commands. Agent checkpoints and opaque provider references are persisted without credentials.
 - Resume is opt-in. It requires a paused run, unchanged effective limits, a caller-supplied validator for the current lease generation/base/policy/provider/executor, and the persisted original task. The selector is never called on resume. `CrashGap` lets the caller conservatively charge time that cannot be recovered across process death.
 - `Orchestrator.RecoverInterrupted` exposes the store's durable startup recovery; callers must run it before explicitly resuming work left active by a dead process.
+- Agent provider references and partial recovery checkpoints are durably saved even when the adapter also returns an error. Verification results and diagnostic data are checkpointed before final classification, including when cancellation/deadline races the verifier return.
 - Auth/quota/capability failures block; deadline exhaustion fails; caller cancellation cancels; other recoverable interruption pauses. Outcomes retain the selected task/checkpoint. Passing verification pauses at `verification_complete_publication_pending`; MVP-12 owns publication, and this code does not claim a PR exists.
 
 ### Validation
 
 | Command or scenario | Environment | Observed result |
 | --- | --- | --- |
-| `go test ./internal/orchestrator -count=1 -v` | Linux amd64, local Go toolchain | PASS: successful bounded lifecycle, stricter limits, durable event/checkpoint ordering, crash recovery and explicit same-task resume without reselection, stale identity block, authentication block, verification failure, deadline exhaustion, and cancellation |
+| `go test ./internal/orchestrator -count=1 -v` | Linux amd64, local Go toolchain | PASS: successful bounded lifecycle, stricter limits, durable event/checkpoint ordering, crash recovery and explicit same-task resume without reselection, stale identity block, authentication block, verification failure, deadline exhaustion, cancellation, provider-reference-only recovery, partial agent recovery after error, and verification cancellation/deadline races |
 | `go test ./internal/task ./internal/store -count=1` | Linux amd64, local Go toolchain | PASS |
 | `go test ./...` | Linux amd64, local Go toolchain | PASS |
 | `go test -race ./...` | Linux amd64, local Go toolchain | PASS |
@@ -77,4 +78,4 @@ MVP-11 can consume the bounded verified-workspace lifecycle and its persisted ou
 
 ### Review notes
 
-No schema or public contract change was required. The orchestration layer fails closed when any required adapter or resume validator is absent.
+No schema or public contract change was required. The orchestration layer fails closed when any required adapter or resume validator is absent. PR review regression findings for verifier cancellation/deadline races, agent recovery data retention, and durable verification results were addressed with real-SQLite regression tests.
