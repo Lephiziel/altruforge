@@ -23,3 +23,5 @@ A report identifies the run, outcome, repository, task when selected, immutable 
 Artifact hashes and commit references make evidence traceable, not inherently trustworthy. A contributor controls their local machine. The project independently verifies the result and binds its status to the reviewed commit.
 
 Schema validation alone cannot prove that a command ran, that a lease is current, or that a report came from a trusted verifier.
+
+Every terminal or paused run receives a schema-valid local report, including blocked, failed, cancelled, and no-work outcomes. Missing check evidence is represented by a null exit code and cannot satisfy a required check. If usage cannot be measured, reports MUST set `available` to false and token count and source to null. Reports remain contributor-controlled; trusted project CI independently verifies the immutable result commit and policy.

@@ -17,7 +17,7 @@ npx --yes markdownlint-cli2@0.23.2 "**/*.md"
 python -m pip install -r .github/requirements-docs.txt
 check-jsonschema --check-metaschema spec/schemas/*.schema.json
 check-jsonschema --schemafile spec/schemas/project.schema.json examples/project.yaml .altruforge/project.yaml
-check-jsonschema --schemafile spec/schemas/run-report.schema.json examples/run-report.json
+check-jsonschema --schemafile spec/schemas/run-report.schema.json examples/run-report*.json
 check-jsonschema --schemafile spec/schemas/event.schema.json examples/event.json
 check-jsonschema --schemafile spec/schemas/task-lease.schema.json examples/task-lease.json
 ```

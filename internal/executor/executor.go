@@ -124,6 +124,22 @@ func PrepareWorkspace(parent string) (*Workspace, error) {
 	return &Workspace{path: path}, nil
 }
 
+// OpenWorkspace attaches to an existing project workspace after rejecting
+// symlinked roots. The caller must identify the pinned run workspace.
+func OpenWorkspace(path string) (*Workspace, error) {
+	if path == "" {
+		return nil, errors.New("workspace path is required")
+	}
+	if err := validateWorkspace(path); err != nil {
+		return nil, fmt.Errorf("validate project workspace: %w", err)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	return &Workspace{path: abs}, nil
+}
+
 // Resolve pulls the configured image if needed and requires a registry digest
 // for the requested platform before any project command can start. For an
 // allow-list it also pins the Squid egress-filter image.

@@ -1,0 +1,161 @@
+package verify
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/Lephiziel/altruforge/internal/executor"
+	"github.com/Lephiziel/altruforge/internal/manifest"
+	"github.com/Lephiziel/altruforge/internal/orchestrator"
+	"github.com/Lephiziel/altruforge/internal/store"
+)
+
+type runnerFunc func(context.Context, []string, time.Duration) (int, bool, error)
+
+func (f runnerFunc) Run(c context.Context, a []string, d time.Duration) (int, bool, error) {
+	return f(c, a, d)
+}
+
+type pathsFunc func(context.Context) ([]string, error)
+
+func (f pathsFunc) Paths(c context.Context) ([]string, error) { return f(c) }
+
+type reviewerFunc func(context.Context, ReviewInput) (ReviewResult, error)
+
+func (f reviewerFunc) Review(c context.Context, i ReviewInput) (ReviewResult, error) { return f(c, i) }
+
+func TestChecksFailurePreventsReview(t *testing.T) {
+	called := false
+	v := testVerifier()
+	v.Runner = runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) { return 1, false, nil })
+	v.Review = reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) {
+		called = true
+		return ReviewResult{Summary: "ok"}, nil
+	})
+	r, e := v.Verify(context.Background(), time.Second)
+	if e != nil || r.Passed || called || r.Reason == "" {
+		t.Fatalf("required failure not blocked: %+v %v", r, e)
+	}
+}
+func TestPolicyRejectsOutOfScopeAndVerifierChanges(t *testing.T) {
+	for _, p := range []string{"docs/a.md", "internal/verify/verify.go", "internal/orchestrator/orchestrator.go", "internal/agent/codex/reviewer.go"} {
+		v := testVerifier()
+		v.Paths = pathsFunc(func(context.Context) ([]string, error) { return []string{p}, nil })
+		v.Runner = runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) {
+			t.Fatal("ran out-of-policy command")
+			return 0, false, nil
+		})
+		r, e := v.Verify(context.Background(), time.Second)
+		if e != nil || r.Passed || r.Reason == "" {
+			t.Fatalf("accepted %s: %+v %v", p, r, e)
+		}
+	}
+}
+func TestReviewBlockAndErrorFailClosed(t *testing.T) {
+	v := testVerifier()
+	v.Review = reviewerFunc(func(_ context.Context, i ReviewInput) (ReviewResult, error) {
+		if i.Task != "task" || i.Diff != "patch" || len(i.Evidence) != 1 || i.Base == "" || i.PolicySHA == "" {
+			t.Fatalf("incomplete review context: %+v", i)
+		}
+		return ReviewResult{Blocked: true, Summary: "finding"}, nil
+	})
+	r, e := v.Verify(context.Background(), time.Second)
+	if e != nil || r.Passed || r.Reason == "" {
+		t.Fatalf("review block ignored: %+v %v", r, e)
+	}
+	v.Review = reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) { return ReviewResult{}, errors.New("offline") })
+	if _, e = v.Verify(context.Background(), time.Second); e == nil {
+		t.Fatal("review error must fail closed")
+	}
+}
+func TestMissingEvidenceAndZeroChecksFailClosed(t *testing.T) {
+	v := testVerifier()
+	v.Runner = runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) {
+		return 0, false, errors.New("no observed result")
+	})
+	r, e := v.Verify(context.Background(), time.Second)
+	if e != nil || r.Passed || r.Checks[0].ExitCode != nil {
+		t.Fatalf("missing evidence accepted: %+v %v", r, e)
+	}
+	v.Checks = nil
+	if _, e = v.Verify(context.Background(), time.Second); e == nil {
+		t.Fatal("empty check set accepted")
+	}
+}
+func TestOrchestratorAdapterCarriesStructuredGate(t *testing.T) {
+	a := OrchestratorAdapter{Build: func(context.Context, orchestrator.Prepared) (Verifier, error) { return testVerifier(), nil }}
+	r, e := a.Verify(context.Background(), orchestrator.Prepared{}, time.Second)
+	if e != nil || !r.Passed || !json.Valid(r.Data) {
+		t.Fatalf("adapter lost gate: %+v %v", r, e)
+	}
+}
+func TestGenerateReportsForAllNonHandoffStatuses(t *testing.T) {
+	now := time.Now().UTC()
+	task := "github:org/repo#7"
+	base := "1111111111111111111111111111111111111111"
+	sha := "2222222222222222222222222222222222222222"
+	lease := 1
+	for _, state := range []store.State{store.Paused, store.NoWork, store.Blocked, store.Failed, store.Cancelled} {
+		r := store.Run{ID: "run_00000000000000000000000000000000", State: state, CreatedAt: now, UpdatedAt: now}
+		m := ReportMetadata{Repository: "org/repo", TaskID: &task, BaseSHA: base, PolicyDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", ResultSHA: &sha, LeaseGeneration: &lease, Limitations: []string{}}
+		if state == store.NoWork {
+			m.TaskID = nil
+		}
+		got, e := GenerateReport(r, m)
+		if e != nil {
+			t.Fatalf("%s: %v", state, e)
+		}
+		if _, e = got.MarshalValidated(); e != nil {
+			t.Fatal(e)
+		}
+	}
+}
+func TestGenerateAwaitingReviewRequiresStoredGate(t *testing.T) {
+	now := time.Now().UTC()
+	sha := "2222222222222222222222222222222222222222"
+	task := "github:org/repo#7"
+	lease := 1
+	cp := json.RawMessage(`{"verification_result":{"passed":true,"data":{"passed":true,"checks":[{"id":"unit","required":true,"exit_code":0,"timed_out":false,"passed":true}],"review":{"blocked":false,"summary":"reviewed"}}}}`)
+	r := store.Run{ID: "run_00000000000000000000000000000000", State: store.AwaitingReview, CreatedAt: now, UpdatedAt: now, Checkpoint: cp}
+	m := ReportMetadata{Repository: "org/repo", TaskID: &task, BaseSHA: "1111111111111111111111111111111111111111", ResultSHA: &sha, PolicyDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", LeaseGeneration: &lease, PullRequest: &PullRequestReport{URL: "https://github.com/org/repo/pull/7", Number: 7, Draft: true, HeadSHA: sha, UpstreamChecks: "pending"}, Limitations: []string{}, Execution: &ExecutionReport{ImageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Platform: "linux/amd64"}}
+	if _, e := GenerateReport(r, m); e != nil {
+		t.Fatal(e)
+	}
+	r.Checkpoint = json.RawMessage(`{}`)
+	if _, e := GenerateReport(r, m); e == nil {
+		t.Fatal("unverified run generated successful handoff")
+	}
+}
+func TestDockerIntegrationExecutorRunner(t *testing.T) {
+	if os.Getenv("ALTRUFORGE_DOCKER_INTEGRATION") != "1" {
+		t.Skip("set ALTRUFORGE_DOCKER_INTEGRATION=1 for live Docker test")
+	}
+	ex := executor.Executor{Docker: os.Getenv("ALTRUFORGE_DOCKER_CLI")}
+	policy := manifest.Execution{Backend: "docker", Image: "busybox:1.36.1", Platform: "linux/" + runtime.GOARCH, Network: manifest.Network{Mode: "deny", AllowHosts: []string{}}, CPUs: .5, MemoryMB: 512}
+	prepared, e := ex.Prepare(context.Background(), policy, func(context.Context, executor.Identity) error { return nil })
+	if e != nil {
+		t.Fatal(e)
+	}
+	w, e := executor.PrepareWorkspace(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer w.Cleanup()
+	r := ExecutorRunner{Executor: ex, Workspace: w, Prepared: prepared}
+	code, to, e := r.Run(context.Background(), []string{"sh", "-c", "printf integration-check"}, 30*time.Second)
+	if e != nil || code != 0 || to {
+		t.Fatalf("pass result: %d %v %v", code, to, e)
+	}
+	code, to, e = r.Run(context.Background(), []string{"sh", "-c", "exit 17"}, 30*time.Second)
+	if e != nil || code != 17 || to {
+		t.Fatalf("failure result: %d %v %v", code, to, e)
+	}
+}
+func testVerifier() Verifier {
+	return Verifier{RunID: "run_0123456789abcdef0123456789abcdef", Workspace: "/tmp/work", Task: "task", Base: "1111111111111111111111111111111111111111", PolicySHA: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Policy: manifest.PathPolicy{AllowedPaths: []string{"src/**"}, DeniedPaths: []string{"**/secret*"}}, Checks: []manifest.Check{{ID: "unit", Argv: []string{"test"}, TimeoutSeconds: 3, Required: true}}, Runner: runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) { return 0, false, nil }), Paths: pathsFunc(func(context.Context) ([]string, error) { return []string{"src/main.go"}, nil }), Diff: func(context.Context) (string, error) { return "patch", nil }, Review: reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) { return ReviewResult{Summary: "passed"}, nil })}
+}
