@@ -107,6 +107,20 @@ func TestStartCompletesBoundedFlowAndPersistsHandoffCheckpoint(t *testing.T) {
 	}
 }
 
+func TestNoWorkIsDurablyTerminal(t *testing.T) {
+	ctx := context.Background()
+	const id = "run_0123456789abcdef0123456789abcdee"
+	o, _, cfg := newHarness(t, id)
+	o.Selector = selectorFunc(func(context.Context, SelectionRequest) (Selection, error) { return Selection{NoWork: true}, nil })
+	out, e := o.Start(ctx, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if out.Run.State != store.NoWork || out.Reason != "no_work" || out.Run.Attempts != 0 {
+		t.Fatalf("invalid no-work outcome: %+v", out)
+	}
+}
+
 func TestResumeKeepsSameTaskAndRevalidatesBeforeImplementation(t *testing.T) {
 	ctx := context.Background()
 	const id = "run_1123456789abcdef0123456789abcdef"

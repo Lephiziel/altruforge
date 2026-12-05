@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Lephiziel/altruforge/internal/store"
+	"github.com/Lephiziel/altruforge/internal/verify"
 )
 
 type memoryCheckpoints struct {
@@ -32,6 +33,7 @@ type fakeClient struct {
 	failed   chan error
 	thread   string
 	status   string
+	message  string
 	profile  string
 	resumed  bool
 	calls    []string
@@ -39,7 +41,7 @@ type fakeClient struct {
 }
 
 func newFake() *fakeClient {
-	return &fakeClient{notes: make(chan rpcMessage, 8), failed: make(chan error, 1), thread: "thr_test_01", status: "completed", profile: "workspace-only"}
+	return &fakeClient{notes: make(chan rpcMessage, 8), failed: make(chan error, 1), thread: "thr_test_01", status: "completed", profile: "workspace-only", message: "safe reply"}
 }
 func (f *fakeClient) notifications() <-chan rpcMessage { return f.notes }
 func (f *fakeClient) failures() <-chan error           { return f.failed }
@@ -58,7 +60,8 @@ func (f *fakeClient) call(_ context.Context, method string, _ any) (json.RawMess
 		if f.holdTurn {
 			return json.RawMessage(`{"turn":{"id":"turn_test_01"}}`), nil
 		}
-		f.notes <- rpcMessage{Method: "item/agentMessage/delta", Params: json.RawMessage(`{"delta":"safe reply"}`)}
+		msg, _ := json.Marshal(f.message)
+		f.notes <- rpcMessage{Method: "item/agentMessage/delta", Params: json.RawMessage(`{"delta":` + string(msg) + `}`)}
 		f.notes <- rpcMessage{Method: "turn/completed", Params: json.RawMessage(`{"threadId":"` + f.thread + `","turn":{"id":"turn_test_01","status":"` + f.status + `"}}`)}
 		return json.RawMessage(`{"turn":{"id":"turn_test_01"}}`), nil
 	case "turn/interrupt":
@@ -101,6 +104,53 @@ func testAgent(f *fakeClient, cp CheckpointWriter) *Agent {
 }
 func testRequest() Request {
 	return Request{RunID: "run_0123456789abcdef0123456789abcdef", WorkDir: "/workspace", Prompt: "do task", Budget: time.Second}
+}
+
+func TestReviewerStartsFreshThreadAndKeepsSeparateCheckpoint(t *testing.T) {
+	ctx := context.Background()
+	s, e := store.Open(":memory:")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	const id = "run_0123456789abcdef0123456789abcdef"
+	if _, e = s.Create(ctx, id, time.Minute); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.SaveCheckpoint(ctx, id, json.RawMessage(`{"codex_thread_id":"thr_implementation"}`), "impl-thread"); e != nil {
+		t.Fatal(e)
+	}
+	f := newFake()
+	f.message = `{"blocked":false,"summary":"No blocking findings."}`
+	a := testAgent(f, &memoryCheckpoints{})
+	reviewDir := ""
+	a.StartServer = func(_ context.Context, _ string, dir string) (client, func(), error) {
+		reviewDir = dir
+		files, e := os.ReadDir(dir)
+		if e != nil || len(files) != 0 {
+			t.Fatalf("review workspace not isolated: %v %v", files, e)
+		}
+		return f, func() {}, nil
+	}
+	r, err := (Reviewer{Agent: a, Store: s, Budget: time.Second}).Review(ctx, verify.ReviewInput{RunID: id, Workspace: "/implementation", Task: "Fix it", Diff: "patch", Base: "1111111111111111111111111111111111111111", PolicySHA: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
+	if err != nil || r.Blocked || r.Summary == "" {
+		t.Fatalf("review failed: %+v %v", r, err)
+	}
+	if contains(f.calls, "thread/resume") || !contains(f.calls, "thread/start") || reviewDir == "" {
+		t.Fatalf("review did not start a fresh session: %v", f.calls)
+	}
+	run, e := s.Get(ctx, id)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var cp map[string]json.RawMessage
+	if json.Unmarshal(run.Checkpoint, &cp) != nil || len(cp["review_thread_id"]) == 0 || string(cp["codex_thread_id"]) != `"thr_implementation"` {
+		t.Fatalf("review checkpoint overwrote implementation: %s", run.Checkpoint)
+	}
+	effects, e := s.SideEffects(ctx, id)
+	if e != nil || len(effects) != 1 || effects[0].Status != "complete" {
+		t.Fatalf("review side effect not durable: %+v %v", effects, e)
+	}
 }
 
 func TestAgentContractFixture(t *testing.T) {
