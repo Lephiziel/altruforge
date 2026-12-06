@@ -13,26 +13,27 @@ import (
 )
 
 type Report struct {
-	SchemaVersion   string             `json:"schema_version"`
-	RunID           string             `json:"run_id"`
-	Status          string             `json:"status"`
-	Repository      string             `json:"repository"`
-	TaskID          *string            `json:"task_id"`
-	StartedAt       time.Time          `json:"started_at"`
-	FinishedAt      time.Time          `json:"finished_at"`
-	BaseSHA         string             `json:"base_sha"`
-	ResultSHA       *string            `json:"result_sha"`
-	PolicyDigest    string             `json:"policy_digest"`
-	Attempts        int                `json:"attempts"`
-	ElapsedSeconds  float64            `json:"elapsed_seconds"`
-	LeaseGeneration *int               `json:"lease_generation"`
-	Execution       *ExecutionReport   `json:"execution"`
-	Checks          []CheckResult      `json:"checks"`
-	Review          ReviewReport       `json:"review"`
-	PullRequest     *PullRequestReport `json:"pull_request"`
-	Usage           UsageReport        `json:"usage"`
-	Summary         string             `json:"summary"`
-	Limitations     []string           `json:"limitations"`
+	SchemaVersion    string             `json:"schema_version"`
+	RunID            string             `json:"run_id"`
+	Status           string             `json:"status"`
+	Repository       string             `json:"repository"`
+	TaskID           *string            `json:"task_id"`
+	StartedAt        time.Time          `json:"started_at"`
+	FinishedAt       time.Time          `json:"finished_at"`
+	BaseSHA          string             `json:"base_sha"`
+	ResultSHA        *string            `json:"result_sha"`
+	ResultTreeDigest *string            `json:"result_tree_digest"`
+	PolicyDigest     string             `json:"policy_digest"`
+	Attempts         int                `json:"attempts"`
+	ElapsedSeconds   float64            `json:"elapsed_seconds"`
+	LeaseGeneration  *int               `json:"lease_generation"`
+	Execution        *ExecutionReport   `json:"execution"`
+	Checks           []CheckResult      `json:"checks"`
+	Review           ReviewReport       `json:"review"`
+	PullRequest      *PullRequestReport `json:"pull_request"`
+	Usage            UsageReport        `json:"usage"`
+	Summary          string             `json:"summary"`
+	Limitations      []string           `json:"limitations"`
 }
 type ExecutionReport struct {
 	ImageDigest string `json:"image_digest"`
@@ -55,16 +56,17 @@ type UsageReport struct {
 	Source      *string `json:"source"`
 }
 type ReportMetadata struct {
-	Repository      string
-	TaskID          *string
-	BaseSHA         string
-	ResultSHA       *string
-	PolicyDigest    string
-	LeaseGeneration *int
-	Execution       *ExecutionReport
-	PullRequest     *PullRequestReport
-	Summary         string
-	Limitations     []string
+	Repository       string
+	TaskID           *string
+	BaseSHA          string
+	ResultSHA        *string
+	ResultTreeDigest *string
+	PolicyDigest     string
+	LeaseGeneration  *int
+	Execution        *ExecutionReport
+	PullRequest      *PullRequestReport
+	Summary          string
+	Limitations      []string
 }
 
 var (
@@ -86,13 +88,14 @@ func GenerateReport(run store.Run, m ReportMetadata) (Report, error) {
 	if run.State == store.NoWork {
 		m.TaskID = nil
 		m.ResultSHA = nil
+		m.ResultTreeDigest = nil
 		m.PullRequest = nil
 		m.LeaseGeneration = nil
 	}
 	if len(m.PolicyDigest) == 64 && strings.Trim(m.PolicyDigest, "0123456789abcdef") == "" {
 		m.PolicyDigest = "sha256:" + m.PolicyDigest
 	}
-	r := Report{SchemaVersion: "0.1", RunID: run.ID, Status: string(run.State), Repository: m.Repository, TaskID: m.TaskID, StartedAt: run.CreatedAt.UTC(), FinishedAt: run.UpdatedAt.UTC(), BaseSHA: m.BaseSHA, ResultSHA: m.ResultSHA, PolicyDigest: m.PolicyDigest, Attempts: run.Attempts, ElapsedSeconds: run.Elapsed.Seconds(), LeaseGeneration: m.LeaseGeneration, Execution: m.Execution, Checks: []CheckResult{}, Review: ReviewReport{Status: "not_run", Summary: "Independent review was not run."}, PullRequest: m.PullRequest, Usage: UsageReport{Available: false}, Summary: m.Summary, Limitations: append([]string{}, m.Limitations...)}
+	r := Report{SchemaVersion: "0.1", RunID: run.ID, Status: string(run.State), Repository: m.Repository, TaskID: m.TaskID, StartedAt: run.CreatedAt.UTC(), FinishedAt: run.UpdatedAt.UTC(), BaseSHA: m.BaseSHA, ResultSHA: m.ResultSHA, ResultTreeDigest: m.ResultTreeDigest, PolicyDigest: m.PolicyDigest, Attempts: run.Attempts, ElapsedSeconds: run.Elapsed.Seconds(), LeaseGeneration: m.LeaseGeneration, Execution: m.Execution, Checks: []CheckResult{}, Review: ReviewReport{Status: "not_run", Summary: "Independent review was not run."}, PullRequest: m.PullRequest, Usage: UsageReport{Available: false}, Summary: m.Summary, Limitations: append([]string{}, m.Limitations...)}
 	if r.Summary == "" {
 		r.Summary = "Run ended with status " + r.Status + "."
 	}
@@ -105,14 +108,30 @@ func GenerateReport(run store.Run, m ReportMetadata) (Report, error) {
 			var v struct {
 				Passed bool `json:"passed"`
 				Data   struct {
-					Passed bool          `json:"passed"`
-					Checks []CheckResult `json:"checks"`
-					Review ReviewResult  `json:"review"`
+					Passed              bool          `json:"passed"`
+					BaseSHA             string        `json:"base_sha"`
+					PolicySHA           string        `json:"policy_sha"`
+					CandidateSHA        string        `json:"candidate_sha"`
+					CandidateTreeDigest string        `json:"candidate_tree_digest"`
+					Checks              []CheckResult `json:"checks"`
+					Review              ReviewResult  `json:"review"`
 				} `json:"data"`
 			}
 			if json.Unmarshal(cp.Verification, &v) == nil {
 				gateOK = v.Passed && v.Data.Passed
 				r.Checks = append([]CheckResult{}, v.Data.Checks...)
+				if run.State == store.AwaitingReview {
+					expectedPolicy := m.PolicyDigest
+					if !strings.HasPrefix(expectedPolicy, "sha256:") {
+						expectedPolicy = "sha256:" + expectedPolicy
+					}
+					if v.Data.BaseSHA != m.BaseSHA || v.Data.PolicySHA != expectedPolicy ||
+						m.ResultSHA == nil || v.Data.CandidateSHA != *m.ResultSHA ||
+						v.Data.CandidateTreeDigest == "" || m.ResultTreeDigest == nil ||
+						v.Data.CandidateTreeDigest != *m.ResultTreeDigest {
+						gateOK = false
+					}
+				}
 				if v.Data.Review.Summary != "" {
 					status := "passed"
 					if v.Data.Review.Blocked {
@@ -146,6 +165,9 @@ func (r Report) MarshalValidated() ([]byte, error) {
 	if r.ResultSHA != nil && !shaRE.MatchString(*r.ResultSHA) {
 		return nil, errors.New("invalid result SHA")
 	}
+	if r.ResultTreeDigest != nil && !digestRE.MatchString(*r.ResultTreeDigest) {
+		return nil, errors.New("invalid result tree digest")
+	}
 	if r.LeaseGeneration != nil && *r.LeaseGeneration < 1 {
 		return nil, errors.New("invalid lease generation")
 	}
@@ -160,7 +182,7 @@ func (r Report) MarshalValidated() ([]byte, error) {
 		if e != nil || !u.IsAbs() || r.PullRequest.Number < 1 || !r.PullRequest.Draft || !shaRE.MatchString(r.PullRequest.HeadSHA) || !oneOf(r.PullRequest.UpstreamChecks, "pending", "passed", "failed", "unknown") {
 			return nil, errors.New("invalid pull request evidence")
 		}
-		if r.ResultSHA == nil || *r.ResultSHA != r.PullRequest.HeadSHA {
+		if r.ResultSHA == nil || *r.ResultSHA != r.PullRequest.HeadSHA || r.ResultTreeDigest == nil {
 			return nil, errors.New("pull request head must match immutable result SHA")
 		}
 	}
@@ -179,7 +201,7 @@ func (r Report) MarshalValidated() ([]byte, error) {
 		return nil, errors.New("invalid review status")
 	}
 	if r.Status == "awaiting_review" {
-		if r.TaskID == nil || r.ResultSHA == nil || r.LeaseGeneration == nil || r.PullRequest == nil || r.Review.Status != "passed" || len(r.Checks) == 0 {
+		if r.TaskID == nil || r.ResultSHA == nil || r.ResultTreeDigest == nil || r.LeaseGeneration == nil || r.PullRequest == nil || r.Review.Status != "passed" || len(r.Checks) == 0 {
 			return nil, errors.New("awaiting_review lacks handoff evidence")
 		}
 		for _, c := range r.Checks {
@@ -188,7 +210,7 @@ func (r Report) MarshalValidated() ([]byte, error) {
 			}
 		}
 	}
-	if r.Status == "no_work" && (r.TaskID != nil || r.ResultSHA != nil || r.PullRequest != nil) {
+	if r.Status == "no_work" && (r.TaskID != nil || r.ResultSHA != nil || r.ResultTreeDigest != nil || r.PullRequest != nil) {
 		return nil, errors.New("no_work cannot identify a task, result, or PR")
 	}
 	for _, s := range r.Limitations {

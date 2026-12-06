@@ -41,17 +41,16 @@ func (r ExecutorRunner) Run(ctx context.Context, argv []string, d time.Duration)
 	return got.ExitCode, got.TimedOut || errors.Is(c.Err(), context.DeadlineExceeded), err
 }
 
-type ChangedPaths interface {
-	Paths(context.Context) ([]string, error)
-}
 type ReviewInput struct {
-	RunID     string
-	Workspace string
-	Task      string
-	Diff      string
-	Evidence  []CheckResult
-	Base      string
-	PolicySHA string
+	RunID        string
+	Workspace    string
+	Task         string
+	Diff         string
+	CandidateSHA string
+	TreeDigest   string
+	Evidence     []CheckResult
+	Base         string
+	PolicySHA    string
 }
 type ReviewResult struct {
 	Blocked bool   `json:"blocked"`
@@ -69,41 +68,52 @@ type Verifier struct {
 	Policy    manifest.PathPolicy
 	Checks    []manifest.Check
 	Runner    CommandRunner
-	Paths     ChangedPaths
-	Diff      func(context.Context) (string, error)
+	Source    Snapshotter
 	Review    IndependentReviewer
 }
 type Result struct {
-	Passed bool          `json:"passed"`
-	Checks []CheckResult `json:"checks"`
-	Review ReviewResult  `json:"review"`
-	Paths  []string      `json:"changed_paths"`
-	Reason string        `json:"reason,omitempty"`
+	Passed              bool          `json:"passed"`
+	BaseSHA             string        `json:"base_sha"`
+	PolicySHA           string        `json:"policy_sha"`
+	CandidateSHA        string        `json:"candidate_sha"`
+	CandidateTreeDigest string        `json:"candidate_tree_digest"`
+	Checks              []CheckResult `json:"checks"`
+	Review              ReviewResult  `json:"review"`
+	Paths               []string      `json:"changed_paths"`
+	Reason              string        `json:"reason,omitempty"`
 }
 
 func (v Verifier) Verify(ctx context.Context, budget time.Duration) (Result, error) {
-	if v.Runner == nil || v.Paths == nil || v.Diff == nil || v.Review == nil || budget <= 0 || len(v.Checks) == 0 {
-		return Result{}, errors.New("runner, paths, diff, reviewer, checks and positive budget are required")
+	if v.Runner == nil || v.Source == nil || v.Review == nil || budget <= 0 || len(v.Checks) == 0 {
+		return Result{}, errors.New("runner, source snapshotter, reviewer, checks and positive budget are required")
 	}
-	paths, err := v.Paths.Paths(ctx)
+	if !shaRE.MatchString(v.Base) || !digestRE.MatchString(v.PolicySHA) {
+		return Result{}, errors.New("full pinned base SHA and policy digest are required")
+	}
+	snapshot, err := v.Source.Snapshot(ctx)
 	if err != nil {
-		return Result{}, fmt.Errorf("inspect changed paths: %w", err)
+		return Result{}, fmt.Errorf("inspect workspace snapshot: %w", err)
 	}
+	if !shaRE.MatchString(snapshot.CandidateSHA) || !digestRE.MatchString(snapshot.TreeDigest) {
+		return Result{}, errors.New("workspace snapshot has no valid candidate commit and tree identity")
+	}
+	paths, diff := snapshot.Paths, snapshot.Diff
 	sort.Strings(paths)
+	result := Result{
+		BaseSHA: v.Base, PolicySHA: v.PolicySHA, CandidateSHA: snapshot.CandidateSHA,
+		CandidateTreeDigest: snapshot.TreeDigest,
+		Paths:               paths, Checks: []CheckResult{},
+	}
 	for _, p := range paths {
 		if verifierProtected(p) || !v.Policy.Allowed(p) {
-			return Result{Paths: paths, Reason: "changed path violates pinned policy or modifies verifier configuration"}, nil
+			result.Reason = "changed path violates pinned policy or modifies verifier configuration"
+			return result, nil
 		}
 	}
-	diff, err := v.Diff(ctx)
-	if err != nil {
-		return Result{}, fmt.Errorf("collect pre-check review diff: %w", err)
-	}
 	snapshotPaths := append([]string(nil), paths...)
-	snapshotDiff := diff
+	snapshotDiff, snapshotTree := diff, snapshot.TreeDigest
 	bounded, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	result := Result{Paths: paths, Checks: []CheckResult{}}
 	for _, check := range v.Checks {
 		if err := bounded.Err(); err != nil {
 			return result, err
@@ -123,19 +133,13 @@ func (v Verifier) Verify(ctx context.Context, budget time.Duration) (Result, err
 		passed := runErr == nil && !timedOut && exit == 0
 		result.Checks = append(result.Checks, CheckResult{ID: check.ID, Required: check.Required, ExitCode: observed, TimedOut: timedOut, Passed: passed})
 		if runErr == nil {
-			// A check must not mutate the source snapshot that subsequent checks
-			// and review rely on. This also catches ignored/untracked outputs when
-			// the ChangedPaths implementation reports them.
-			afterPaths, pathErr := v.Paths.Paths(bounded)
-			if pathErr != nil {
-				return result, fmt.Errorf("re-inspect changed paths after check %s: %w", check.ID, pathErr)
+			after, inspectErr := v.Source.Snapshot(bounded)
+			if inspectErr != nil {
+				return result, fmt.Errorf("re-inspect workspace after check %s: %w", check.ID, inspectErr)
 			}
-			sort.Strings(afterPaths)
-			afterDiff, diffErr := v.Diff(bounded)
-			if diffErr != nil {
-				return result, fmt.Errorf("re-collect diff after check %s: %w", check.ID, diffErr)
-			}
-			if !sameStrings(snapshotPaths, afterPaths) || snapshotDiff != afterDiff {
+			sort.Strings(after.Paths)
+			if !sameStrings(snapshotPaths, after.Paths) || snapshotDiff != after.Diff ||
+				snapshotTree != after.TreeDigest || snapshot.CandidateSHA != after.CandidateSHA {
 				result.Reason = "check modified the source snapshot"
 				return result, nil
 			}
@@ -151,10 +155,11 @@ func (v Verifier) Verify(ctx context.Context, budget time.Duration) (Result, err
 		return result, err
 	}
 	// Re-apply policy to the source state observed after all checks.
-	paths, err = v.Paths.Paths(bounded)
+	finalSnapshot, err := v.Source.Snapshot(bounded)
 	if err != nil {
-		return result, fmt.Errorf("re-inspect changed paths after checks: %w", err)
+		return result, fmt.Errorf("re-inspect workspace after checks: %w", err)
 	}
+	paths = finalSnapshot.Paths
 	sort.Strings(paths)
 	result.Paths = paths
 	for _, p := range paths {
@@ -163,17 +168,14 @@ func (v Verifier) Verify(ctx context.Context, budget time.Duration) (Result, err
 			return result, nil
 		}
 	}
-	diff, err = v.Diff(bounded)
-	if err != nil {
-		return result, fmt.Errorf("collect post-check review diff: %w", err)
-	}
-	if !sameStrings(snapshotPaths, paths) || diff != snapshotDiff {
+	if !sameStrings(snapshotPaths, paths) || finalSnapshot.Diff != snapshotDiff ||
+		finalSnapshot.TreeDigest != snapshotTree || finalSnapshot.CandidateSHA != snapshot.CandidateSHA {
 		// The check-by-check comparisons above prevent ordinary mutations. This
 		// final snapshot comparison closes the gap before invoking the reviewer.
 		result.Reason = "workspace changed after checks"
 		return result, nil
 	}
-	review, err := v.Review.Review(bounded, ReviewInput{RunID: v.RunID, Workspace: v.Workspace, Task: v.Task, Diff: diff, Evidence: append([]CheckResult(nil), result.Checks...), Base: v.Base, PolicySHA: v.PolicySHA})
+	review, err := v.Review.Review(bounded, ReviewInput{RunID: v.RunID, Workspace: v.Workspace, Task: v.Task, Diff: finalSnapshot.Diff, CandidateSHA: snapshot.CandidateSHA, TreeDigest: snapshotTree, Evidence: append([]CheckResult(nil), result.Checks...), Base: v.Base, PolicySHA: v.PolicySHA})
 	if err != nil {
 		return result, fmt.Errorf("independent review unavailable: %w", err)
 	}

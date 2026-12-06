@@ -8,6 +8,7 @@
   "finished_at": "2026-11-13T17:05:00Z",
   "base_sha": "1111111111111111111111111111111111111111",
   "result_sha": "2222222222222222222222222222222222222222",
+  "result_tree_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
   "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "attempts": 1,
   "elapsed_seconds": 300,

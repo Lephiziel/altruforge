@@ -5,8 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGitWorkspaceTracksUntrackedUnicodeAndBoundsDiff(t *testing.T) {
@@ -21,6 +23,8 @@ func TestGitWorkspaceTracksUntrackedUnicodeAndBoundsDiff(t *testing.T) {
 	os.WriteFile(filepath.Join(d, "base"), []byte("new\n"), 0600)
 	u := "space λ.txt"
 	os.WriteFile(filepath.Join(d, u), []byte("untracked body"), 0600)
+	gt(t, d, "add", "-A")
+	gt(t, d, "commit", "-qm", "candidate")
 	w := GitWorkspace{Dir: d, Base: base}
 	paths, e := w.Paths(context.Background())
 	if e != nil || len(paths) != 2 {
@@ -35,7 +39,7 @@ func TestGitWorkspaceTracksUntrackedUnicodeAndBoundsDiff(t *testing.T) {
 		t.Fatal("oversized diff accepted")
 	}
 }
-func TestGitWorkspaceIncludesIgnoredUntrackedPaths(t *testing.T) {
+func TestGitWorkspaceRejectsIgnoredUntrackedFilesOutsideCandidate(t *testing.T) {
 	d := t.TempDir()
 	gt(t, d, "init", "-q")
 	gt(t, d, "config", "user.email", "a@b.invalid")
@@ -47,13 +51,8 @@ func TestGitWorkspaceIncludesIgnoredUntrackedPaths(t *testing.T) {
 	base := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
 	os.WriteFile(filepath.Join(d, "ignored-output"), []byte("generated\n"), 0600)
 	w := GitWorkspace{Dir: d, Base: base}
-	paths, err := w.Paths(context.Background())
-	if err != nil || len(paths) != 1 || paths[0] != "ignored-output" {
-		t.Fatalf("ignored untracked path omitted: %v, %v", paths, err)
-	}
-	diff, err := w.Diff(context.Background())
-	if err != nil || !strings.Contains(diff, "generated") {
-		t.Fatalf("ignored untracked file omitted from diff: %q, %v", diff, err)
+	if _, err := w.Snapshot(context.Background()); err == nil || !strings.Contains(err.Error(), "ignored-output") {
+		t.Fatalf("ignored untracked file was not rejected as outside candidate: %v", err)
 	}
 }
 func TestGitWorkspaceRejectsSymlinkEscape(t *testing.T) {
@@ -70,6 +69,8 @@ func TestGitWorkspaceRejectsSymlinkEscape(t *testing.T) {
 	if e := os.Symlink(outside, filepath.Join(d, "link")); e != nil {
 		t.Skip(e)
 	}
+	gt(t, d, "add", "link")
+	gt(t, d, "commit", "-qm", "candidate")
 	if _, e := (GitWorkspace{Dir: d, Base: base}).Diff(context.Background()); e == nil {
 		t.Fatal("symlink escape accepted")
 	}
@@ -84,6 +85,8 @@ func TestGitWorkspaceDisablesConfiguredExternalDiff(t *testing.T) {
 	gt(t, d, "commit", "-qm", "base")
 	base := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
 	os.WriteFile(filepath.Join(d, "base"), []byte("new\n"), 0600)
+	gt(t, d, "add", "base")
+	gt(t, d, "commit", "-qm", "candidate")
 	marker := filepath.Join(t.TempDir(), "external-diff-ran")
 	gt(t, d, "config", "diff.external", "touch "+marker)
 	if _, err := (GitWorkspace{Dir: d, Base: base}).Diff(context.Background()); err != nil {
@@ -92,6 +95,117 @@ func TestGitWorkspaceDisablesConfiguredExternalDiff(t *testing.T) {
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("configured external diff executed: stat err=%v", err)
 	}
+}
+
+func TestGitWorkspaceNeverExecutesConfiguredFilters(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX filter commands to detect host execution")
+	}
+	for _, driver := range []string{"clean", "process"} {
+		t.Run(driver, func(t *testing.T) {
+			d := t.TempDir()
+			gt(t, d, "init", "-q")
+			gt(t, d, "config", "user.email", "a@b.invalid")
+			gt(t, d, "config", "user.name", "test")
+			file := filepath.Join(d, "src", "main.go")
+			if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte("base\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			gt(t, d, "add", "src/main.go")
+			gt(t, d, "commit", "-qm", "base")
+			base := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
+			marker := filepath.Join(t.TempDir(), "host-filter-ran")
+			if err := os.WriteFile(filepath.Join(d, ".gitattributes"), []byte("src/main.go filter=review-r17\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte("changed\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			gt(t, d, "add", ".")
+			gt(t, d, "commit", "-qm", "candidate")
+			gt(t, d, "config", "filter.review-r17."+driver, "touch "+marker+"; cat")
+			w := GitWorkspace{Dir: d, Base: base}
+			if _, err := w.Paths(context.Background()); err != nil {
+				t.Fatalf("raw path inspection failed: %v", err)
+			}
+			if _, err := w.Diff(context.Background()); err != nil {
+				t.Fatalf("raw diff inspection failed: %v", err)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatalf("contributor-configured %s filter executed on host: %v", driver, err)
+			}
+		})
+	}
+}
+
+func TestGitWorkspaceDetectsIndexHiddenProtectedChangesBeforeChecks(t *testing.T) {
+	for _, flag := range []string{"--assume-unchanged", "--skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			d := t.TempDir()
+			gt(t, d, "init", "-q")
+			gt(t, d, "config", "user.email", "a@b.invalid")
+			gt(t, d, "config", "user.name", "test")
+			for path, content := range map[string]string{
+				"src/main.go":               "base\n",
+				"internal/verify/policy.go": "safe\n",
+			} {
+				full := filepath.Join(d, filepath.FromSlash(path))
+				if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gt(t, d, "add", ".")
+			gt(t, d, "commit", "-qm", "base")
+			base := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
+			gt(t, d, "update-index", flag, "internal/verify/policy.go")
+			if err := os.WriteFile(filepath.Join(d, "src/main.go"), []byte("changed\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(d, "internal/verify/policy.go"), []byte("tampered\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			w := GitWorkspace{Dir: d, Base: base}
+			head := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
+			candidate, err := w.baseTree(context.Background(), head)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rawFiles, err := scanWorkspace(d, candidate, len(base))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !containsPath(changedPaths(candidate, rawFiles), "internal/verify/policy.go") {
+				t.Fatal("raw filesystem comparison failed to notice the protected change")
+			}
+			v := testVerifier()
+			v.Base = base
+			v.Source = w
+			called := false
+			v.Runner = runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) {
+				called = true
+				return 0, false, nil
+			})
+			result, err := v.Verify(context.Background(), time.Second)
+			if err == nil || result.Passed || called {
+				t.Fatalf("protected path not rejected before checks: %+v, %v", result, err)
+			}
+		})
+	}
+}
+
+func containsPath(paths []string, want string) bool {
+	for _, path := range paths {
+		if path == want {
+			return true
+		}
+	}
+	return false
 }
 func gt(t *testing.T, d string, args ...string) []byte {
 	t.Helper()

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,9 +23,9 @@ func (f runnerFunc) Run(c context.Context, a []string, d time.Duration) (int, bo
 	return f(c, a, d)
 }
 
-type pathsFunc func(context.Context) ([]string, error)
+type snapshotFunc func(context.Context) (WorkspaceSnapshot, error)
 
-func (f pathsFunc) Paths(c context.Context) ([]string, error) { return f(c) }
+func (f snapshotFunc) Snapshot(c context.Context) (WorkspaceSnapshot, error) { return f(c) }
 
 type reviewerFunc func(context.Context, ReviewInput) (ReviewResult, error)
 
@@ -45,12 +47,12 @@ func TestChecksFailurePreventsReview(t *testing.T) {
 func TestPostCheckPolicyIsRevalidatedBeforeReview(t *testing.T) {
 	v := testVerifier()
 	pathCalls := 0
-	v.Paths = pathsFunc(func(context.Context) ([]string, error) {
+	v.Source = snapshotFunc(func(context.Context) (WorkspaceSnapshot, error) {
 		pathCalls++
 		if pathCalls == 1 {
-			return []string{"src/main.go"}, nil
+			return testSnapshot(), nil
 		}
-		return []string{"docs/out-of-scope.md"}, nil
+		return WorkspaceSnapshot{Paths: []string{"docs/out-of-scope.md"}, Diff: "changed", CandidateSHA: testSnapshot().CandidateSHA, TreeDigest: "sha256:" + strings.Repeat("c", 64)}, nil
 	})
 	reviewCalled := false
 	v.Review = reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) {
@@ -65,7 +67,9 @@ func TestPostCheckPolicyIsRevalidatedBeforeReview(t *testing.T) {
 func TestCheckMutationInvalidatesSourceSnapshot(t *testing.T) {
 	v := testVerifier()
 	diff := "original"
-	v.Diff = func(context.Context) (string, error) { return diff, nil }
+	v.Source = snapshotFunc(func(context.Context) (WorkspaceSnapshot, error) {
+		return WorkspaceSnapshot{Paths: []string{"src/main.go"}, Diff: diff, CandidateSHA: testSnapshot().CandidateSHA, TreeDigest: "sha256:" + strings.Repeat("c", 64)}, nil
+	})
 	v.Runner = runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) {
 		diff = "mutated by check"
 		return 0, false, nil
@@ -83,7 +87,9 @@ func TestCheckMutationInvalidatesSourceSnapshot(t *testing.T) {
 func TestPolicyRejectsOutOfScopeAndVerifierChanges(t *testing.T) {
 	for _, p := range []string{"docs/a.md", "internal/verify/verify.go", "internal/orchestrator/orchestrator.go", "internal/agent/codex/reviewer.go"} {
 		v := testVerifier()
-		v.Paths = pathsFunc(func(context.Context) ([]string, error) { return []string{p}, nil })
+		v.Source = snapshotFunc(func(context.Context) (WorkspaceSnapshot, error) {
+			return WorkspaceSnapshot{Paths: []string{p}, Diff: "patch", CandidateSHA: testSnapshot().CandidateSHA, TreeDigest: "sha256:" + strings.Repeat("c", 64)}, nil
+		})
 		v.Runner = runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) {
 			t.Fatal("ran out-of-policy command")
 			return 0, false, nil
@@ -97,7 +103,7 @@ func TestPolicyRejectsOutOfScopeAndVerifierChanges(t *testing.T) {
 func TestReviewBlockAndErrorFailClosed(t *testing.T) {
 	v := testVerifier()
 	v.Review = reviewerFunc(func(_ context.Context, i ReviewInput) (ReviewResult, error) {
-		if i.Task != "task" || i.Diff != "patch" || len(i.Evidence) != 1 || i.Base == "" || i.PolicySHA == "" {
+		if i.Task != "task" || i.Diff != "patch" || i.TreeDigest == "" || len(i.Evidence) != 1 || i.Base == "" || i.PolicySHA == "" {
 			t.Fatalf("incomplete review context: %+v", i)
 		}
 		return ReviewResult{Blocked: true, Summary: "finding"}, nil
@@ -173,15 +179,131 @@ func TestGenerateAwaitingReviewRequiresStoredGate(t *testing.T) {
 	sha := "2222222222222222222222222222222222222222"
 	task := "github:org/repo#7"
 	lease := 1
-	cp := json.RawMessage(`{"verification_result":{"passed":true,"data":{"passed":true,"checks":[{"id":"unit","required":true,"exit_code":0,"timed_out":false,"passed":true}],"review":{"blocked":false,"summary":"reviewed"}}}}`)
+	cp := json.RawMessage(`{"verification_result":{"passed":true,"data":{"passed":true,"base_sha":"1111111111111111111111111111111111111111","policy_sha":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","candidate_sha":"2222222222222222222222222222222222222222","candidate_tree_digest":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","checks":[{"id":"unit","required":true,"exit_code":0,"timed_out":false,"passed":true}],"review":{"blocked":false,"summary":"reviewed"}}}}`)
 	r := store.Run{ID: "run_00000000000000000000000000000000", State: store.AwaitingReview, CreatedAt: now, UpdatedAt: now, Checkpoint: cp}
-	m := ReportMetadata{Repository: "org/repo", TaskID: &task, BaseSHA: "1111111111111111111111111111111111111111", ResultSHA: &sha, PolicyDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", LeaseGeneration: &lease, PullRequest: &PullRequestReport{URL: "https://github.com/org/repo/pull/7", Number: 7, Draft: true, HeadSHA: sha, UpstreamChecks: "pending"}, Limitations: []string{}, Execution: &ExecutionReport{ImageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Platform: "linux/amd64"}}
+	treeDigest := "sha256:" + strings.Repeat("c", 64)
+	m := ReportMetadata{Repository: "org/repo", TaskID: &task, BaseSHA: "1111111111111111111111111111111111111111", ResultSHA: &sha, ResultTreeDigest: &treeDigest, PolicyDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", LeaseGeneration: &lease, PullRequest: &PullRequestReport{URL: "https://github.com/org/repo/pull/7", Number: 7, Draft: true, HeadSHA: sha, UpstreamChecks: "pending"}, Limitations: []string{}, Execution: &ExecutionReport{ImageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Platform: "linux/amd64"}}
 	if _, e := GenerateReport(r, m); e != nil {
 		t.Fatal(e)
 	}
 	r.Checkpoint = json.RawMessage(`{}`)
 	if _, e := GenerateReport(r, m); e == nil {
 		t.Fatal("unverified run generated successful handoff")
+	}
+}
+func TestGenerateAwaitingReviewRejectsDifferentVerifiedTree(t *testing.T) {
+	now := time.Now().UTC()
+	task := "github:org/repo#7"
+	resultSHA := "2222222222222222222222222222222222222222"
+	lease := 1
+	verifiedTree := "sha256:" + strings.Repeat("c", 64)
+	reportTree := "sha256:" + strings.Repeat("d", 64)
+	cp := json.RawMessage(`{"verification_result":{"passed":true,"data":{"passed":true,"base_sha":"1111111111111111111111111111111111111111","policy_sha":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","candidate_sha":"2222222222222222222222222222222222222222","candidate_tree_digest":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","checks":[{"id":"unit","required":true,"exit_code":0,"timed_out":false,"passed":true}],"review":{"blocked":false,"summary":"reviewed"}}}}`)
+	run := store.Run{ID: "run_00000000000000000000000000000000", State: store.AwaitingReview, CreatedAt: now, UpdatedAt: now, Checkpoint: cp}
+	meta := ReportMetadata{
+		Repository: "org/repo", TaskID: &task, BaseSHA: "1111111111111111111111111111111111111111",
+		ResultSHA: &resultSHA, ResultTreeDigest: &reportTree,
+		PolicyDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", LeaseGeneration: &lease,
+		PullRequest: &PullRequestReport{URL: "https://github.com/org/repo/pull/7", Number: 7, Draft: true, HeadSHA: resultSHA, UpstreamChecks: "pending"},
+		Limitations: []string{},
+	}
+	if verifiedTree == reportTree {
+		t.Fatal("test setup requires different tree digests")
+	}
+	if _, err := GenerateReport(run, meta); err == nil {
+		t.Fatal("report rebound passing verification evidence to a different candidate tree")
+	}
+}
+func TestGenerateReportCannotRebindVerifiedCommitAToCommitB(t *testing.T) {
+	d := t.TempDir()
+	gt(t, d, "init", "-q")
+	gt(t, d, "config", "user.email", "a@b.invalid")
+	gt(t, d, "config", "user.name", "test")
+	source := filepath.Join(d, "src", "main.go")
+	if err := os.MkdirAll(filepath.Dir(source), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("base\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gt(t, d, "add", ".")
+	gt(t, d, "commit", "-qm", "base")
+	base := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
+
+	if err := os.WriteFile(source, []byte("candidate A\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gt(t, d, "add", ".")
+	gt(t, d, "commit", "-qm", "candidate A")
+	commitA := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
+	treeA, err := (GitWorkspace{Dir: d, Base: base}).TreeDigest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reviewResult := Result{
+		Passed: true, BaseSHA: base,
+		PolicySHA:           "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		CandidateSHA:        commitA,
+		CandidateTreeDigest: treeA,
+		Checks:              []CheckResult{{ID: "unit", Required: true, ExitCode: intPtr(0), Passed: true}},
+		Review:              ReviewResult{Summary: "reviewed candidate A"},
+	}
+	data, err := json.Marshal(reviewResult)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verification, err := json.Marshal(struct {
+		Passed bool            `json:"passed"`
+		Data   json.RawMessage `json:"data"`
+	}{true, data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkpoint, err := json.Marshal(map[string]json.RawMessage{"verification_result": verification})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(source, []byte("different candidate B\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gt(t, d, "add", ".")
+	gt(t, d, "commit", "-qm", "candidate B")
+	commitB := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
+	treeB, err := (GitWorkspace{Dir: d, Base: base}).TreeDigest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if commitA == commitB || treeA == treeB {
+		t.Fatal("test candidates must differ by both commit and tree identity")
+	}
+
+	now := time.Now().UTC()
+	task := "github:org/repo#7"
+	lease := 1
+	run := store.Run{ID: "run_00000000000000000000000000000000", State: store.AwaitingReview, CreatedAt: now, UpdatedAt: now, Checkpoint: checkpoint}
+	meta := ReportMetadata{
+		Repository: "org/repo", TaskID: &task, BaseSHA: base, ResultSHA: &commitB, ResultTreeDigest: &treeB,
+		PolicyDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", LeaseGeneration: &lease,
+		PullRequest: &PullRequestReport{URL: "https://github.com/org/repo/pull/7", Number: 7, Draft: true, HeadSHA: commitB, UpstreamChecks: "pending"},
+		Limitations: []string{},
+	}
+	meta.ResultSHA = &commitA
+	meta.ResultTreeDigest = &treeA
+	meta.PullRequest.HeadSHA = commitA
+	if _, err := GenerateReport(run, meta); err != nil {
+		t.Fatalf("report rejected the exact commit and tree that were verified: %v", err)
+	}
+	meta.ResultSHA = &commitB
+	meta.ResultTreeDigest = &treeB
+	meta.PullRequest.HeadSHA = commitB
+	if _, err := GenerateReport(run, meta); err == nil {
+		t.Fatal("report accepted candidate B using verifier evidence persisted for candidate A")
+	}
+	meta.ResultTreeDigest = &treeA
+	if _, err := GenerateReport(run, meta); err == nil {
+		t.Fatal("report accepted candidate B by pairing its SHA with candidate A's tree digest")
 	}
 }
 
@@ -217,8 +339,9 @@ func TestReportRejectsPullRequestHeadDifferentFromResultSHA(t *testing.T) {
 		Status: string(store.AwaitingReview), Repository: "org/repo", TaskID: &task,
 		StartedAt: now, FinishedAt: now,
 		BaseSHA: "1111111111111111111111111111111111111111", ResultSHA: &resultSHA,
-		PolicyDigest:    "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-		LeaseGeneration: &lease, Checks: []CheckResult{{ID: "unit", Required: true, ExitCode: intPtr(0), Passed: true}},
+		ResultTreeDigest: stringPtr("sha256:" + strings.Repeat("c", 64)),
+		PolicyDigest:     "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		LeaseGeneration:  &lease, Checks: []CheckResult{{ID: "unit", Required: true, ExitCode: intPtr(0), Passed: true}},
 		Review:      ReviewReport{Status: "passed", Summary: "reviewed"},
 		PullRequest: &PullRequestReport{URL: "https://github.com/org/repo/pull/7", Number: 7, Draft: true, HeadSHA: headSHA, UpstreamChecks: "pending"},
 		Usage:       UsageReport{Available: false}, Summary: "handoff", Limitations: []string{},
@@ -228,7 +351,8 @@ func TestReportRejectsPullRequestHeadDifferentFromResultSHA(t *testing.T) {
 	}
 }
 
-func intPtr(v int) *int { return &v }
+func intPtr(v int) *int          { return &v }
+func stringPtr(v string) *string { return &v }
 func TestDockerIntegrationExecutorRunner(t *testing.T) {
 	if os.Getenv("ALTRUFORGE_DOCKER_INTEGRATION") != "1" {
 		t.Skip("set ALTRUFORGE_DOCKER_INTEGRATION=1 for live Docker test")
@@ -255,5 +379,9 @@ func TestDockerIntegrationExecutorRunner(t *testing.T) {
 	}
 }
 func testVerifier() Verifier {
-	return Verifier{RunID: "run_0123456789abcdef0123456789abcdef", Workspace: "/tmp/work", Task: "task", Base: "1111111111111111111111111111111111111111", PolicySHA: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Policy: manifest.PathPolicy{AllowedPaths: []string{"src/**"}, DeniedPaths: []string{"**/secret*"}}, Checks: []manifest.Check{{ID: "unit", Argv: []string{"test"}, TimeoutSeconds: 3, Required: true}}, Runner: runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) { return 0, false, nil }), Paths: pathsFunc(func(context.Context) ([]string, error) { return []string{"src/main.go"}, nil }), Diff: func(context.Context) (string, error) { return "patch", nil }, Review: reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) { return ReviewResult{Summary: "passed"}, nil })}
+	return Verifier{RunID: "run_0123456789abcdef0123456789abcdef", Workspace: "/tmp/work", Task: "task", Base: "1111111111111111111111111111111111111111", PolicySHA: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Policy: manifest.PathPolicy{AllowedPaths: []string{"src/**"}, DeniedPaths: []string{"**/secret*"}}, Checks: []manifest.Check{{ID: "unit", Argv: []string{"test"}, TimeoutSeconds: 3, Required: true}}, Runner: runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) { return 0, false, nil }), Source: snapshotFunc(func(context.Context) (WorkspaceSnapshot, error) { return testSnapshot(), nil }), Review: reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) { return ReviewResult{Summary: "passed"}, nil })}
+}
+
+func testSnapshot() WorkspaceSnapshot {
+	return WorkspaceSnapshot{Paths: []string{"src/main.go"}, Diff: "patch", CandidateSHA: "2222222222222222222222222222222222222222", TreeDigest: "sha256:" + strings.Repeat("c", 64)}
 }

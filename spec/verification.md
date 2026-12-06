@@ -6,6 +6,8 @@ Before a Draft PR is published, the runtime MUST confirm that the diff stays wit
 
 A check result includes its ID, observed exit code, timeout state, and pass/fail result. Missing output or a model-written claim cannot substitute for a check result.
 
+The verifier MUST derive changed paths and candidate content identity from the pinned base tree and raw workspace files, not from a contributor-writable Git index or checkout-selected filters. The workspace MUST match the immutable candidate commit being verified. Durable passing evidence binds the candidate commit SHA and tree digest to the pinned base and policy digest. An `awaiting_review` report MUST match the persisted candidate SHA, tree digest, and policy/base identity to the immutable result metadata.
+
 The agent cannot change the pinned verifier policy. Changes to existing tests require review and an explanation; removing evidence to obtain a green result is not completion.
 
 ## Project gate

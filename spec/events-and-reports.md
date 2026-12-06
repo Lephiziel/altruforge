@@ -12,13 +12,15 @@ Persist sequence allocation with state. Replaying a checkpoint must not duplicat
 
 ## Reports
 
-A report identifies the run, outcome, repository, task when selected, immutable base/result/policy references, attempts, required checks, lease generation, and PR when created.
+A report identifies the run, outcome, repository, task when selected, immutable base/result/policy references, the canonical result tree digest, attempts, required checks, lease generation, and PR when created. For `awaiting_review`, the result tree digest MUST match the tree digest in the durable passing verifier checkpoint, alongside the pinned base and policy.
 
 `usage.available: false` means measurement is unavailable. Do not infer remaining subscription allowance or fabricate token/cost values.
 
 `awaiting_review` requires a Draft PR and successful local required checks. Upstream CI can still be pending. Other outcomes must not imply a successful handoff.
 
 ## Integrity
+
+`result_tree_digest` is `sha256:` followed by SHA-256 over each leaf file in bytewise path order: 8-byte big-endian path length, UTF-8 slash-separated path bytes, NUL, normalized Git mode (`100644`, `100755`, or `120000`), NUL, 8-byte big-endian content length, and SHA-256 of raw file bytes. The local verifier computes this from raw workspace files, independent of the writable Git index, and persists the candidate commit SHA observed during verification. A publisher computes the same digest from the immutable result commit tree and supplies it to report generation; both digest and SHA must match the durable verification record.
 
 Artifact hashes and commit references make evidence traceable, not inherently trustworthy. A contributor controls their local machine. The project independently verifies the result and binds its status to the reviewed commit.
 
