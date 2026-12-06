@@ -153,6 +153,42 @@ func TestReviewerStartsFreshThreadAndKeepsSeparateCheckpoint(t *testing.T) {
 	}
 }
 
+func TestLiveIndependentReviewer(t *testing.T) {
+	if os.Getenv("ALTRUFORGE_LIVE_CODEX_REVIEW") != "1" {
+		t.Skip("set ALTRUFORGE_LIVE_CODEX_REVIEW=1 to run a real Codex review")
+	}
+	diffPath := os.Getenv("ALTRUFORGE_LIVE_REVIEW_DIFF_FILE")
+	if diffPath == "" {
+		t.Fatal("ALTRUFORGE_LIVE_REVIEW_DIFF_FILE is required")
+	}
+	diff, err := os.ReadFile(diffPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	s, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	const runID = "run_1123456789abcdef0123456789abcdef"
+	if _, err := s.Create(ctx, runID, 30*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	input := verify.ReviewInput{
+		RunID: runID, Workspace: "/implementation-workspace-not-exposed",
+		Task: "Independently review the MVP-11 pull request diff for correctness, security and acceptance criteria.",
+		Diff: string(diff), Base: "4a7f4a6f371e8c27d5fd44ae23d2201e66dae026",
+		PolicySHA: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	}
+	agent := &Agent{Binary: os.Getenv("ALTRUFORGE_CODEX_BINARY")}
+	review, err := (Reviewer{Agent: agent, Store: s, Budget: 20 * time.Minute}).Review(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("independent review blocked=%t summary=%q", review.Blocked, review.Summary)
+}
+
 func TestAgentContractFixture(t *testing.T) {
 	fixture, err := os.ReadFile(filepath.Join("testdata", "v2-turn.jsonl"))
 	if err != nil {

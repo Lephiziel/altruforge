@@ -42,6 +42,44 @@ func TestChecksFailurePreventsReview(t *testing.T) {
 		t.Fatalf("required failure not blocked: %+v %v", r, e)
 	}
 }
+func TestPostCheckPolicyIsRevalidatedBeforeReview(t *testing.T) {
+	v := testVerifier()
+	pathCalls := 0
+	v.Paths = pathsFunc(func(context.Context) ([]string, error) {
+		pathCalls++
+		if pathCalls == 1 {
+			return []string{"src/main.go"}, nil
+		}
+		return []string{"docs/out-of-scope.md"}, nil
+	})
+	reviewCalled := false
+	v.Review = reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) {
+		reviewCalled = true
+		return ReviewResult{Summary: "reviewed"}, nil
+	})
+	r, err := v.Verify(context.Background(), time.Second)
+	if err != nil || r.Passed || r.Reason == "" || reviewCalled || len(r.Checks) != 1 {
+		t.Fatalf("post-check policy violation was not rejected with evidence: %+v %v", r, err)
+	}
+}
+func TestCheckMutationInvalidatesSourceSnapshot(t *testing.T) {
+	v := testVerifier()
+	diff := "original"
+	v.Diff = func(context.Context) (string, error) { return diff, nil }
+	v.Runner = runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) {
+		diff = "mutated by check"
+		return 0, false, nil
+	})
+	reviewCalled := false
+	v.Review = reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) {
+		reviewCalled = true
+		return ReviewResult{Summary: "reviewed"}, nil
+	})
+	r, err := v.Verify(context.Background(), time.Second)
+	if err != nil || r.Passed || r.Reason != "check modified the source snapshot" || reviewCalled {
+		t.Fatalf("check mutation was not rejected: %+v %v", r, err)
+	}
+}
 func TestPolicyRejectsOutOfScopeAndVerifierChanges(t *testing.T) {
 	for _, p := range []string{"docs/a.md", "internal/verify/verify.go", "internal/orchestrator/orchestrator.go", "internal/agent/codex/reviewer.go"} {
 		v := testVerifier()
@@ -92,6 +130,21 @@ func TestOrchestratorAdapterCarriesStructuredGate(t *testing.T) {
 	r, e := a.Verify(context.Background(), orchestrator.Prepared{}, time.Second)
 	if e != nil || !r.Passed || !json.Valid(r.Data) {
 		t.Fatalf("adapter lost gate: %+v %v", r, e)
+	}
+}
+func TestOrchestratorAdapterPreservesCheckEvidenceWhenReviewErrors(t *testing.T) {
+	v := testVerifier()
+	v.Review = reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) {
+		return ReviewResult{}, errors.New("review unavailable")
+	})
+	a := OrchestratorAdapter{Build: func(context.Context, orchestrator.Prepared) (Verifier, error) { return v, nil }}
+	got, err := a.Verify(context.Background(), orchestrator.Prepared{}, time.Second)
+	if err == nil {
+		t.Fatal("review error was not returned")
+	}
+	var result Result
+	if !json.Valid(got.Data) || json.Unmarshal(got.Data, &result) != nil || got.Passed || len(result.Checks) != 1 {
+		t.Fatalf("partial check evidence not retained: %+v, data=%s, err=%v", got, got.Data, err)
 	}
 }
 func TestGenerateReportsForAllNonHandoffStatuses(t *testing.T) {
@@ -153,6 +206,29 @@ func TestGenerateAwaitingReviewRejectsRequiredCheckMarkedFailedEvenWithZeroExit(
 		t.Fatal("required check marked failed must block an awaiting_review report even when its exit code is zero")
 	}
 }
+func TestReportRejectsPullRequestHeadDifferentFromResultSHA(t *testing.T) {
+	now := time.Now().UTC()
+	task := "github:org/repo#7"
+	resultSHA := "2222222222222222222222222222222222222222"
+	headSHA := "3333333333333333333333333333333333333333"
+	lease := 1
+	r := Report{
+		SchemaVersion: "0.1", RunID: "run_00000000000000000000000000000000",
+		Status: string(store.AwaitingReview), Repository: "org/repo", TaskID: &task,
+		StartedAt: now, FinishedAt: now,
+		BaseSHA: "1111111111111111111111111111111111111111", ResultSHA: &resultSHA,
+		PolicyDigest:    "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		LeaseGeneration: &lease, Checks: []CheckResult{{ID: "unit", Required: true, ExitCode: intPtr(0), Passed: true}},
+		Review:      ReviewReport{Status: "passed", Summary: "reviewed"},
+		PullRequest: &PullRequestReport{URL: "https://github.com/org/repo/pull/7", Number: 7, Draft: true, HeadSHA: headSHA, UpstreamChecks: "pending"},
+		Usage:       UsageReport{Available: false}, Summary: "handoff", Limitations: []string{},
+	}
+	if _, err := r.MarshalValidated(); err == nil {
+		t.Fatal("report accepted PR head that differs from the verified result SHA")
+	}
+}
+
+func intPtr(v int) *int { return &v }
 func TestDockerIntegrationExecutorRunner(t *testing.T) {
 	if os.Getenv("ALTRUFORGE_DOCKER_INTEGRATION") != "1" {
 		t.Skip("set ALTRUFORGE_DOCKER_INTEGRATION=1 for live Docker test")

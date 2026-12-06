@@ -39,8 +39,25 @@ func (g GitWorkspace) git(ctx context.Context, args ...string) ([]byte, error) {
 }
 func (g GitWorkspace) gitLimited(ctx context.Context, limit int, args ...string) ([]byte, error) {
 	a, _ := filepath.Abs(g.Dir)
-	c := exec.CommandContext(ctx, "git", args...)
+	gitArgs := []string{"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "--no-optional-locks", "--literal-pathspecs"}
+	gitArgs = append(gitArgs, args...)
+	c := exec.CommandContext(ctx, "git", gitArgs...)
 	c.Dir = a
+	// Do not let host/global Git configuration or attributes run arbitrary
+	// helpers while inspecting a workspace controlled by an implementation.
+	env := make([]string, 0, len(os.Environ())+3)
+	for _, value := range os.Environ() {
+		if !strings.HasPrefix(value, "GIT_CONFIG_NOSYSTEM=") &&
+			!strings.HasPrefix(value, "GIT_CONFIG_GLOBAL=") &&
+			!strings.HasPrefix(value, "GIT_ATTR_NOSYSTEM=") {
+			env = append(env, value)
+		}
+	}
+	c.Env = append(env,
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_ATTR_NOSYSTEM=1",
+	)
 	var stderr cappedBuffer
 	stderr.limit = 32 << 10
 	var stdout cappedBuffer
@@ -86,7 +103,7 @@ func (g GitWorkspace) Paths(ctx context.Context) ([]string, error) {
 	if e != nil {
 		return nil, e
 	}
-	other, e := g.git(ctx, "ls-files", "--others", "--exclude-standard", "-z")
+	other, e := g.git(ctx, "ls-files", "--others", "-z")
 	if e != nil {
 		return nil, e
 	}
@@ -117,14 +134,14 @@ func (g GitWorkspace) Diff(ctx context.Context) (string, error) {
 	if limit <= 0 {
 		limit = 2 << 20
 	}
-	tracked, e := g.gitLimited(ctx, limit+1, "diff", "--binary", "--no-ext-diff", "--no-renames", g.Base, "--")
+	tracked, e := g.gitLimited(ctx, limit+1, "-c", "core.attributesFile="+os.DevNull, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-renames", g.Base, "--")
 	if e != nil {
 		return "", e
 	}
 	if len(tracked) > limit {
 		return "", errors.New("review diff exceeds size limit")
 	}
-	other, e := g.git(ctx, "ls-files", "--others", "--exclude-standard", "-z")
+	other, e := g.git(ctx, "ls-files", "--others", "-z")
 	if e != nil {
 		return "", e
 	}

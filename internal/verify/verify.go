@@ -97,8 +97,10 @@ func (v Verifier) Verify(ctx context.Context, budget time.Duration) (Result, err
 	}
 	diff, err := v.Diff(ctx)
 	if err != nil {
-		return Result{}, fmt.Errorf("collect review diff: %w", err)
+		return Result{}, fmt.Errorf("collect pre-check review diff: %w", err)
 	}
+	snapshotPaths := append([]string(nil), paths...)
+	snapshotDiff := diff
 	bounded, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	result := Result{Paths: paths, Checks: []CheckResult{}}
@@ -120,6 +122,24 @@ func (v Verifier) Verify(ctx context.Context, budget time.Duration) (Result, err
 		}
 		passed := runErr == nil && !timedOut && exit == 0
 		result.Checks = append(result.Checks, CheckResult{ID: check.ID, Required: check.Required, ExitCode: observed, TimedOut: timedOut, Passed: passed})
+		if runErr == nil {
+			// A check must not mutate the source snapshot that subsequent checks
+			// and review rely on. This also catches ignored/untracked outputs when
+			// the ChangedPaths implementation reports them.
+			afterPaths, pathErr := v.Paths.Paths(bounded)
+			if pathErr != nil {
+				return result, fmt.Errorf("re-inspect changed paths after check %s: %w", check.ID, pathErr)
+			}
+			sort.Strings(afterPaths)
+			afterDiff, diffErr := v.Diff(bounded)
+			if diffErr != nil {
+				return result, fmt.Errorf("re-collect diff after check %s: %w", check.ID, diffErr)
+			}
+			if !sameStrings(snapshotPaths, afterPaths) || snapshotDiff != afterDiff {
+				result.Reason = "check modified the source snapshot"
+				return result, nil
+			}
+		}
 		if check.Required && !passed {
 			result.Reason = "required check failed or lacked evidence"
 		}
@@ -129,6 +149,29 @@ func (v Verifier) Verify(ctx context.Context, budget time.Duration) (Result, err
 	}
 	if err := bounded.Err(); err != nil {
 		return result, err
+	}
+	// Re-apply policy to the source state observed after all checks.
+	paths, err = v.Paths.Paths(bounded)
+	if err != nil {
+		return result, fmt.Errorf("re-inspect changed paths after checks: %w", err)
+	}
+	sort.Strings(paths)
+	result.Paths = paths
+	for _, p := range paths {
+		if verifierProtected(p) || !v.Policy.Allowed(p) {
+			result.Reason = "changed path violates pinned policy or modifies verifier configuration"
+			return result, nil
+		}
+	}
+	diff, err = v.Diff(bounded)
+	if err != nil {
+		return result, fmt.Errorf("collect post-check review diff: %w", err)
+	}
+	if !sameStrings(snapshotPaths, paths) || diff != snapshotDiff {
+		// The check-by-check comparisons above prevent ordinary mutations. This
+		// final snapshot comparison closes the gap before invoking the reviewer.
+		result.Reason = "workspace changed after checks"
+		return result, nil
 	}
 	review, err := v.Review.Review(bounded, ReviewInput{RunID: v.RunID, Workspace: v.Workspace, Task: v.Task, Diff: diff, Evidence: append([]CheckResult(nil), result.Checks...), Base: v.Base, PolicySHA: v.PolicySHA})
 	if err != nil {
@@ -145,6 +188,18 @@ func (v Verifier) Verify(ctx context.Context, budget time.Duration) (Result, err
 	}
 	result.Passed = true
 	return result, nil
+}
+
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func verifierProtected(path string) bool {
@@ -176,13 +231,10 @@ func (a OrchestratorAdapter) Verify(ctx context.Context, p orchestrator.Prepared
 	if err != nil {
 		return orchestrator.Verification{}, err
 	}
-	r, err := v.Verify(ctx, budget)
-	if err != nil {
-		return orchestrator.Verification{Data: json.RawMessage(`{"passed":false,"reason":"verification unavailable"}`)}, err
-	}
+	r, verifyErr := v.Verify(ctx, budget)
 	b, err := json.Marshal(r)
 	if err != nil {
 		return orchestrator.Verification{}, err
 	}
-	return orchestrator.Verification{Passed: r.Passed, Data: b}, nil
+	return orchestrator.Verification{Passed: r.Passed, Data: b}, verifyErr
 }

@@ -160,6 +160,9 @@ func (r Report) MarshalValidated() ([]byte, error) {
 		if e != nil || !u.IsAbs() || r.PullRequest.Number < 1 || !r.PullRequest.Draft || !shaRE.MatchString(r.PullRequest.HeadSHA) || !oneOf(r.PullRequest.UpstreamChecks, "pending", "passed", "failed", "unknown") {
 			return nil, errors.New("invalid pull request evidence")
 		}
+		if r.ResultSHA == nil || *r.ResultSHA != r.PullRequest.HeadSHA {
+			return nil, errors.New("pull request head must match immutable result SHA")
+		}
 	}
 	if r.Usage.Available && (r.Usage.TotalTokens == nil || *r.Usage.TotalTokens < 0 || r.Usage.Source == nil || *r.Usage.Source == "") {
 		return nil, errors.New("available usage requires measured nonnegative tokens and source")
