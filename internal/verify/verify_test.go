@@ -131,6 +131,28 @@ func TestGenerateAwaitingReviewRequiresStoredGate(t *testing.T) {
 		t.Fatal("unverified run generated successful handoff")
 	}
 }
+
+func TestGenerateAwaitingReviewRejectsRequiredCheckMarkedFailedEvenWithZeroExit(t *testing.T) {
+	now := time.Now().UTC()
+	sha := "2222222222222222222222222222222222222222"
+	task := "github:org/repo#7"
+	lease := 1
+	r := store.Run{
+		ID: "run_00000000000000000000000000000000", State: store.AwaitingReview,
+		CreatedAt: now, UpdatedAt: now,
+		Checkpoint: json.RawMessage(`{"verification_result":{"passed":true,"data":{"passed":true,"checks":[{"id":"unit","required":true,"exit_code":0,"timed_out":false,"passed":false}],"review":{"blocked":false,"summary":"reviewed"}}}}`),
+	}
+	m := ReportMetadata{
+		Repository: "org/repo", TaskID: &task,
+		BaseSHA: "1111111111111111111111111111111111111111", ResultSHA: &sha,
+		PolicyDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", LeaseGeneration: &lease,
+		PullRequest: &PullRequestReport{URL: "https://github.com/org/repo/pull/7", Number: 7, Draft: true, HeadSHA: sha, UpstreamChecks: "pending"},
+		Limitations: []string{},
+	}
+	if _, err := GenerateReport(r, m); err == nil {
+		t.Fatal("required check marked failed must block an awaiting_review report even when its exit code is zero")
+	}
+}
 func TestDockerIntegrationExecutorRunner(t *testing.T) {
 	if os.Getenv("ALTRUFORGE_DOCKER_INTEGRATION") != "1" {
 		t.Skip("set ALTRUFORGE_DOCKER_INTEGRATION=1 for live Docker test")
