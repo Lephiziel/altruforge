@@ -38,7 +38,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 
 - Task: MVP-11, [Issue #13](https://github.com/Lephiziel/altruforge/issues/13).
 - Branch: `implementation/mvp-11-verification`, based on merged MVP-10 PR #46 (`4a7f4a6`).
-- Implementation revision: to be updated after pushing the review fixes; PR #47 head.
+- Implementation revision: `b7d75a2` (`fix: bind verification to immutable candidate`); PR #47 head.
 
 ### Resulting behavior
 
