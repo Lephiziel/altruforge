@@ -38,7 +38,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 
 - Task: MVP-11, [Issue #13](https://github.com/Lephiziel/altruforge/issues/13).
 - Branch: `implementation/mvp-11-verification`, based on merged MVP-10 PR #46 (`4a7f4a6`).
-- Source revision is uncommitted locally; independent CI/review evidence must bind to the final commit.
+- Implementation revision: `9a97748` (`fix: harden verification snapshot and report evidence`); PR #47 head.
 
 ### Resulting behavior
 
@@ -63,11 +63,12 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `/tmp/opencode/mvp11-pr-docs/bin/check-jsonschema --schemafile spec/schemas/run-report.schema.json examples/run-report*.json` | Linux, check-jsonschema 0.40.0 | PASS, all terminal/paused fixture cases |
 | `/tmp/opencode/mvp11-pr-docs/bin/check-jsonschema --schemafile spec/schemas/event.schema.json examples/event.json`; `/tmp/opencode/mvp11-pr-docs/bin/check-jsonschema --schemafile spec/schemas/task-lease.schema.json examples/task-lease.json` | Linux, check-jsonschema 0.40.0 | PASS |
 | `npx --yes markdownlint-cli2@0.23.2 "**/*.md"` | Linux | PASS, 71 files |
-| Live authenticated Codex app-server review | Linux amd64, Codex CLI/app-server 0.171.0, temporary `workspace-only` profile | Executed against the PR diff; reviewer returned blocking findings. Fixes and further independent review are pending; this is not passing review evidence |
+| Live authenticated Codex app-server review | Linux amd64, Codex CLI/app-server 0.171.0, temporary `workspace-only` profile | Executed against successive PR diffs; reviewer continues to block on mutable Git metadata and verification evidence not being intrinsically bound to the published result. No passing review evidence |
 
 ### Boundaries and dependency handoff
 
 - The CLI has not yet composed these runtime dependencies; MVP-13 owns user-facing run/report commands. Its verifier builder must source policy/checks from the pinned manifest and executor identity from the durable prepared checkpoint.
 - A fresh model review is not human review or a correctness certificate. Reports are structurally validated, not trusted attestations.
 - Checks still execute against the mutable project workspace; the verifier rejects persistent path/diff mutations around each check, but does not provide an immutable filesystem snapshot or detect a check that mutates and restores content before it exits. Local verification evidence remains contributor-controlled.
+- Report validation requires `pull_request.head_sha` to equal the report's `result_sha`; the verifier checkpoint itself does not contain a publisher-assigned immutable result commit. The live review's stronger binding concern remains open for maintainer review.
 - MVP-12 can consume the adapter's verified result and must enforce it before publication. MVP-13 can compose the report API into CLI commands. Cross-platform/live Codex review evidence remains a release gate.
