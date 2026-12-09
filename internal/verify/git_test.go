@@ -39,6 +39,27 @@ func TestGitWorkspaceTracksUntrackedUnicodeAndBoundsDiff(t *testing.T) {
 		t.Fatal("oversized diff accepted")
 	}
 }
+
+func TestGitWorkspaceAcceptsStandardAutoCRLFCheckout(t *testing.T) {
+	d := t.TempDir()
+	gt(t, d, "init", "-q")
+	gt(t, d, "config", "user.email", "a@b.invalid")
+	gt(t, d, "config", "user.name", "test")
+	if err := os.WriteFile(filepath.Join(d, "main.go"), []byte("package main\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gt(t, d, "add", "main.go")
+	gt(t, d, "commit", "-qm", "base")
+	base := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
+	gt(t, d, "config", "core.autocrlf", "true")
+	// Simulate the CRLF bytes written by an ordinary autocrlf checkout.
+	if err := os.WriteFile(filepath.Join(d, "main.go"), []byte("package main\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (GitWorkspace{Dir: d, Base: base}).Snapshot(context.Background()); err != nil {
+		t.Fatalf("standard CRLF checkout was rejected: %v", err)
+	}
+}
 func TestGitWorkspaceRejectsIgnoredUntrackedFilesOutsideCandidate(t *testing.T) {
 	d := t.TempDir()
 	gt(t, d, "init", "-q")
@@ -94,6 +115,16 @@ func TestGitWorkspaceDisablesConfiguredExternalDiff(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("configured external diff executed: stat err=%v", err)
+	}
+}
+
+func TestGitWorkspaceRejectsMismatchedGitObjectPayload(t *testing.T) {
+	oid := gitBlobOID([]byte("expected"), 40)
+	if err := verifyGitObject(oid, "blob", []byte("tampered")); err == nil {
+		t.Fatal("object payload that does not match its pinned id was accepted")
+	}
+	if err := verifyGitObject(oid, "blob", []byte("expected")); err != nil {
+		t.Fatalf("valid object payload rejected: %v", err)
 	}
 }
 
@@ -176,7 +207,7 @@ func TestGitWorkspaceDetectsIndexHiddenProtectedChangesBeforeChecks(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			rawFiles, err := scanWorkspace(d, candidate, len(base))
+			rawFiles, err := scanWorkspace(d, candidate, len(base), false)
 			if err != nil {
 				t.Fatal(err)
 			}

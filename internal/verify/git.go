@@ -41,21 +41,27 @@ type GitWorkspace struct {
 	Dir          string
 	Base         string
 	MaxDiffBytes int
+	AutoCRLF     bool
 }
 
 type baseFile struct {
 	mode string
-	kind string
 	oid  string
 }
 
 type workFile struct {
-	mode        string
-	oid         string
-	contentHash [sha256.Size]byte
-	size        int64
-	path        string
-	symlink     bool
+	mode    string
+	oid     string
+	symlink bool
+}
+
+// checkoutBytes handles Git's standard CRLF checkout transformation without
+// invoking any contributor-configured clean or filter process.
+func checkoutBytes(data []byte, normalizeCRLF bool) []byte {
+	if normalizeCRLF && bytes.IndexByte(data, 0) < 0 && utf8.Valid(data) {
+		return bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+	}
+	return data
 }
 
 func (g GitWorkspace) validate() (string, error) {
@@ -147,37 +153,131 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-func (g GitWorkspace) baseTree(ctx context.Context, revision string) (map[string]baseFile, error) {
-	raw, err := g.git(ctx, "ls-tree", "-r", "-z", "--full-tree", revision)
+func (g GitWorkspace) baseTree(ctx context.Context, commitSHA string) (map[string]baseFile, error) {
+	commit, err := g.readVerifiedObject(ctx, commitSHA, "commit")
 	if err != nil {
 		return nil, err
 	}
+	header, _, found := bytes.Cut(commit, []byte("\n\n"))
+	if !found {
+		return nil, errors.New("malformed commit object")
+	}
+	var rootTree string
+	for _, line := range bytes.Split(header, []byte{'\n'}) {
+		if bytes.HasPrefix(line, []byte("tree ")) {
+			if rootTree != "" {
+				return nil, errors.New("commit has multiple root trees")
+			}
+			rootTree = string(bytes.TrimPrefix(line, []byte("tree ")))
+		}
+	}
+	if !validObjectID(rootTree, len(commitSHA)) {
+		return nil, errors.New("commit has invalid root tree id")
+	}
 	out := make(map[string]baseFile)
-	for _, rec := range bytes.Split(raw, []byte{0}) {
-		if len(rec) == 0 {
-			continue
-		}
-		tab := bytes.IndexByte(rec, '\t')
-		if tab < 0 {
-			return nil, errors.New("malformed base tree entry")
-		}
-		fields := strings.Fields(string(rec[:tab]))
-		if len(fields) != 3 {
-			return nil, errors.New("malformed base tree metadata")
-		}
-		path := filepath.ToSlash(string(rec[tab+1:]))
-		if unsafeWorkspacePath(path) || !utf8.ValidString(path) {
-			return nil, errors.New("unsafe path in pinned base tree")
-		}
-		if fields[0] == "160000" {
-			return nil, fmt.Errorf("submodule path %q is unsupported by local verification", path)
-		}
-		if fields[1] != "blob" || (len(fields[2]) != 40 && len(fields[2]) != 64) {
-			return nil, fmt.Errorf("unsupported base tree entry %q", path)
-		}
-		out[path] = baseFile{mode: fields[0], kind: fields[1], oid: fields[2]}
+	nodes := 0
+	if err := g.readTree(ctx, rootTree, "", 0, &nodes, out); err != nil {
+		return nil, err
 	}
 	return out, nil
+}
+
+func validObjectID(oid string, length int) bool {
+	if len(oid) != length || (length != 40 && length != 64) {
+		return false
+	}
+	_, err := hex.DecodeString(oid)
+	return err == nil
+}
+
+func (g GitWorkspace) readVerifiedObject(ctx context.Context, oid, kind string) ([]byte, error) {
+	if !validObjectID(oid, len(oid)) {
+		return nil, errors.New("invalid Git object id")
+	}
+	data, err := g.git(ctx, "cat-file", kind, oid)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyGitObject(oid, kind, data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func verifyGitObject(oid, kind string, data []byte) error {
+	hash := newGitHash(len(oid))
+	_, _ = fmt.Fprintf(hash, "%s %d%c", kind, len(data), 0)
+	_, _ = hash.Write(data)
+	if hex.EncodeToString(hash.Sum(nil)) != oid {
+		return fmt.Errorf("Git %s object %s failed content hash verification", kind, oid)
+	}
+	return nil
+}
+
+func (g GitWorkspace) readTree(ctx context.Context, treeOID, prefix string, depth int, nodes *int, out map[string]baseFile) error {
+	if depth > 256 {
+		return errors.New("base tree nesting exceeds verifier limit")
+	}
+	*nodes++
+	if *nodes > 1<<20 {
+		return errors.New("base tree contains too many entries")
+	}
+	data, err := g.readVerifiedObject(ctx, treeOID, "tree")
+	if err != nil {
+		return err
+	}
+	oidBytes := len(treeOID) / 2
+	names := make(map[string]struct{})
+	for pos := 0; pos < len(data); {
+		space := bytes.IndexByte(data[pos:], ' ')
+		if space <= 0 {
+			return errors.New("malformed tree entry mode")
+		}
+		mode := string(data[pos : pos+space])
+		pos += space + 1
+		nul := bytes.IndexByte(data[pos:], 0)
+		if nul <= 0 {
+			return errors.New("malformed tree entry name")
+		}
+		nameBytes := data[pos : pos+nul]
+		if bytes.ContainsAny(nameBytes, "/\\") || !utf8.Valid(nameBytes) {
+			return errors.New("unsafe or invalid UTF-8 path in Git tree")
+		}
+		name := string(nameBytes)
+		if name == "." || name == ".." {
+			return errors.New("unsafe path component in Git tree")
+		}
+		if _, exists := names[name]; exists {
+			return errors.New("duplicate name in Git tree")
+		}
+		names[name] = struct{}{}
+		pos += nul + 1
+		if pos+oidBytes > len(data) {
+			return errors.New("truncated tree object id")
+		}
+		oid := hex.EncodeToString(data[pos : pos+oidBytes])
+		pos += oidBytes
+		path := name
+		if prefix != "" {
+			path = prefix + "/" + name
+		}
+		if unsafeWorkspacePath(path) {
+			return errors.New("unsafe path in pinned tree")
+		}
+		switch mode {
+		case "40000", "040000":
+			if err := g.readTree(ctx, oid, path, depth+1, nodes, out); err != nil {
+				return err
+			}
+		case "100644", "100755", "120000":
+			out[path] = baseFile{mode: mode, oid: oid}
+		case "160000":
+			return fmt.Errorf("submodule path %q is unsupported by local verification", path)
+		default:
+			return fmt.Errorf("unsupported Git tree mode %q at %q", mode, path)
+		}
+	}
+	return nil
 }
 
 func unsafeWorkspacePath(path string) bool {
@@ -202,7 +302,11 @@ func (g GitWorkspace) Snapshot(ctx context.Context) (WorkspaceSnapshot, error) {
 	if err != nil {
 		return WorkspaceSnapshot{}, err
 	}
-	working, err := scanWorkspace(root, candidateTree, len(g.Base))
+	normalizeCRLF, err := g.checkoutUsesCRLF(ctx)
+	if err != nil {
+		return WorkspaceSnapshot{}, err
+	}
+	working, err := scanWorkspace(root, candidateTree, len(g.Base), normalizeCRLF)
 	if err != nil {
 		return WorkspaceSnapshot{}, err
 	}
@@ -215,11 +319,11 @@ func (g GitWorkspace) Snapshot(ctx context.Context) (WorkspaceSnapshot, error) {
 	}
 	paths := changedPaths(base, working)
 	digest := treeDigest(working)
-	diff, err := g.renderDiff(ctx, root, paths, base, working)
+	diff, err := g.renderDiff(ctx, root, paths, base, working, normalizeCRLF)
 	if err != nil {
 		return WorkspaceSnapshot{}, err
 	}
-	afterRender, err := scanWorkspace(root, candidateTree, len(g.Base))
+	afterRender, err := scanWorkspace(root, candidateTree, len(g.Base), normalizeCRLF)
 	if err != nil {
 		return WorkspaceSnapshot{}, err
 	}
@@ -236,7 +340,22 @@ func (g GitWorkspace) Snapshot(ctx context.Context) (WorkspaceSnapshot, error) {
 	return WorkspaceSnapshot{Paths: paths, Diff: diff, CandidateSHA: candidateSHA, TreeDigest: digest}, nil
 }
 
-func scanWorkspace(root string, base map[string]baseFile, oidLength int) (map[string]workFile, error) {
+func (g GitWorkspace) checkoutUsesCRLF(ctx context.Context) (bool, error) {
+	if g.AutoCRLF {
+		return true, nil
+	}
+	value, err := g.git(ctx, "config", "--bool", "--get", "core.autocrlf")
+	if err != nil {
+		// An unset key is the normal case; distinguish it from other Git errors.
+		if strings.Contains(err.Error(), "exit status 1") {
+			return false, nil
+		}
+		return false, err
+	}
+	return strings.TrimSpace(string(value)) == "true", nil
+}
+
+func scanWorkspace(root string, base map[string]baseFile, oidLength int, normalizeCRLF bool) (map[string]workFile, error) {
 	working := make(map[string]workFile)
 	secureRoot, err := os.OpenRoot(root)
 	if err != nil {
@@ -270,7 +389,7 @@ func scanWorkspace(root string, base map[string]baseFile, oidLength int) (map[st
 		if err != nil {
 			return err
 		}
-		entry := workFile{path: rel}
+		entry := workFile{}
 		if info.Mode()&os.ModeSymlink != 0 {
 			target, err := secureRoot.Readlink(filepath.FromSlash(rel))
 			if err != nil {
@@ -284,9 +403,7 @@ func scanWorkspace(root string, base map[string]baseFile, oidLength int) (map[st
 				return err
 			}
 			entry.mode, entry.symlink = "120000", true
-			entry.size = int64(len(target))
 			entry.oid = gitBlobOID([]byte(target), oidLength)
-			entry.contentHash = sha256.Sum256([]byte(target))
 		} else if info.Mode().IsRegular() {
 			entry.mode = "100644"
 			if runtime.GOOS != "windows" && info.Mode().Perm()&0111 != 0 {
@@ -305,23 +422,22 @@ func scanWorkspace(root string, base map[string]baseFile, oidLength int) (map[st
 				_ = f.Close()
 				return fmt.Errorf("workspace file changed during inspection: %q", rel)
 			}
-			gitHash := newGitHash(oidLength)
-			_, _ = fmt.Fprintf(gitHash, "blob %d%c", info.Size(), 0)
-			contentHash := sha256.New()
-			size, copyErr := io.Copy(io.MultiWriter(gitHash, contentHash), f)
+			data, readErr := io.ReadAll(f)
+			size, seekErr := f.Seek(0, io.SeekCurrent)
 			closeErr := f.Close()
-			if copyErr != nil {
-				return copyErr
-			}
 			if closeErr != nil {
 				return closeErr
+			}
+			if readErr != nil {
+				return readErr
+			}
+			if seekErr != nil {
+				return seekErr
 			}
 			if size != info.Size() {
 				return fmt.Errorf("workspace file changed during inspection: %q", rel)
 			}
-			entry.size = size
-			entry.oid = hex.EncodeToString(gitHash.Sum(nil))
-			copy(entry.contentHash[:], contentHash.Sum(nil))
+			entry.oid = gitBlobOID(checkoutBytes(data, normalizeCRLF), oidLength)
 		} else {
 			return fmt.Errorf("unsupported workspace file type: %s", rel)
 		}
@@ -382,14 +498,14 @@ func treeDigest(working map[string]workFile) string {
 		_, _ = h.Write([]byte{0})
 		_, _ = h.Write([]byte(entry.mode))
 		_, _ = h.Write([]byte{0})
-		binary.BigEndian.PutUint64(number[:], uint64(entry.size))
+		binary.BigEndian.PutUint64(number[:], uint64(len(entry.oid)))
 		_, _ = h.Write(number[:])
-		_, _ = h.Write(entry.contentHash[:])
+		_, _ = h.Write([]byte(entry.oid))
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
-func (g GitWorkspace) renderDiff(ctx context.Context, root string, paths []string, base map[string]baseFile, working map[string]workFile) (string, error) {
+func (g GitWorkspace) renderDiff(ctx context.Context, root string, paths []string, base map[string]baseFile, working map[string]workFile, normalizeCRLF bool) (string, error) {
 	limit := g.MaxDiffBytes
 	if limit <= 0 {
 		limit = 2 << 20
@@ -413,6 +529,9 @@ func (g GitWorkspace) renderDiff(ctx context.Context, root string, paths []strin
 			if err != nil {
 				return "", err
 			}
+			if err := verifyGitObject(old.oid, "blob", oldData); err != nil {
+				return "", err
+			}
 		}
 		if hasCurrent {
 			if current.symlink {
@@ -426,6 +545,7 @@ func (g GitWorkspace) renderDiff(ctx context.Context, root string, paths []strin
 				if err != nil {
 					return "", err
 				}
+				newData = checkoutBytes(newData, normalizeCRLF)
 			}
 		}
 		fmt.Fprintf(&out, "\n--- %q mode=%s\n+++ %q mode=%s\n", path, oldMode(old, hasOld), path, oldMode(currentAsBase(current), hasCurrent))
