@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha1"
@@ -41,7 +42,6 @@ type GitWorkspace struct {
 	Dir          string
 	Base         string
 	MaxDiffBytes int
-	AutoCRLF     bool
 }
 
 type baseFile struct {
@@ -50,18 +50,12 @@ type baseFile struct {
 }
 
 type workFile struct {
-	mode    string
-	oid     string
-	symlink bool
-}
-
-// checkoutBytes handles Git's standard CRLF checkout transformation without
-// invoking any contributor-configured clean or filter process.
-func checkoutBytes(data []byte, normalizeCRLF bool) []byte {
-	if normalizeCRLF && bytes.IndexByte(data, 0) < 0 && utf8.Valid(data) {
-		return bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
-	}
-	return data
+	mode        string
+	oid         string
+	size        int64
+	contentHash [sha256.Size]byte
+	normalized  bool
+	symlink     bool
 }
 
 func (g GitWorkspace) validate() (string, error) {
@@ -302,11 +296,7 @@ func (g GitWorkspace) Snapshot(ctx context.Context) (WorkspaceSnapshot, error) {
 	if err != nil {
 		return WorkspaceSnapshot{}, err
 	}
-	normalizeCRLF, err := g.checkoutUsesCRLF(ctx)
-	if err != nil {
-		return WorkspaceSnapshot{}, err
-	}
-	working, err := scanWorkspace(root, candidateTree, len(g.Base), normalizeCRLF)
+	working, err := scanWorkspace(root, candidateTree, len(g.Base))
 	if err != nil {
 		return WorkspaceSnapshot{}, err
 	}
@@ -319,11 +309,11 @@ func (g GitWorkspace) Snapshot(ctx context.Context) (WorkspaceSnapshot, error) {
 	}
 	paths := changedPaths(base, working)
 	digest := treeDigest(working)
-	diff, err := g.renderDiff(ctx, root, paths, base, working, normalizeCRLF)
+	diff, err := g.renderDiff(ctx, root, paths, base, working)
 	if err != nil {
 		return WorkspaceSnapshot{}, err
 	}
-	afterRender, err := scanWorkspace(root, candidateTree, len(g.Base), normalizeCRLF)
+	afterRender, err := scanWorkspace(root, candidateTree, len(g.Base))
 	if err != nil {
 		return WorkspaceSnapshot{}, err
 	}
@@ -340,22 +330,7 @@ func (g GitWorkspace) Snapshot(ctx context.Context) (WorkspaceSnapshot, error) {
 	return WorkspaceSnapshot{Paths: paths, Diff: diff, CandidateSHA: candidateSHA, TreeDigest: digest}, nil
 }
 
-func (g GitWorkspace) checkoutUsesCRLF(ctx context.Context) (bool, error) {
-	if g.AutoCRLF {
-		return true, nil
-	}
-	value, err := g.git(ctx, "config", "--bool", "--get", "core.autocrlf")
-	if err != nil {
-		// An unset key is the normal case; distinguish it from other Git errors.
-		if strings.Contains(err.Error(), "exit status 1") {
-			return false, nil
-		}
-		return false, err
-	}
-	return strings.TrimSpace(string(value)) == "true", nil
-}
-
-func scanWorkspace(root string, base map[string]baseFile, oidLength int, normalizeCRLF bool) (map[string]workFile, error) {
+func scanWorkspace(root string, base map[string]baseFile, oidLength int) (map[string]workFile, error) {
 	working := make(map[string]workFile)
 	secureRoot, err := os.OpenRoot(root)
 	if err != nil {
@@ -404,15 +379,9 @@ func scanWorkspace(root string, base map[string]baseFile, oidLength int, normali
 			}
 			entry.mode, entry.symlink = "120000", true
 			entry.oid = gitBlobOID([]byte(target), oidLength)
+			entry.size = int64(len(target))
+			entry.contentHash = sha256.Sum256([]byte(target))
 		} else if info.Mode().IsRegular() {
-			entry.mode = "100644"
-			if runtime.GOOS != "windows" && info.Mode().Perm()&0111 != 0 {
-				entry.mode = "100755"
-			} else if runtime.GOOS == "windows" {
-				if old, ok := base[rel]; ok && (old.mode == "100644" || old.mode == "100755") {
-					entry.mode = old.mode
-				}
-			}
 			f, err := secureRoot.Open(filepath.FromSlash(rel))
 			if err != nil {
 				return err
@@ -422,22 +391,22 @@ func scanWorkspace(root string, base map[string]baseFile, oidLength int, normali
 				_ = f.Close()
 				return fmt.Errorf("workspace file changed during inspection: %q", rel)
 			}
-			data, readErr := io.ReadAll(f)
-			size, seekErr := f.Seek(0, io.SeekCurrent)
+			entry, err = hashWorkspaceFile(f, info.Size(), oidLength, base[rel].oid)
 			closeErr := f.Close()
 			if closeErr != nil {
 				return closeErr
 			}
-			if readErr != nil {
-				return readErr
+			if err != nil {
+				return err
 			}
-			if seekErr != nil {
-				return seekErr
+			entry.mode = "100644"
+			if runtime.GOOS != "windows" && info.Mode().Perm()&0111 != 0 {
+				entry.mode = "100755"
+			} else if runtime.GOOS == "windows" {
+				if old, ok := base[rel]; ok && (old.mode == "100644" || old.mode == "100755") {
+					entry.mode = old.mode
+				}
 			}
-			if size != info.Size() {
-				return fmt.Errorf("workspace file changed during inspection: %q", rel)
-			}
-			entry.oid = gitBlobOID(checkoutBytes(data, normalizeCRLF), oidLength)
 		} else {
 			return fmt.Errorf("unsupported workspace file type: %s", rel)
 		}
@@ -445,6 +414,101 @@ func scanWorkspace(root string, base map[string]baseFile, oidLength int, normali
 		return nil
 	})
 	return working, err
+}
+
+type contentStatsReader struct {
+	reader    io.Reader
+	size      int64
+	crlfs     int64
+	hasNUL    bool
+	lastWasCR bool
+}
+
+func (r *contentStatsReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	for _, b := range p[:n] {
+		r.size++
+		if b == 0 {
+			r.hasNUL = true
+		}
+		if b == '\n' && r.lastWasCR {
+			r.crlfs++
+		}
+		r.lastWasCR = b == '\r'
+	}
+	return n, err
+}
+
+type lfReader struct{ reader *bufio.Reader }
+
+func (r *lfReader) Read(p []byte) (int, error) {
+	n := 0
+	for n < len(p) {
+		b, err := r.reader.ReadByte()
+		if err != nil {
+			if n > 0 {
+				return n, nil
+			}
+			return n, err
+		}
+		if b == '\r' {
+			next, nextErr := r.reader.ReadByte()
+			if nextErr == nil && next == '\n' {
+				b = '\n'
+			} else {
+				if nextErr == nil {
+					if err := r.reader.UnreadByte(); err != nil {
+						return n, err
+					}
+				}
+			}
+		}
+		p[n] = b
+		n++
+	}
+	return n, nil
+}
+
+func hashWorkspaceFile(f *os.File, rawSize int64, oidLength int, candidateOID string) (workFile, error) {
+	entry := workFile{size: rawSize}
+	rawGitHash := newGitHash(oidLength)
+	_, _ = fmt.Fprintf(rawGitHash, "blob %d%c", rawSize, 0)
+	contentHash := sha256.New()
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return entry, err
+	}
+	stats := &contentStatsReader{reader: f}
+	if _, err := io.Copy(io.MultiWriter(rawGitHash, contentHash), stats); err != nil {
+		return entry, err
+	}
+	if stats.size != rawSize {
+		return entry, errors.New("workspace file changed during inspection")
+	}
+	copy(entry.contentHash[:], contentHash.Sum(nil))
+	rawOID := hex.EncodeToString(rawGitHash.Sum(nil))
+	entry.oid = rawOID
+
+	// Accept only the standard CRLF-to-LF checkout transform, and only if it
+	// reproduces this file's immutable candidate blob. Raw bytes remain the
+	// source for the report digest. This handles autocrlf and text/eol attributes
+	// without consulting global configuration or executing filters.
+	if candidateOID == "" || candidateOID == rawOID || stats.hasNUL || stats.crlfs == 0 {
+		return entry, nil
+	}
+	normalizedSize := rawSize - stats.crlfs
+	normalizedHash := newGitHash(oidLength)
+	_, _ = fmt.Fprintf(normalizedHash, "blob %d%c", normalizedSize, 0)
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return entry, err
+	}
+	if _, err := io.Copy(normalizedHash, &lfReader{reader: bufio.NewReader(f)}); err != nil {
+		return entry, err
+	}
+	if hex.EncodeToString(normalizedHash.Sum(nil)) == candidateOID {
+		entry.oid = candidateOID
+		entry.normalized = true
+	}
+	return entry, nil
 }
 
 func newGitHash(oidLength int) hash.Hash {
@@ -498,14 +562,14 @@ func treeDigest(working map[string]workFile) string {
 		_, _ = h.Write([]byte{0})
 		_, _ = h.Write([]byte(entry.mode))
 		_, _ = h.Write([]byte{0})
-		binary.BigEndian.PutUint64(number[:], uint64(len(entry.oid)))
+		binary.BigEndian.PutUint64(number[:], uint64(entry.size))
 		_, _ = h.Write(number[:])
-		_, _ = h.Write([]byte(entry.oid))
+		_, _ = h.Write(entry.contentHash[:])
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
-func (g GitWorkspace) renderDiff(ctx context.Context, root string, paths []string, base map[string]baseFile, working map[string]workFile, normalizeCRLF bool) (string, error) {
+func (g GitWorkspace) renderDiff(ctx context.Context, root string, paths []string, base map[string]baseFile, working map[string]workFile) (string, error) {
 	limit := g.MaxDiffBytes
 	if limit <= 0 {
 		limit = 2 << 20
@@ -545,7 +609,9 @@ func (g GitWorkspace) renderDiff(ctx context.Context, root string, paths []strin
 				if err != nil {
 					return "", err
 				}
-				newData = checkoutBytes(newData, normalizeCRLF)
+				if current.normalized {
+					newData = bytes.ReplaceAll(newData, []byte("\r\n"), []byte("\n"))
+				}
 			}
 		}
 		fmt.Fprintf(&out, "\n--- %q mode=%s\n+++ %q mode=%s\n", path, oldMode(old, hasOld), path, oldMode(currentAsBase(current), hasCurrent))

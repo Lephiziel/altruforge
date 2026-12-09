@@ -2,6 +2,7 @@ package verify
 
 import (
 	"context"
+	"crypto/sha256"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,24 +41,62 @@ func TestGitWorkspaceTracksUntrackedUnicodeAndBoundsDiff(t *testing.T) {
 	}
 }
 
-func TestGitWorkspaceAcceptsStandardAutoCRLFCheckout(t *testing.T) {
-	d := t.TempDir()
-	gt(t, d, "init", "-q")
-	gt(t, d, "config", "user.email", "a@b.invalid")
-	gt(t, d, "config", "user.name", "test")
-	if err := os.WriteFile(filepath.Join(d, "main.go"), []byte("package main\n"), 0600); err != nil {
-		t.Fatal(err)
+func TestGitWorkspaceAcceptsCheckoutLineEndingConversions(t *testing.T) {
+	tests := []struct {
+		name       string
+		attributes string
+		path       string
+		blob       []byte
+		working    []byte
+		autoCRLF   bool
+	}{
+		{name: "autocrlf", path: "main.go", blob: []byte("package main\n"), working: []byte("package main\r\n"), autoCRLF: true},
+		{name: "eol crlf attribute", attributes: "*.go text eol=crlf\n", path: "main.go", blob: []byte("package main\n"), working: []byte("package main\r\n")},
+		{name: "disabled text preserves literal CRLF", attributes: "*.txt -text\n", path: "payload.txt", blob: []byte("literal\r\npayload\r\n"), working: []byte("literal\r\npayload\r\n"), autoCRLF: true},
 	}
-	gt(t, d, "add", "main.go")
-	gt(t, d, "commit", "-qm", "base")
-	base := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
-	gt(t, d, "config", "core.autocrlf", "true")
-	// Simulate the CRLF bytes written by an ordinary autocrlf checkout.
-	if err := os.WriteFile(filepath.Join(d, "main.go"), []byte("package main\r\n"), 0600); err != nil {
-		t.Fatal(err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := t.TempDir()
+			if tt.name == "autocrlf" {
+				globalConfig := filepath.Join(t.TempDir(), "gitconfig")
+				t.Setenv("GIT_CONFIG_GLOBAL", globalConfig)
+				gt(t, d, "config", "--global", "core.autocrlf", "true")
+			}
+			gt(t, d, "init", "-q")
+			gt(t, d, "config", "user.email", "a@b.invalid")
+			gt(t, d, "config", "user.name", "test")
+			if tt.autoCRLF && tt.name != "autocrlf" {
+				gt(t, d, "config", "core.autocrlf", "true")
+			}
+			if tt.attributes != "" {
+				if err := os.WriteFile(filepath.Join(d, ".gitattributes"), []byte(tt.attributes), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(d, tt.path), tt.blob, 0600); err != nil {
+				t.Fatal(err)
+			}
+			gt(t, d, "add", "-A")
+			gt(t, d, "commit", "-qm", "base")
+			base := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
+			if err := os.WriteFile(filepath.Join(d, tt.path), tt.working, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := (GitWorkspace{Dir: d, Base: base}).Snapshot(context.Background()); err != nil {
+				t.Fatalf("clean converted checkout was rejected: %v", err)
+			}
+		})
 	}
-	if _, err := (GitWorkspace{Dir: d, Base: base}).Snapshot(context.Background()); err != nil {
-		t.Fatalf("standard CRLF checkout was rejected: %v", err)
+}
+
+func TestTreeDigestMatchesNormativeIndependentVector(t *testing.T) {
+	content := []byte("package main\n")
+	working := map[string]workFile{
+		"src/main.go": {mode: "100644", size: int64(len(content)), contentHash: sha256.Sum256(content)},
+	}
+	const want = "sha256:fd7147ceaa86d6923ea384f8e012ed8db89d1f286236f65ecccb4781dd93985f"
+	if got := treeDigest(working); got != want {
+		t.Fatalf("treeDigest=%s, want normative vector %s", got, want)
 	}
 }
 func TestGitWorkspaceRejectsIgnoredUntrackedFilesOutsideCandidate(t *testing.T) {
@@ -207,7 +246,7 @@ func TestGitWorkspaceDetectsIndexHiddenProtectedChangesBeforeChecks(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			rawFiles, err := scanWorkspace(d, candidate, len(base), false)
+			rawFiles, err := scanWorkspace(d, candidate, len(base))
 			if err != nil {
 				t.Fatal(err)
 			}
