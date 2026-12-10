@@ -25,10 +25,11 @@ import (
 // WorkspaceSnapshot is derived from the pinned base tree and raw workspace
 // files. It does not consult the contributor-controlled Git index or filters.
 type WorkspaceSnapshot struct {
-	Paths        []string
-	Diff         string
-	CandidateSHA string
-	TreeDigest   string
+	Paths                []string
+	Diff                 string
+	CandidateSHA         string
+	TreeDigest           string
+	WorkspaceFingerprint string
 }
 
 type Snapshotter interface {
@@ -50,12 +51,14 @@ type baseFile struct {
 }
 
 type workFile struct {
-	mode        string
-	oid         string
-	size        int64
-	contentHash [sha256.Size]byte
-	normalized  bool
-	symlink     bool
+	mode           string
+	oid            string
+	size           int64
+	contentHash    [sha256.Size]byte
+	rawSize        int64
+	rawContentHash [sha256.Size]byte
+	normalized     bool
+	symlink        bool
 }
 
 func (g GitWorkspace) validate() (string, error) {
@@ -309,6 +312,7 @@ func (g GitWorkspace) Snapshot(ctx context.Context) (WorkspaceSnapshot, error) {
 	}
 	paths := changedPaths(base, working)
 	digest := treeDigest(working)
+	fingerprint := workspaceFingerprint(working)
 	diff, err := g.renderDiff(ctx, root, paths, base, working)
 	if err != nil {
 		return WorkspaceSnapshot{}, err
@@ -317,7 +321,8 @@ func (g GitWorkspace) Snapshot(ctx context.Context) (WorkspaceSnapshot, error) {
 	if err != nil {
 		return WorkspaceSnapshot{}, err
 	}
-	if len(changedPaths(candidateTree, afterRender)) != 0 || treeDigest(afterRender) != digest {
+	if len(changedPaths(candidateTree, afterRender)) != 0 ||
+		treeDigest(afterRender) != digest || workspaceFingerprint(afterRender) != fingerprint {
 		return WorkspaceSnapshot{}, errors.New("workspace changed during snapshot inspection")
 	}
 	head, err = g.git(ctx, "rev-parse", "--verify", "HEAD^{commit}")
@@ -327,7 +332,10 @@ func (g GitWorkspace) Snapshot(ctx context.Context) (WorkspaceSnapshot, error) {
 	if strings.TrimSpace(string(head)) != candidateSHA {
 		return WorkspaceSnapshot{}, errors.New("candidate commit changed during workspace inspection")
 	}
-	return WorkspaceSnapshot{Paths: paths, Diff: diff, CandidateSHA: candidateSHA, TreeDigest: digest}, nil
+	return WorkspaceSnapshot{
+		Paths: paths, Diff: diff, CandidateSHA: candidateSHA,
+		TreeDigest: digest, WorkspaceFingerprint: fingerprint,
+	}, nil
 }
 
 func scanWorkspace(root string, base map[string]baseFile, oidLength int) (map[string]workFile, error) {
@@ -381,6 +389,8 @@ func scanWorkspace(root string, base map[string]baseFile, oidLength int) (map[st
 			entry.oid = gitBlobOID([]byte(target), oidLength)
 			entry.size = int64(len(target))
 			entry.contentHash = sha256.Sum256([]byte(target))
+			entry.rawSize = entry.size
+			entry.rawContentHash = entry.contentHash
 		} else if info.Mode().IsRegular() {
 			f, err := secureRoot.Open(filepath.FromSlash(rel))
 			if err != nil {
@@ -470,7 +480,7 @@ func (r *lfReader) Read(p []byte) (int, error) {
 }
 
 func hashWorkspaceFile(f *os.File, rawSize int64, oidLength int, candidateOID string) (workFile, error) {
-	entry := workFile{size: rawSize}
+	entry := workFile{size: rawSize, rawSize: rawSize}
 	rawGitHash := newGitHash(oidLength)
 	_, _ = fmt.Fprintf(rawGitHash, "blob %d%c", rawSize, 0)
 	contentHash := sha256.New()
@@ -485,6 +495,7 @@ func hashWorkspaceFile(f *os.File, rawSize int64, oidLength int, candidateOID st
 		return entry, errors.New("workspace file changed during inspection")
 	}
 	copy(entry.contentHash[:], contentHash.Sum(nil))
+	entry.rawContentHash = entry.contentHash
 	rawOID := hex.EncodeToString(rawGitHash.Sum(nil))
 	entry.oid = rawOID
 
@@ -498,15 +509,22 @@ func hashWorkspaceFile(f *os.File, rawSize int64, oidLength int, candidateOID st
 	normalizedSize := rawSize - stats.crlfs
 	normalizedHash := newGitHash(oidLength)
 	_, _ = fmt.Fprintf(normalizedHash, "blob %d%c", normalizedSize, 0)
+	normalizedContentHash := sha256.New()
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return entry, err
 	}
-	if _, err := io.Copy(normalizedHash, &lfReader{reader: bufio.NewReader(f)}); err != nil {
+	n, err := io.Copy(io.MultiWriter(normalizedHash, normalizedContentHash), &lfReader{reader: bufio.NewReader(f)})
+	if err != nil {
 		return entry, err
 	}
 	if hex.EncodeToString(normalizedHash.Sum(nil)) == candidateOID {
+		if n != normalizedSize {
+			return entry, errors.New("workspace file changed during CRLF normalization")
+		}
 		entry.oid = candidateOID
 		entry.normalized = true
+		entry.size = normalizedSize
+		copy(entry.contentHash[:], normalizedContentHash.Sum(nil))
 	}
 	return entry, nil
 }
@@ -547,6 +565,14 @@ func changedPaths(base map[string]baseFile, working map[string]workFile) []strin
 }
 
 func treeDigest(working map[string]workFile) string {
+	return digestFiles(working, false)
+}
+
+func workspaceFingerprint(working map[string]workFile) string {
+	return digestFiles(working, true)
+}
+
+func digestFiles(working map[string]workFile, raw bool) string {
 	paths := make([]string, 0, len(working))
 	for path := range working {
 		paths = append(paths, path)
@@ -556,15 +582,19 @@ func treeDigest(working map[string]workFile) string {
 	var number [8]byte
 	for _, path := range paths {
 		entry := working[path]
+		size, contentHash := entry.size, entry.contentHash
+		if raw {
+			size, contentHash = entry.rawSize, entry.rawContentHash
+		}
 		binary.BigEndian.PutUint64(number[:], uint64(len(path)))
 		_, _ = h.Write(number[:])
 		_, _ = h.Write([]byte(path))
 		_, _ = h.Write([]byte{0})
 		_, _ = h.Write([]byte(entry.mode))
 		_, _ = h.Write([]byte{0})
-		binary.BigEndian.PutUint64(number[:], uint64(entry.size))
+		binary.BigEndian.PutUint64(number[:], uint64(size))
 		_, _ = h.Write(number[:])
-		_, _ = h.Write(entry.contentHash[:])
+		_, _ = h.Write(contentHash[:])
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }

@@ -94,8 +94,9 @@ func (v Verifier) Verify(ctx context.Context, budget time.Duration) (Result, err
 	if err != nil {
 		return Result{}, fmt.Errorf("inspect workspace snapshot: %w", err)
 	}
-	if !shaRE.MatchString(snapshot.CandidateSHA) || !digestRE.MatchString(snapshot.TreeDigest) {
-		return Result{}, errors.New("workspace snapshot has no valid candidate commit and tree identity")
+	if !shaRE.MatchString(snapshot.CandidateSHA) || !digestRE.MatchString(snapshot.TreeDigest) ||
+		!digestRE.MatchString(snapshot.WorkspaceFingerprint) {
+		return Result{}, errors.New("workspace snapshot has no valid candidate, tree, and content fingerprint")
 	}
 	paths, diff := snapshot.Paths, snapshot.Diff
 	sort.Strings(paths)
@@ -112,6 +113,7 @@ func (v Verifier) Verify(ctx context.Context, budget time.Duration) (Result, err
 	}
 	snapshotPaths := append([]string(nil), paths...)
 	snapshotDiff, snapshotTree := diff, snapshot.TreeDigest
+	snapshotFingerprint := snapshot.WorkspaceFingerprint
 	bounded, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	for _, check := range v.Checks {
@@ -139,7 +141,8 @@ func (v Verifier) Verify(ctx context.Context, budget time.Duration) (Result, err
 			}
 			sort.Strings(after.Paths)
 			if !sameStrings(snapshotPaths, after.Paths) || snapshotDiff != after.Diff ||
-				snapshotTree != after.TreeDigest || snapshot.CandidateSHA != after.CandidateSHA {
+				snapshotTree != after.TreeDigest || snapshotFingerprint != after.WorkspaceFingerprint ||
+				snapshot.CandidateSHA != after.CandidateSHA {
 				result.Reason = "check modified the source snapshot"
 				return result, nil
 			}
@@ -169,7 +172,9 @@ func (v Verifier) Verify(ctx context.Context, budget time.Duration) (Result, err
 		}
 	}
 	if !sameStrings(snapshotPaths, paths) || finalSnapshot.Diff != snapshotDiff ||
-		finalSnapshot.TreeDigest != snapshotTree || finalSnapshot.CandidateSHA != snapshot.CandidateSHA {
+		finalSnapshot.TreeDigest != snapshotTree ||
+		finalSnapshot.WorkspaceFingerprint != snapshotFingerprint ||
+		finalSnapshot.CandidateSHA != snapshot.CandidateSHA {
 		// The check-by-check comparisons above prevent ordinary mutations. This
 		// final snapshot comparison closes the gap before invoking the reviewer.
 		result.Reason = "workspace changed after checks"

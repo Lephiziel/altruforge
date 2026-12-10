@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,7 +53,7 @@ func TestPostCheckPolicyIsRevalidatedBeforeReview(t *testing.T) {
 		if pathCalls == 1 {
 			return testSnapshot(), nil
 		}
-		return WorkspaceSnapshot{Paths: []string{"docs/out-of-scope.md"}, Diff: "changed", CandidateSHA: testSnapshot().CandidateSHA, TreeDigest: "sha256:" + strings.Repeat("c", 64)}, nil
+		return WorkspaceSnapshot{Paths: []string{"docs/out-of-scope.md"}, Diff: "changed", CandidateSHA: testSnapshot().CandidateSHA, TreeDigest: "sha256:" + strings.Repeat("c", 64), WorkspaceFingerprint: "sha256:" + strings.Repeat("c", 64)}, nil
 	})
 	reviewCalled := false
 	v.Review = reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) {
@@ -68,7 +69,7 @@ func TestCheckMutationInvalidatesSourceSnapshot(t *testing.T) {
 	v := testVerifier()
 	diff := "original"
 	v.Source = snapshotFunc(func(context.Context) (WorkspaceSnapshot, error) {
-		return WorkspaceSnapshot{Paths: []string{"src/main.go"}, Diff: diff, CandidateSHA: testSnapshot().CandidateSHA, TreeDigest: "sha256:" + strings.Repeat("c", 64)}, nil
+		return WorkspaceSnapshot{Paths: []string{"src/main.go"}, Diff: diff, CandidateSHA: testSnapshot().CandidateSHA, TreeDigest: "sha256:" + strings.Repeat("c", 64), WorkspaceFingerprint: "sha256:" + strings.Repeat("c", 64)}, nil
 	})
 	v.Runner = runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) {
 		diff = "mutated by check"
@@ -88,7 +89,7 @@ func TestPolicyRejectsOutOfScopeAndVerifierChanges(t *testing.T) {
 	for _, p := range []string{"docs/a.md", "internal/verify/verify.go", "internal/orchestrator/orchestrator.go", "internal/agent/codex/reviewer.go"} {
 		v := testVerifier()
 		v.Source = snapshotFunc(func(context.Context) (WorkspaceSnapshot, error) {
-			return WorkspaceSnapshot{Paths: []string{p}, Diff: "patch", CandidateSHA: testSnapshot().CandidateSHA, TreeDigest: "sha256:" + strings.Repeat("c", 64)}, nil
+			return WorkspaceSnapshot{Paths: []string{p}, Diff: "patch", CandidateSHA: testSnapshot().CandidateSHA, TreeDigest: "sha256:" + strings.Repeat("c", 64), WorkspaceFingerprint: "sha256:" + strings.Repeat("c", 64)}, nil
 		})
 		v.Runner = runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) {
 			t.Fatal("ran out-of-policy command")
@@ -307,6 +308,119 @@ func TestGenerateReportCannotRebindVerifiedCommitAToCommitB(t *testing.T) {
 	}
 }
 
+func TestConvertedCheckoutKeepsReportDigestBoundToCandidateTree(t *testing.T) {
+	d := t.TempDir()
+	gt(t, d, "init", "-q")
+	gt(t, d, "config", "user.email", "a@b.invalid")
+	gt(t, d, "config", "user.name", "test")
+	source := filepath.Join(d, "src", "main.go")
+	if err := os.MkdirAll(filepath.Dir(source), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("base\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gt(t, d, "add", ".")
+	gt(t, d, "commit", "-qm", "base")
+	base := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
+
+	candidate := []byte("package main\n\nfunc main() {}\n")
+	if err := os.WriteFile(source, candidate, 0600); err != nil {
+		t.Fatal(err)
+	}
+	gt(t, d, "add", ".")
+	gt(t, d, "commit", "-qm", "candidate")
+	candidateSHA := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
+	gitWorkspace := GitWorkspace{Dir: d, Base: base}
+	lfSnapshot, err := gitWorkspace.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	verifyWorkspace := func() Result {
+		t.Helper()
+		v := testVerifier()
+		v.Base = base
+		v.Source = gitWorkspace
+		result, verifyErr := v.Verify(context.Background(), time.Second)
+		if verifyErr != nil || !result.Passed {
+			t.Fatalf("verification failed: result=%+v err=%v", result, verifyErr)
+		}
+		return result
+	}
+	generateAwaitingReview := func(result Result) error {
+		t.Helper()
+		data, err := json.Marshal(result)
+		if err != nil {
+			return err
+		}
+		verification, err := json.Marshal(struct {
+			Passed bool            `json:"passed"`
+			Data   json.RawMessage `json:"data"`
+		}{result.Passed, data})
+		if err != nil {
+			return err
+		}
+		checkpoint, err := json.Marshal(struct {
+			Verification json.RawMessage `json:"verification_result"`
+		}{verification})
+		if err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		taskID, lease := "github:org/repo#7", 1
+		reportTree := result.CandidateTreeDigest
+		run := store.Run{
+			ID: "run_00000000000000000000000000000000", State: store.AwaitingReview,
+			CreatedAt: now, UpdatedAt: now, Checkpoint: checkpoint,
+		}
+		meta := ReportMetadata{
+			Repository: "org/repo", TaskID: &taskID, BaseSHA: base,
+			ResultSHA: &candidateSHA, ResultTreeDigest: &reportTree,
+			PolicyDigest:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			LeaseGeneration: &lease,
+			PullRequest: &PullRequestReport{
+				URL: "https://github.com/org/repo/pull/7", Number: 7,
+				Draft: true, HeadSHA: candidateSHA, UpstreamChecks: "pending",
+			},
+			Limitations: []string{},
+			Execution:   &ExecutionReport{ImageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Platform: "linux/amd64"},
+		}
+		_, err = GenerateReport(run, meta)
+		return err
+	}
+
+	lfResult := verifyWorkspace()
+	if lfResult.CandidateTreeDigest != lfSnapshot.TreeDigest {
+		t.Fatalf("verified LF digest=%s, snapshot digest=%s", lfResult.CandidateTreeDigest, lfSnapshot.TreeDigest)
+	}
+	if err := generateAwaitingReview(lfResult); err != nil {
+		t.Fatalf("LF candidate report rejected: %v", err)
+	}
+
+	gt(t, d, "config", "core.autocrlf", "true")
+	if err := os.WriteFile(source, bytes.ReplaceAll(candidate, []byte("\n"), []byte("\r\n")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	crlfSnapshot, err := gitWorkspace.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if crlfSnapshot.TreeDigest != lfSnapshot.TreeDigest {
+		t.Fatalf("converted checkout changed candidate digest: LF=%s CRLF=%s", lfSnapshot.TreeDigest, crlfSnapshot.TreeDigest)
+	}
+	if crlfSnapshot.WorkspaceFingerprint == lfSnapshot.WorkspaceFingerprint {
+		t.Fatal("raw workspace fingerprint did not distinguish LF and CRLF bytes")
+	}
+	crlfResult := verifyWorkspace()
+	if crlfResult.CandidateTreeDigest != lfResult.CandidateTreeDigest {
+		t.Fatalf("LF/CRLF verifier digests differ: %s vs %s", lfResult.CandidateTreeDigest, crlfResult.CandidateTreeDigest)
+	}
+	if err := generateAwaitingReview(crlfResult); err != nil {
+		t.Fatalf("CRLF candidate report rejected with immutable tree digest: %v", err)
+	}
+}
+
 func TestGenerateAwaitingReviewRejectsRequiredCheckMarkedFailedEvenWithZeroExit(t *testing.T) {
 	now := time.Now().UTC()
 	sha := "2222222222222222222222222222222222222222"
@@ -383,5 +497,5 @@ func testVerifier() Verifier {
 }
 
 func testSnapshot() WorkspaceSnapshot {
-	return WorkspaceSnapshot{Paths: []string{"src/main.go"}, Diff: "patch", CandidateSHA: "2222222222222222222222222222222222222222", TreeDigest: "sha256:" + strings.Repeat("c", 64)}
+	return WorkspaceSnapshot{Paths: []string{"src/main.go"}, Diff: "patch", CandidateSHA: "2222222222222222222222222222222222222222", TreeDigest: "sha256:" + strings.Repeat("c", 64), WorkspaceFingerprint: "sha256:" + strings.Repeat("d", 64)}
 }
