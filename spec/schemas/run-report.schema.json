@@ -59,6 +59,17 @@
         }
       ]
     },
+    "result_tree_digest": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "policy_digest": {
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$"
@@ -254,6 +265,7 @@
     "finished_at",
     "base_sha",
     "result_sha",
+    "result_tree_digest",
     "policy_digest",
     "attempts",
     "elapsed_seconds",
@@ -288,6 +300,10 @@
           "result_sha": {
             "type": "string",
             "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "result_tree_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
           },
           "lease_generation": {
             "type": "integer",
@@ -387,6 +403,9 @@
             "type": "null"
           },
           "result_sha": {
+            "type": "null"
+          },
+          "result_tree_digest": {
             "type": "null"
           }
         }

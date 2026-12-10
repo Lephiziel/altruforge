@@ -12,7 +12,7 @@ Persist sequence allocation with state. Replaying a checkpoint must not duplicat
 
 ## Reports
 
-A report identifies the run, outcome, repository, task when selected, immutable base/result/policy references, attempts, required checks, lease generation, and PR when created.
+A report identifies the run, outcome, repository, task when selected, immutable base/result/policy references, the canonical result tree digest, attempts, required checks, lease generation, and PR when created. For `awaiting_review`, the result tree digest MUST match the tree digest in the durable passing verifier checkpoint, alongside the pinned base and policy.
 
 `usage.available: false` means measurement is unavailable. Do not infer remaining subscription allowance or fabricate token/cost values.
 
@@ -20,6 +20,10 @@ A report identifies the run, outcome, repository, task when selected, immutable 
 
 ## Integrity
 
+`result_tree_digest` is `sha256:` followed by SHA-256 over each leaf file in bytewise path order: 8-byte big-endian path length, UTF-8 slash-separated path bytes, NUL, normalized Git mode (`100644`, `100755`, or `120000`), NUL, 8-byte big-endian content length, and SHA-256 of canonical Git blob bytes. The local verifier hashes raw workspace files independently of the writable Git index; if raw bytes do not match the pinned candidate blob, it may normalize CRLF to LF only when that produces the candidate's authenticated blob ID. The verifier separately fingerprints raw workspace bytes to detect changes across checks. It persists the canonical candidate digest and observed candidate commit SHA. A publisher computes the same digest from the immutable result commit tree and supplies it to report generation; both digest and SHA must match the durable verification record.
+
 Artifact hashes and commit references make evidence traceable, not inherently trustworthy. A contributor controls their local machine. The project independently verifies the result and binds its status to the reviewed commit.
 
 Schema validation alone cannot prove that a command ran, that a lease is current, or that a report came from a trusted verifier.
+
+Every terminal or paused run receives a schema-valid local report, including blocked, failed, cancelled, and no-work outcomes. Missing check evidence is represented by a null exit code and cannot satisfy a required check. If usage cannot be measured, reports MUST set `available` to false and token count and source to null. Reports remain contributor-controlled; trusted project CI independently verifies the immutable result commit and policy.

@@ -1,6 +1,6 @@
 # MVP-10 Implement bounded run orchestration
 
-Status: implementation complete locally; awaiting review and upstream CI evidence.
+Status: implemented and merged in [PR #46](https://github.com/Lephiziel/altruforge/pull/46).
 Dependencies: [MVP-04](MVP-04.md), [MVP-06](MVP-06.md), [MVP-07](MVP-07.md), [MVP-09](MVP-09.md)
 
 ## Outcome

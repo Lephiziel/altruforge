@@ -249,9 +249,9 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 			return o.classify(ctx, run, "selection_failed", err)
 		}
 		if selected.NoWork {
-			noWorkRun, getErr := o.Journal.Get(ctx, run.ID)
-			if getErr != nil {
-				return Outcome{}, fmt.Errorf("load no_work outcome: %w", getErr)
+			noWorkRun, transitionErr := o.move(ctx, run.ID, store.NoWork, "run.no_work", "run.state_changed", `{"state":"no_work"}`)
+			if transitionErr != nil {
+				return Outcome{}, transitionErr
 			}
 			return Outcome{Run: noWorkRun, Reason: "no_work"}, nil
 		}
