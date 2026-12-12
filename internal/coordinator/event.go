@@ -461,5 +461,9 @@ func formatResult(r Request, result Result) string {
 		l := result.Lease
 		return fmt.Sprintf("Task lease %s: **%s**, generation %d, expires %s (UTC). Base `%s`; policy `%s`. Based on authoritative state commit `%s`.", l.LeaseID, r.Action, l.Generation, l.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z"), l.BaseSHA, l.PolicyDigest, l.StateCommit)
 	}
+	if r.Action == "publish" && result.PullRequestNumber > 0 {
+		repository := strings.TrimPrefix(strings.SplitN(r.TaskID, "#", 2)[0], "github:")
+		return fmt.Sprintf("Draft PR #%d is registered for review: https://github.com/%s/pull/%d. Upstream checks may still be pending; no merge was performed.", result.PullRequestNumber, repository, result.PullRequestNumber)
+	}
 	return fmt.Sprintf("Task lease request **%s** completed.", r.Action)
 }

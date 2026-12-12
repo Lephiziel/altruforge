@@ -1,0 +1,451 @@
+// Package publish validates verified run evidence and coordinates idempotent
+// Draft PR handoff through a contributor-owned fork.
+package publish
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+
+	"github.com/Lephiziel/altruforge/internal/store"
+	"github.com/google/uuid"
+)
+
+var (
+	runPattern   = regexp.MustCompile(`^run_[0-9a-f]{32}$`)
+	taskPattern  = regexp.MustCompile(`^github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$`)
+	repoPattern  = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	leasePattern = regexp.MustCompile(`^lease_[0-9a-f]{32}$`)
+	shaPattern   = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+	digest       = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+)
+
+// Evidence is the immutable data authorized for publication.
+type Evidence struct {
+	RunID, TaskID, LeaseID, BaseSHA, BaseRef, PolicyDigest string
+	Generation                                             uint64
+	ActorID                                                int64
+	ActorLogin, Repository, Fork, Workspace, ResultSHA     string
+	ResultTreeDigest, Title, Scope, Summary                string
+	Checks                                                 []Check
+	Limitations                                            []string
+}
+
+type Check struct {
+	ID       string `json:"id"`
+	Required bool   `json:"required"`
+	ExitCode *int   `json:"exit_code"`
+	TimedOut bool   `json:"timed_out"`
+	Passed   bool   `json:"passed"`
+}
+
+type PullRequest struct {
+	Number  int    `json:"number"`
+	URL     string `json:"url"`
+	Draft   bool   `json:"draft"`
+	State   string `json:"state,omitempty"`
+	HeadSHA string `json:"head_sha"`
+	Checks  string `json:"upstream_checks"`
+}
+
+// Journal is implemented by the durable run store.
+type Journal interface {
+	Get(context.Context, string) (store.Run, error)
+	Transition(context.Context, string, store.State, string, string, json.RawMessage) (store.Run, error)
+	SaveCheckpoint(context.Context, string, json.RawMessage, string) error
+	BeginSideEffect(context.Context, string, string, string, json.RawMessage) error
+	SetSideEffectStatus(context.Context, string, string, string) error
+}
+
+// Authority must re-read the coordinator's current lease and perform its
+// idempotent publish registration. It must reject stale generations.
+type Authority interface {
+	Authorize(context.Context, Evidence) error
+	RecordPublished(context.Context, Evidence, PullRequest) error
+}
+
+// Forge reconciles by stable run/task identity before performing any write.
+// PushResult must push exactly the immutable commit, never a mutable workspace
+// branch tip.
+type Forge interface {
+	Find(context.Context, Evidence) (PullRequest, bool, error)
+	PushResult(context.Context, Evidence, string) error
+	CreateDraft(context.Context, Evidence, string, string) (PullRequest, error)
+}
+
+type Publisher struct {
+	Journal   Journal
+	Authority Authority
+	Forge     Forge
+}
+
+var runLocks = struct {
+	sync.Mutex
+	byRun map[string]*runLock
+}{byRun: map[string]*runLock{}}
+
+type runLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+func lockRun(runID string) func() {
+	runLocks.Lock()
+	entry := runLocks.byRun[runID]
+	if entry == nil {
+		entry = &runLock{}
+		runLocks.byRun[runID] = entry
+	}
+	entry.refs++
+	runLocks.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		runLocks.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(runLocks.byRun, runID)
+		}
+		runLocks.Unlock()
+	}
+}
+
+type Result struct {
+	Run store.Run
+	PR  PullRequest
+}
+
+// Publish is safe to retry with the same run and evidence. A failed or
+// ambiguous Forge operation leaves a durable intent; retries reconcile before
+// attempting another external write.
+func (p Publisher) Publish(ctx context.Context, e Evidence) (Result, error) {
+	if p.Journal == nil || p.Authority == nil || p.Forge == nil {
+		return Result{}, errors.New("publication journal, authority, and forge are required")
+	}
+	if err := validate(e); err != nil {
+		return Result{}, err
+	}
+	unlock := lockRun(e.RunID)
+	defer unlock()
+	run, err := p.Journal.Get(ctx, e.RunID)
+	if err != nil {
+		return Result{}, fmt.Errorf("load run: %w", err)
+	}
+	if run.State == store.AwaitingReview {
+		pr, err := completedPR(run, e)
+		if err != nil {
+			return Result{Run: run}, err
+		}
+		if err = p.Journal.SetSideEffectStatus(ctx, e.RunID, "draft-pr-"+e.RunID, "complete"); err != nil {
+			return Result{Run: run, PR: pr}, fmt.Errorf("repair completed publication side-effect status: %w", err)
+		}
+		return Result{Run: run, PR: pr}, nil
+	}
+	if run.State != store.Paused && run.State != store.Publishing {
+		return Result{}, fmt.Errorf("publication requires paused verified run, got %s", run.State)
+	}
+	if err = verifyCheckpoint(run, e); err != nil {
+		return Result{}, err
+	}
+	intentID := "draft-pr-" + e.RunID
+	intent, _ := json.Marshal(struct {
+		RunID      string `json:"run_id"`
+		TaskID     string `json:"task_id"`
+		LeaseID    string `json:"lease_id"`
+		Generation uint64 `json:"generation"`
+		ResultSHA  string `json:"result_sha"`
+		TreeDigest string `json:"result_tree_digest"`
+	}{e.RunID, e.TaskID, e.LeaseID, e.Generation, e.ResultSHA, e.ResultTreeDigest})
+	if err = p.Journal.BeginSideEffect(ctx, e.RunID, intentID, "draft_pr", intent); err != nil {
+		return Result{}, fmt.Errorf("persist publication intent: %w", err)
+	}
+	if run.State == store.Paused {
+		// A run may have been recovered from publishing to paused after process
+		// interruption. Each actual paused->publishing transition needs a fresh
+		// journal identity; the external side-effect intent remains stable.
+		run, err = p.Journal.Transition(ctx, e.RunID, store.Publishing, intentID+"-state-"+uuid.NewString(), "run.state_changed", json.RawMessage(`{"state":"publishing"}`))
+		if err != nil {
+			return Result{}, fmt.Errorf("persist publishing state: %w", err)
+		}
+	}
+	// The durable intent and publishing state precede even the coordinator
+	// lease read, so recovery always reconciles any external observation.
+	if err = p.Authority.Authorize(ctx, e); err != nil {
+		return Result{Run: run}, fmt.Errorf("publication is not currently authorized: %w", err)
+	}
+
+	pr, found, err := p.Forge.Find(ctx, e)
+	if err != nil {
+		return Result{Run: run}, fmt.Errorf("reconcile existing Draft PR: %w", err)
+	}
+	if found {
+		if pr.State == "closed" || pr.State == "merged" {
+			if err = p.Journal.SetSideEffectStatus(ctx, e.RunID, intentID, "observed"); err != nil {
+				return Result{Run: run, PR: pr}, fmt.Errorf("persist observed closed publication PR: %w", err)
+			}
+			blocked, transitionErr := p.Journal.Transition(ctx, e.RunID, store.Blocked,
+				intentID+"-closed-pr-"+uuid.NewString(), "run.state_changed",
+				json.RawMessage(`{"state":"blocked","reason":"matching_publication_pr_closed"}`))
+			if transitionErr != nil {
+				return Result{Run: run, PR: pr}, fmt.Errorf("matching publication PR #%d is %s; refusing duplicate and failed to persist blocked outcome: %w", pr.Number, pr.State, transitionErr)
+			}
+			return Result{Run: blocked, PR: pr}, fmt.Errorf("matching publication PR #%d is %s; refusing to create another PR for this run", pr.Number, pr.State)
+		}
+		if err = checkPR(pr, e); err != nil {
+			return Result{Run: run}, err
+		}
+	} else {
+		branch := "altruforge/" + e.RunID
+		// Pushes are deterministic and constrained to the immutable result SHA.
+		if err = p.Forge.PushResult(ctx, e, branch); err != nil {
+			return Result{Run: run}, fmt.Errorf("push immutable result to contributor fork (retry reconciles before writing): %w", err)
+		}
+		body, bodyErr := description(e)
+		if bodyErr != nil {
+			return Result{Run: run}, bodyErr
+		}
+		pr, err = p.Forge.CreateDraft(ctx, e, branch, body)
+		if err != nil {
+			// A lost response is not failure: persist no negative observation.
+			return Result{Run: run}, fmt.Errorf("Draft PR creation is ambiguous; retry with the same run to reconcile: %w", err)
+		}
+		if err = checkPR(pr, e); err != nil {
+			return Result{Run: run}, err
+		}
+	}
+	if err = p.Authority.RecordPublished(ctx, e, pr); err != nil {
+		return Result{Run: run, PR: pr}, fmt.Errorf("Draft PR exists but coordinator registration is unresolved; retry/reconcile: %w", err)
+	}
+	if err = p.Journal.SetSideEffectStatus(ctx, e.RunID, intentID, "observed"); err != nil {
+		return Result{Run: run, PR: pr}, fmt.Errorf("persist observed Draft PR: %w", err)
+	}
+	var checkpointData map[string]json.RawMessage
+	if json.Unmarshal(run.Checkpoint, &checkpointData) != nil || checkpointData == nil {
+		return Result{Run: run, PR: pr}, errors.New("cannot preserve verified checkpoint while recording publication")
+	}
+	published, _ := json.Marshal(struct {
+		RunID            string      `json:"run_id"`
+		TaskID           string      `json:"task_id"`
+		ResultSHA        string      `json:"result_sha"`
+		ResultTreeDigest string      `json:"result_tree_digest"`
+		PR               PullRequest `json:"pull_request"`
+	}{e.RunID, e.TaskID, e.ResultSHA, e.ResultTreeDigest, pr})
+	checkpointData["publication"] = published
+	checkpoint, _ := json.Marshal(checkpointData)
+	if err = p.Journal.SaveCheckpoint(ctx, e.RunID, checkpoint, intentID+"-result"); err != nil {
+		return Result{Run: run, PR: pr}, fmt.Errorf("persist publication result: %w", err)
+	}
+	run, err = p.Journal.Transition(ctx, e.RunID, store.AwaitingReview, intentID+"-awaiting-review", "publication.created", json.RawMessage(`{"state":"awaiting_review"}`))
+	if err != nil {
+		return Result{Run: run, PR: pr}, fmt.Errorf("persist awaiting_review outcome: %w", err)
+	}
+	if err = p.Journal.SetSideEffectStatus(ctx, e.RunID, intentID, "complete"); err != nil {
+		return Result{Run: run, PR: pr}, fmt.Errorf("complete publication record: %w", err)
+	}
+	return Result{Run: run, PR: pr}, nil
+}
+
+func completedPR(run store.Run, e Evidence) (PullRequest, error) {
+	var cp struct {
+		TaskID      string `json:"task_id"`
+		Publication struct {
+			RunID            string      `json:"run_id"`
+			TaskID           string      `json:"task_id"`
+			ResultSHA        string      `json:"result_sha"`
+			ResultTreeDigest string      `json:"result_tree_digest"`
+			PR               PullRequest `json:"pull_request"`
+		} `json:"publication"`
+	}
+	if json.Unmarshal(run.Checkpoint, &cp) != nil ||
+		cp.TaskID != e.TaskID || cp.Publication.RunID != e.RunID ||
+		cp.Publication.TaskID != e.TaskID ||
+		cp.Publication.ResultSHA != e.ResultSHA || cp.Publication.ResultTreeDigest != e.ResultTreeDigest {
+		return PullRequest{}, errors.New("completed publication does not match requested run, task, and immutable result")
+	}
+	if err := checkPR(cp.Publication.PR, e); err != nil {
+		return PullRequest{}, err
+	}
+	return cp.Publication.PR, nil
+}
+
+func validate(e Evidence) error {
+	if !runPattern.MatchString(e.RunID) || !taskPattern.MatchString(e.TaskID) ||
+		!leasePattern.MatchString(e.LeaseID) || e.Generation == 0 || e.ActorID < 1 || e.ActorLogin == "" ||
+		!shaPattern.MatchString(e.BaseSHA) || !shaPattern.MatchString(e.ResultSHA) ||
+		!digest.MatchString(e.PolicyDigest) || !digest.MatchString(e.ResultTreeDigest) ||
+		e.BaseRef == "" || !repoPattern.MatchString(e.Repository) || !repoPattern.MatchString(e.Fork) || e.Workspace == "" ||
+		!strings.EqualFold(strings.TrimPrefix(strings.SplitN(e.TaskID, "#", 2)[0], "github:"), e.Repository) {
+		return errors.New("publication identity is incomplete or invalid")
+	}
+	if len(e.Title) > 1024 || len(e.Scope) > 1<<16 || len(e.Summary) > 1<<16 ||
+		len(e.Checks) == 0 || len(e.Checks) > 100 || len(e.Limitations) > 50 {
+		return errors.New("publication description or evidence exceeds supported bounds")
+	}
+	for _, text := range append([]string{e.Title, e.Scope, e.Summary}, e.Limitations...) {
+		if len(text) > 1<<16 || strings.Contains(text, "<!-- altruforge-run:") ||
+			strings.Contains(text, "<!-- altruforge-task:") {
+			return errors.New("publication text is oversized or contains reserved identity markers")
+		}
+	}
+	for _, check := range e.Checks {
+		if check.ID == "" || len(check.ID) > 256 {
+			return errors.New("publication check identity is invalid")
+		}
+	}
+	repositoryParts, forkParts := strings.Split(e.Repository, "/"), strings.Split(e.Fork, "/")
+	if repositoryParts[0] == "." || repositoryParts[0] == ".." || repositoryParts[1] == "." || repositoryParts[1] == ".." ||
+		forkParts[0] == "." || forkParts[0] == ".." || forkParts[1] == "." || forkParts[1] == ".." ||
+		!strings.EqualFold(forkParts[0], e.ActorLogin) {
+		return errors.New("publication fork is not owned by the active contributor")
+	}
+	return nil
+}
+
+func verifyCheckpoint(run store.Run, e Evidence) error {
+	var cp struct {
+		TaskID    string `json:"task_id"`
+		Selection struct {
+			Lease json.RawMessage `json:"lease"`
+		} `json:"selection"`
+		Base         string `json:"base"`
+		Policy       string `json:"policy"`
+		Verification struct {
+			Passed bool `json:"passed"`
+			Data   struct {
+				Passed              bool    `json:"passed"`
+				BaseSHA             string  `json:"base_sha"`
+				PolicySHA           string  `json:"policy_sha"`
+				CandidateSHA        string  `json:"candidate_sha"`
+				CandidateTreeDigest string  `json:"candidate_tree_digest"`
+				Checks              []Check `json:"checks"`
+				Review              struct {
+					Blocked bool   `json:"blocked"`
+					Summary string `json:"summary"`
+				} `json:"review"`
+			} `json:"data"`
+		} `json:"verification_result"`
+	}
+	if json.Unmarshal(run.Checkpoint, &cp) != nil || cp.TaskID != e.TaskID ||
+		cp.Base != e.BaseSHA || normalizePolicy(cp.Policy) != normalizePolicy(e.PolicyDigest) ||
+		!cp.Verification.Passed || !cp.Verification.Data.Passed ||
+		cp.Verification.Data.BaseSHA != e.BaseSHA || cp.Verification.Data.PolicySHA != e.PolicyDigest ||
+		cp.Verification.Data.CandidateSHA != e.ResultSHA || cp.Verification.Data.CandidateTreeDigest != e.ResultTreeDigest ||
+		cp.Verification.Data.Review.Blocked || strings.TrimSpace(cp.Verification.Data.Review.Summary) == "" {
+		return errors.New("durable checkpoint does not contain matching immutable passing verification and review evidence")
+	}
+	var lease struct {
+		LeaseID    string `json:"lease_id"`
+		TaskID     string `json:"task_id"`
+		RunID      string `json:"run_id"`
+		Generation uint64 `json:"generation"`
+		Holder     struct {
+			GitHubUserID int64  `json:"github_user_id"`
+			GitHubLogin  string `json:"github_login"`
+		} `json:"holder"`
+		BaseSHA      string `json:"base_sha"`
+		BaseRef      string `json:"base_ref"`
+		PolicyDigest string `json:"policy_digest"`
+	}
+	if json.Unmarshal(cp.Selection.Lease, &lease) != nil ||
+		lease.LeaseID != e.LeaseID || lease.TaskID != e.TaskID || lease.RunID != e.RunID ||
+		lease.Generation != e.Generation || lease.Holder.GitHubUserID != e.ActorID ||
+		!strings.EqualFold(lease.Holder.GitHubLogin, e.ActorLogin) ||
+		lease.BaseSHA != e.BaseSHA || lease.BaseRef != e.BaseRef || lease.PolicyDigest != e.PolicyDigest {
+		return errors.New("selected lease identity does not match publication request")
+	}
+	if len(cp.Verification.Data.Checks) == 0 {
+		return errors.New("verified result has no check evidence")
+	}
+	for _, check := range cp.Verification.Data.Checks {
+		if check.ID == "" || check.Required && (!check.Passed || check.ExitCode == nil || *check.ExitCode != 0 || check.TimedOut) {
+			return fmt.Errorf("verification check %q failed or lacks evidence", check.ID)
+		}
+	}
+	if e.Checks != nil {
+		a, _ := json.Marshal(e.Checks)
+		b, _ := json.Marshal(cp.Verification.Data.Checks)
+		if string(a) != string(b) {
+			return errors.New("supplied check evidence differs from durable verified evidence")
+		}
+	}
+	return nil
+}
+
+func normalizePolicy(value string) string { return strings.TrimPrefix(value, "sha256:") }
+
+func checkPR(pr PullRequest, e Evidence) error {
+	if pr.Number < 1 || !pr.Draft || pr.HeadSHA != e.ResultSHA {
+		return errors.New("reconciled PR is not a Draft for the immutable result commit")
+	}
+	u, err := url.Parse(pr.URL)
+	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Host, "github.com") ||
+		u.Path != fmt.Sprintf("/%s/pull/%d", e.Repository, pr.Number) {
+		return errors.New("reconciled PR URL does not identify the configured upstream repository")
+	}
+	return nil
+}
+
+func description(e Evidence) (string, error) {
+	markers := "<!-- altruforge-run:" + e.RunID + " -->\n<!-- altruforge-task:" + e.TaskID + " -->"
+	title := strings.TrimSpace(e.Title)
+	if title == "" {
+		title = "Altruforge: " + e.TaskID
+	}
+	scope := strings.TrimSpace(e.Scope)
+	if scope == "" {
+		scope = "See the immutable result diff."
+	}
+	summary := strings.TrimSpace(e.Summary)
+	if summary == "" {
+		summary = "Implementation and required checks completed; independent review found no blocking issue."
+	}
+	var checks strings.Builder
+	for _, c := range e.Checks {
+		exitCode := "unobserved"
+		if c.ExitCode != nil {
+			exitCode = fmt.Sprint(*c.ExitCode)
+		}
+		fmt.Fprintf(&checks, "- `%s`: passed=%t, exit_code=%s, timed_out=%t (required=%t)\n", c.ID, c.Passed, exitCode, c.TimedOut, c.Required)
+	}
+	if len(e.Checks) == 0 {
+		return "", errors.New("Draft PR requires check evidence")
+	}
+	var limitations strings.Builder
+	for _, limitation := range e.Limitations {
+		fmt.Fprintf(&limitations, "- %s\n", limitation)
+	}
+	if limitations.Len() == 0 {
+		limitations.WriteString("- Upstream CI and human review have not yet been observed.\n")
+	}
+	body := fmt.Sprintf(`%s
+
+## Task
+%s
+
+## Result
+%s
+
+## Scope
+%s
+
+## Checks
+%s
+## Limitations
+%s
+## Provenance
+- AI assistance: this change was prepared with AI assistance; no provider endorsement is implied.
+- Base commit: %s
+- Immutable result commit: %s
+- Result tree digest: %s
+- Policy digest: %s
+- Run: %s
+- This PR is a draft; auto-merge is not enabled.
+`, markers, e.TaskID, summary, scope, checks.String(), limitations.String(), e.BaseSHA, e.ResultSHA, e.ResultTreeDigest, e.PolicyDigest, e.RunID)
+	return body, nil
+}

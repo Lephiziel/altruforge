@@ -13,6 +13,17 @@ import (
 	"time"
 )
 
+func TestFormatPublishResultIncludesActualDraftPRURL(t *testing.T) {
+	request := Request{Action: "publish", TaskID: "github:owner/repository#42"}
+	result := Result{PullRequestNumber: 8}
+	message := formatResult(request, result)
+	if !strings.Contains(message, "https://github.com/owner/repository/pull/8") ||
+		!strings.Contains(message, "Upstream checks may still be pending") ||
+		!strings.Contains(message, "no merge was performed") {
+		t.Fatalf("publication response omitted link or overstated handoff: %q", message)
+	}
+}
+
 func TestParseCommentIsNarrowAndActorBound(t *testing.T) {
 	actor := Holder{GitHubLogin: "alice", GitHubUserID: 123}
 	r, err := parseComment("/altruforge claim run_0123456789abcdef0123456789abcdef 900", 77, 8, "Owner/Repo", actor)

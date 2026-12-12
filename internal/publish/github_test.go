@@ -1,0 +1,205 @@
+package publish
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Lephiziel/altruforge/internal/store"
+)
+
+type commandCall struct {
+	name string
+	args []string
+}
+type commandFixture struct {
+	calls []commandCall
+	out   []byte
+	err   error
+}
+
+func (f *commandFixture) Run(_ context.Context, name string, args ...string) ([]byte, error) {
+	f.calls = append(f.calls, commandCall{name: name, args: append([]string(nil), args...)})
+	return f.out, f.err
+}
+
+type pushCall struct{ workspace, url, sha, branch string }
+type pusherFixture struct{ call pushCall }
+
+func (f *pusherFixture) Push(_ context.Context, workspace, url, sha, branch string) error {
+	f.call = pushCall{workspace, url, sha, branch}
+	return nil
+}
+
+func TestGitHubForgeDelegatesImmutablePushToExplicitForkURL(t *testing.T) {
+	pusher := &pusherFixture{}
+	forge := GitHubForge{Pusher: pusher}
+	_, _, _, _, e := fixture(t, store.Paused)
+	if err := forge.PushResult(context.Background(), e, "altruforge/"+e.RunID); err != nil {
+		t.Fatal(err)
+	}
+	if pusher.call != (pushCall{e.Workspace, "https://github.com/" + e.Fork + ".git", e.ResultSHA, "altruforge/" + e.RunID}) {
+		t.Fatalf("push parameters were not bound to the immutable commit and validated fork: %+v", pusher.call)
+	}
+}
+
+type configBoundaryRunner struct {
+	delegate   execGitCommandRunner
+	pushArgs   []string
+	pushEnv    []string
+	repoConfig []byte
+}
+
+func (r *configBoundaryRunner) Run(ctx context.Context, env []string, args ...string) ([]byte, error) {
+	if slicesContains(args, "push") {
+		r.pushArgs = append([]string(nil), args...)
+		r.pushEnv = append([]string(nil), env...)
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == "-C" {
+				r.repoConfig, _ = exec.Command("git", "config", "--file", filepath.Join(args[i+1], "config"),
+					"--get-regexp", "^(credential\\.helper|url\\..*\\.insteadof|remote\\.contributor\\.url)$").CombinedOutput()
+				break
+			}
+		}
+		return []byte{}, nil
+	}
+	return r.delegate.Run(ctx, env, args...)
+}
+
+func TestExecGitPusherDoesNotUseWorkerGitRoutingOrCredentialConfig(t *testing.T) {
+	workspace := filepath.Join(t.TempDir(), "worker repo")
+	if err := os.Mkdir(workspace, 0700); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v: %s", args, err, output)
+		}
+	}
+	runGit("init", workspace)
+	runGit("-C", workspace, "config", "user.name", "Fixture")
+	runGit("-C", workspace, "config", "user.email", "fixture@example.invalid")
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("fixture\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runGit("-C", workspace, "add", "README.md")
+	runGit("-C", workspace, "commit", "-m", "fixture")
+	sha := strings.TrimSpace(string(mustRunGit(t, "-C", workspace, "rev-parse", "HEAD")))
+
+	sentinel := filepath.Join(t.TempDir(), "credential-helper-ran")
+	runGit("-C", workspace, "config", "remote.contributor.url", "https://attacker.invalid/redirect.git")
+	runGit("-C", workspace, "config", "url.https://attacker.invalid/.insteadOf", "https://github.com/")
+	runGit("-C", workspace, "config", "credential.helper", "!touch "+sentinel)
+	runner := &configBoundaryRunner{}
+	pusher := ExecGitPusher{Runner: runner}
+	if err := pusher.Push(context.Background(), workspace, "https://contributor/renamed-repo.git", sha, "altruforge/run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+		t.Fatalf("workspace credential helper executed or sentinel stat failed: %v", err)
+	}
+	joined := strings.Join(runner.pushArgs, " ")
+	for _, expected := range []string{"https://contributor/renamed-repo.git", sha + ":refs/heads/altruforge/run_"} {
+		if !strings.Contains(joined, expected) {
+			t.Fatalf("isolated push omitted explicit destination/result %q: %s", expected, joined)
+		}
+	}
+	if strings.Contains(joined, "contributor "+sha) || !slicesContains(runner.pushEnv, "GIT_CONFIG_NOSYSTEM=1") {
+		t.Fatalf("isolated push inherited a remote alias or system config: args=%q env=%v", joined, runner.pushEnv)
+	}
+	if strings.Contains(string(runner.repoConfig), "attacker.invalid") || strings.Contains(string(runner.repoConfig), "touch "+sentinel) {
+		t.Fatalf("worker routing or credential configuration leaked into publisher repository: %s", runner.repoConfig)
+	}
+	if home := os.Getenv("HOME"); home != "" && !slicesContains(runner.pushEnv, "HOME="+home) {
+		t.Fatal("isolated Git environment hid the user's supported GitHub CLI credential store")
+	}
+}
+
+func mustRunGit(t *testing.T, args ...string) []byte {
+	t.Helper()
+	output, err := exec.Command("git", args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v failed: %v: %s", args, err, output)
+	}
+	return output
+}
+
+func slicesContains(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestGitHubForgeCreatesOnlyDraftForContributorHead(t *testing.T) {
+	runner := &commandFixture{out: []byte("https://github.com/owner/repo/pull/8\n")}
+	forge := GitHubForge{Runner: runner}
+	_, _, _, _, e := fixture(t, store.Paused)
+	pr, err := forge.CreateDraft(context.Background(), e, "altruforge/"+e.RunID, "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pr.Number != 8 || pr.URL != "https://github.com/owner/repo/pull/8" || !pr.Draft || pr.HeadSHA != e.ResultSHA {
+		t.Fatalf("created PR evidence=%+v", pr)
+	}
+	joined := strings.Join(runner.calls[0].args, " ")
+	for _, required := range []string{"pr create", "--repo owner/repo", "--head contributor:altruforge/" + e.RunID, "--base main", "--draft", "--body body"} {
+		if !strings.Contains(joined, required) {
+			t.Fatalf("gh command lacks %q: %s", required, joined)
+		}
+	}
+	if strings.Contains(joined, "--auto") {
+		t.Fatalf("auto-merge flag unexpectedly present: %s", joined)
+	}
+}
+
+func TestGitHubForgeFindValidatesStableMarkersAndExactHead(t *testing.T) {
+	_, _, _, _, e := fixture(t, store.Paused)
+	runner := &commandFixture{out: []byte(`{"number":8,"url":"https://github.com/owner/repo/pull/8","state":"open","draft":true,"body":"<!-- altruforge-run:` + e.RunID + ` -->\n<!-- altruforge-task:` + e.TaskID + ` -->","head":{"sha":"` + e.ResultSHA + `","ref":"altruforge/` + e.RunID + `","repo":"contributor/repo"},"base":{"ref":"main","repo":"owner/repo"}}`)}
+	forge := GitHubForge{Runner: runner}
+	pr, found, err := forge.Find(context.Background(), e)
+	if err != nil || !found || pr.Number != 8 {
+		t.Fatalf("find result=%+v found=%t err=%v", pr, found, err)
+	}
+	if !strings.Contains(strings.Join(runner.calls[0].args, " "), "head=contributor:altruforge/"+e.RunID) {
+		t.Fatalf("PR lookup used a non-GitHub owner:branch head filter: %v", runner.calls[0].args)
+	}
+}
+
+func TestGitHubForgeFindsClosedPRForRunInsteadOfTreatingItAsAbsent(t *testing.T) {
+	_, _, _, _, e := fixture(t, store.Paused)
+	e.Fork = "contributor/renamed-repo"
+	runner := &commandFixture{out: []byte(`{"number":8,"url":"https://github.com/owner/repo/pull/8","state":"closed","merged":false,"draft":true,"body":"<!-- altruforge-run:` + e.RunID + ` -->\n<!-- altruforge-task:` + e.TaskID + ` -->","head":{"sha":"` + e.ResultSHA + `","ref":"altruforge/` + e.RunID + `","repo":"contributor/renamed-repo"},"base":{"ref":"main","repo":"owner/repo"}}`)}
+	forge := GitHubForge{Runner: runner}
+	pr, found, err := forge.Find(context.Background(), e)
+	if err != nil || !found || pr.State != "closed" {
+		t.Fatalf("closed publication was not reconciled: pr=%+v found=%t err=%v", pr, found, err)
+	}
+	if !strings.Contains(strings.Join(runner.calls[0].args, " "), "state=all") {
+		t.Fatalf("lookup omitted closed PRs: %v", runner.calls[0].args)
+	}
+}
+
+func TestGitHubForgeRejectsUnexpectedPushBranchAndCreateURL(t *testing.T) {
+	_, _, _, _, e := fixture(t, store.Paused)
+	runner := &commandFixture{out: []byte("https://github.com/attacker/repo/pull/8")}
+	forge := GitHubForge{Runner: runner}
+	if err := forge.PushResult(context.Background(), e, "wrong-branch"); err == nil {
+		t.Fatal("wrong branch accepted")
+	}
+	if _, err := forge.CreateDraft(context.Background(), e, "altruforge/"+e.RunID, "body"); err == nil {
+		t.Fatal("foreign PR URL accepted")
+	}
+	runner.err = errors.New("network failure")
+	if _, _, err := forge.Find(context.Background(), e); err == nil {
+		t.Fatal("GitHub API failure hidden")
+	}
+}
