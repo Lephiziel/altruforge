@@ -32,27 +32,30 @@ Dedicated-repository integration evidence including a lost-response scenario and
 
 Use [the handoff template](../agents/HANDOFF.md). All changes and reports must be in English.
 
-## Implementation handoff (2026-12-11)
+## Implementation handoff (2026-12-12)
 
 ### Task and revision
 
 - Task: MVP-12, [Issue #14](https://github.com/Lephiziel/altruforge/issues/14).
-- Branch: `implementation/mvp-12-publication`.
-- Revision: uncommitted on the implementation branch at handoff.
+- Branch: `implementation/mvp-12-publication-pr`.
+- PR: [#48](https://github.com/Lephiziel/altruforge/pull/48).
+- Revision: review fixes pending push.
 
 ### Resulting behavior
 
 - `internal/publish` accepts a caller-supplied verified result only when the durable run checkpoint matches task, selected lease identity/generation/actor, base, policy, result SHA/tree digest, passing required checks, and non-blocking independent review.
 - `GitHubAuthority` independently verifies the authenticated CLI account and current coordinator lease using the GitHub response `Date`, then delegates final fenced registration to the trusted issue-comment workflow and waits until its state branch records the exact publication.
 - Publication is checkpointed as an idempotent `draft_pr` side effect before GitHub writes. It moves the paused run to `publishing`, reconciles by stable run/task markers before retrying, and persists the actual PR link/head with `awaiting_review` only after coordinator registration succeeds.
-- `GitHubForge` pushes the exact result commit to a deterministic contributor-fork branch and calls only `gh pr create --draft`. PR descriptions include scope, checks, limitations, AI-assistance disclosure, stable markers, base/result/tree/policy references, and explicitly state that auto-merge is not enabled.
+- `GitHubForge` isolates the verified Git objects into publisher-owned temporary Git metadata, disables system/global config and hooks, uses an explicit validated fork URL and GitHub CLI credential helper, and pushes the exact result commit to a deterministic branch. It calls only `gh pr create --draft`. PR descriptions include scope, checks, limitations, AI-assistance disclosure, stable markers, base/result/tree/policy references, and explicitly state that auto-merge is not enabled.
 - An ambiguous PR-create response leaves the durable intent and `publishing` state intact. A retry finds and validates the existing PR before any additional PR creation. Unknown upstream checks remain `unknown`.
+- Startup recovery may pause an interrupted publication; retry records a fresh `paused -> publishing` journal transition while retaining the same stable external side-effect intent. Closed or merged PRs with the run/task markers are reconciled and block duplicate creation.
+- Renamed contributor forks are accepted only after the authority adapter verifies the authenticated numeric owner and the fork's upstream parent through GitHub repository metadata.
 
 ### Changes
 
 - Added `internal/publish` publisher, GitHub CLI/Git adapter, and issue-comment coordinator adapter.
 - Allowed the durable `paused -> publishing` transition used by explicit publication after MVP-10/MVP-11 verification.
-- Added regressions for lost response reconciliation, replay, same-process concurrent calls, stale authority, mismatched immutable verification metadata, and cross-task completed-result replay.
+- Added regressions for lost response reconciliation, durable startup recovery, closed-PR retry, hostile worker Git configuration, renamed forks, replay, same-process concurrent calls, stale authority, mismatched immutable verification metadata, and cross-task completed-result replay.
 
 ### Validation
 
@@ -66,6 +69,9 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | Concurrent same-run publisher fixture | Linux amd64 | PASS: calls serialize and create one PR |
 | Coordinator API protocol fixtures | Linux amd64, `httptest` and fake GitHub CLI token source | PASS: server-Date lease fencing, actor identity, trusted publish comment, authoritative registration replay, and missing-Date rejection |
 | GitHub Forge command fixtures | Linux amd64, fake `gh`/Git runners | PASS: immutable SHA push with hooks disabled, deterministic fork branch, Draft-only creation, strict PR reconciliation |
+| Isolated Git push configuration boundary | Linux amd64; local Git fixture, no network/credentials | PASS: hostile workspace remote, URL rewrite, and credential helper do not control the publisher-owned clone or explicit fork push destination |
+| Startup recovery and closed-PR retry | Linux amd64; actual SQLite run store and publisher fixtures | PASS: recovered publication reaches `awaiting_review` without a second create; closed prior PR blocks re-creation |
+| Renamed contributor fork | Linux amd64; authority HTTP fixture | PASS: authenticated owner ID and GitHub-reported parent are verified without requiring matching fork/upstream repository names |
 | Completed-publication replay review regression | Linux amd64 | PASS: replay now requires matching run and task IDs as well as result SHA/tree digest |
 | Dedicated GitHub repository integration, including live lost response | Linux amd64; `SkinyFlash/test`, GitHub Actions, contributor fork | PASS: clean scenario on PR #5 deliberately discarded the first successful create response; retry found the same Draft PR, coordinator recorded it once, and `awaiting_review` report validation passed |
 | Live integration command | Linux amd64; authenticated `gh` session, disposable `SkinyFlash/test` fixture | PASS: `ALTRUFORGE_PUBLISH_LIVE=1 ALTRUFORGE_PUBLISH_TEST_REPOSITORY=SkinyFlash/test ALTRUFORGE_PUBLISH_TEST_RUN_ID=run_527e63c07c3d4da092a6cbfa3ffba8bc ALTRUFORGE_PUBLISH_TEST_TASK_ID=github:SkinyFlash/test#4 go test ./internal/publish -run '^TestGitHubPublicationIntegration$' -count=1 -v` |
@@ -79,10 +85,16 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - Native Go and live publication checks were run on Linux amd64 only. Windows and macOS execution remain unverified for this task revision.
 - The pinned reusable workflow in Altruforge's current main revision references an unavailable `actions/setup-go` SHA. The dedicated test repository therefore used an equivalent test-only workflow with the same reviewed coordinator source SHA, target-base checkout, least-privilege token, and a verified immutable `setup-go` SHA. The production reusable-workflow pin should be corrected separately before relying on that template.
 - Creating `ostrovok-hackathon-2026/altruforge-mvp12-integration` was explicitly authorized but GitHub denied `CreateRepository`; no repository was created there. The user then supplied `SkinyFlash/test` and granted write access.
-- Same-process calls are serialized. Cross-process duplicate PR creation is reconciled by stable fork branch/run markers and the coordinator serializes issue events; live race evidence remains required.
+- Same-process calls are serialized. Cross-process retries are reconciled by stable run/task markers, including closed/merged PRs; GitHub uniqueness and coordinator registration remain the upstream fencing layers.
 - PRs #2 and #3 were diagnostic attempts during adapter debugging; both are closed. PR #5 is the clean dedicated integration result used above.
 
 ### Dependency handoff
 
 - MVP-13 can consume the publisher API and concrete GitHub adapters; it still owns CLI/orchestrator composition.
 - MVP-15 is unblocked for the publication evidence in this handoff, but remains subject to other required platform/end-to-end gates.
+
+### Review notes
+
+- Addressed all four findings on PR #48: startup recovery now records a fresh transition event while preserving the stable side-effect identity; pushes use publisher-owned Git metadata and an explicit fork URL with system/global Git configuration disabled; reconciliation includes closed/merged PRs and persists a blocked outcome rather than recreating them; renamed forks are accepted only after checking the authenticated owner ID and GitHub-reported upstream parent.
+- Regression tests cover the actual SQLite startup-recovery path, closed-PR retry, hostile worker remote/URL-rewrite/credential-helper configuration without live credentials, and renamed-fork authority validation.
+- The dedicated live publication was not repeated for these review fixes; the existing live evidence is PR #5. The corrected Git push boundary is covered by local Git fixtures and PR platform checks.

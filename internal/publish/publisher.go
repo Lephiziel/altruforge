@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/Lephiziel/altruforge/internal/store"
+	"github.com/google/uuid"
 )
 
 var (
@@ -47,6 +48,7 @@ type PullRequest struct {
 	Number  int    `json:"number"`
 	URL     string `json:"url"`
 	Draft   bool   `json:"draft"`
+	State   string `json:"state,omitempty"`
 	HeadSHA string `json:"head_sha"`
 	Checks  string `json:"upstream_checks"`
 }
@@ -164,7 +166,10 @@ func (p Publisher) Publish(ctx context.Context, e Evidence) (Result, error) {
 		return Result{}, fmt.Errorf("persist publication intent: %w", err)
 	}
 	if run.State == store.Paused {
-		run, err = p.Journal.Transition(ctx, e.RunID, store.Publishing, intentID+"-state", "run.state_changed", json.RawMessage(`{"state":"publishing"}`))
+		// A run may have been recovered from publishing to paused after process
+		// interruption. Each actual paused->publishing transition needs a fresh
+		// journal identity; the external side-effect intent remains stable.
+		run, err = p.Journal.Transition(ctx, e.RunID, store.Publishing, intentID+"-state-"+uuid.NewString(), "run.state_changed", json.RawMessage(`{"state":"publishing"}`))
 		if err != nil {
 			return Result{}, fmt.Errorf("persist publishing state: %w", err)
 		}
@@ -180,6 +185,18 @@ func (p Publisher) Publish(ctx context.Context, e Evidence) (Result, error) {
 		return Result{Run: run}, fmt.Errorf("reconcile existing Draft PR: %w", err)
 	}
 	if found {
+		if pr.State == "closed" || pr.State == "merged" {
+			if err = p.Journal.SetSideEffectStatus(ctx, e.RunID, intentID, "observed"); err != nil {
+				return Result{Run: run, PR: pr}, fmt.Errorf("persist observed closed publication PR: %w", err)
+			}
+			blocked, transitionErr := p.Journal.Transition(ctx, e.RunID, store.Blocked,
+				intentID+"-closed-pr-"+uuid.NewString(), "run.state_changed",
+				json.RawMessage(`{"state":"blocked","reason":"matching_publication_pr_closed"}`))
+			if transitionErr != nil {
+				return Result{Run: run, PR: pr}, fmt.Errorf("matching publication PR #%d is %s; refusing duplicate and failed to persist blocked outcome: %w", pr.Number, pr.State, transitionErr)
+			}
+			return Result{Run: blocked, PR: pr}, fmt.Errorf("matching publication PR #%d is %s; refusing to create another PR for this run", pr.Number, pr.State)
+		}
 		if err = checkPR(pr, e); err != nil {
 			return Result{Run: run}, err
 		}
@@ -284,8 +301,8 @@ func validate(e Evidence) error {
 	repositoryParts, forkParts := strings.Split(e.Repository, "/"), strings.Split(e.Fork, "/")
 	if repositoryParts[0] == "." || repositoryParts[0] == ".." || repositoryParts[1] == "." || repositoryParts[1] == ".." ||
 		forkParts[0] == "." || forkParts[0] == ".." || forkParts[1] == "." || forkParts[1] == ".." ||
-		!strings.EqualFold(forkParts[0], e.ActorLogin) || !strings.EqualFold(forkParts[1], repositoryParts[1]) {
-		return errors.New("publication fork is not the active contributor's fork of the selected repository")
+		!strings.EqualFold(forkParts[0], e.ActorLogin) {
+		return errors.New("publication fork is not owned by the active contributor")
 	}
 	return nil
 }

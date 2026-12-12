@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -177,6 +178,73 @@ func TestPublishLostResponseReconcilesWithoutCreatingDuplicate(t *testing.T) {
 	}
 }
 
+func TestPublishLostResponseRecoveryCanCompleteAfterStartupPause(t *testing.T) {
+	ctx := context.Background()
+	_, seed, _, forge, e := fixture(t, store.Paused)
+	durable, err := store.Open(filepath.Join(t.TempDir(), "runs.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer durable.Close()
+	if _, err = durable.CreateWithLimits(ctx, e.RunID, time.Hour, 2); err != nil {
+		t.Fatal(err)
+	}
+	states := []store.State{
+		store.Preflighting, store.Selecting, store.Claiming, store.Preparing,
+		store.Implementing, store.Verifying, store.Paused,
+	}
+	for i, state := range states {
+		if _, err = durable.Transition(ctx, e.RunID, state, fmt.Sprintf("seed-%d", i),
+			"run.state_changed", mustJSON(map[string]string{"state": string(state)})); err != nil {
+			t.Fatal(err)
+		}
+		if state == store.Verifying {
+			if err = durable.SaveCheckpoint(ctx, e.RunID, seed.run.Checkpoint, "verified-checkpoint"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	authority := &testAuthority{}
+	forge.loseResponse = true
+	publisher := Publisher{Journal: durable, Authority: authority, Forge: forge}
+	if _, err = publisher.Publish(ctx, e); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatalf("first publication result: %v", err)
+	}
+	if count, recoverErr := durable.RecoverInterrupted(ctx, "startup-recovery"); recoverErr != nil || count != 1 {
+		t.Fatalf("startup recovery count=%d err=%v", count, recoverErr)
+	}
+	forge.loseResponse = false
+	result, err := publisher.Publish(ctx, e)
+	if err != nil {
+		t.Fatalf("publication retry after recovery: %v", err)
+	}
+	if result.Run.State != store.AwaitingReview || result.PR.Number != 8 || forge.creates != 1 {
+		t.Fatalf("recovered publication state=%s PR=%+v create calls=%d", result.Run.State, result.PR, forge.creates)
+	}
+}
+
+func TestPublishLostResponseDoesNotRecreatePRClosedBeforeRetry(t *testing.T) {
+	publisher, journal, _, forge, e := fixture(t, store.Paused)
+	forge.loseResponse = true
+	if _, err := publisher.Publish(context.Background(), e); err == nil {
+		t.Fatal("first create should have an ambiguous response")
+	}
+	forge.pr.State = "closed"
+	result, err := publisher.Publish(context.Background(), e)
+	if err == nil || !strings.Contains(err.Error(), "closed") {
+		t.Fatalf("closed original PR was not treated as terminal: %v", err)
+	}
+	if result.Run.State != store.Blocked || journal.run.State != store.Blocked {
+		t.Fatalf("closed publication did not end in a durable blocked outcome: result=%s journal=%s", result.Run.State, journal.run.State)
+	}
+	if journal.effects["draft-pr-"+testRun] != "observed" {
+		t.Fatalf("closed PR observation was not recorded: effects=%v", journal.effects)
+	}
+	if forge.creates != 1 {
+		t.Fatalf("retry recreated a maintainer-closed PR: creates=%d", forge.creates)
+	}
+}
+
 func TestPublishRejectsStaleAuthorityBeforeAnyGitHubWrite(t *testing.T) {
 	p, _, a, f, e := fixture(t, store.Paused)
 	a.err = errors.New("lease generation 3 is stale")
@@ -229,6 +297,14 @@ func TestCompletedPublicationRejectsDifferentTask(t *testing.T) {
 	e.TaskID = "github:owner/repo#43"
 	if _, err := completedPR(j.run, e); err == nil {
 		t.Fatal("completed publication for another task was returned as this task's result")
+	}
+}
+
+func TestValidateAcceptsRenamedForkOwnedByActor(t *testing.T) {
+	_, _, _, _, e := fixture(t, store.Paused)
+	e.Fork = "contributor/renamed-repo"
+	if err := validate(e); err != nil {
+		t.Fatalf("valid contributor-owned renamed fork rejected: %v", err)
 	}
 }
 

@@ -6,20 +6,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	forgegithub "github.com/Lephiziel/altruforge/internal/forge/github"
-	"github.com/Lephiziel/altruforge/internal/workspace"
 )
 
-// GitHubForge publishes only through the user's configured contributor remote
-// and GitHub CLI authentication. The coordinator's privileged credential is
-// deliberately not part of this adapter.
+// GitHubForge publishes only to the authenticated contributor's verified fork
+// and uses GitHub CLI authentication. Worker-controlled Git remotes/config and
+// the coordinator's privileged credential are deliberately excluded.
 type GitHubForge struct {
 	Runner forgegithub.Runner
-	Git    workspace.GitRunner
+	Pusher GitPusher
 }
+
+func branchFor(e Evidence) string { return "altruforge/" + e.RunID }
 
 func (g GitHubForge) runner() forgegithub.Runner {
 	if g.Runner != nil {
@@ -28,24 +28,15 @@ func (g GitHubForge) runner() forgegithub.Runner {
 	return forgegithub.ExecRunner{}
 }
 
-func (g GitHubForge) git() workspace.GitRunner {
-	if g.Git != nil {
-		return g.Git
-	}
-	return forgegithub.ExecRunner{}
-}
-
-func branchFor(e Evidence) string { return "altruforge/" + e.RunID }
-
-// Find enumerates matching open PRs and fails closed on duplicates or any
-// conflicting marker/commit/base metadata.
+// Find enumerates matching PRs in all lifecycle states and fails closed on
+// duplicates or conflicting marker/commit/base metadata.
 func (g GitHubForge) Find(ctx context.Context, e Evidence) (PullRequest, bool, error) {
-	query := ".[] | {number,url:.html_url,draft,body,head:{sha:.head.sha,ref:.head.ref,repo:.head.repo.full_name},base:{ref:.base.ref,repo:.base.repo.full_name}}"
+	query := ".[] | {number,url:.html_url,state,merged:.merged,draft,body,head:{sha:.head.sha,ref:.head.ref,repo:.head.repo.full_name},base:{ref:.base.ref,repo:.base.repo.full_name}}"
 	forkOwner := strings.SplitN(e.Fork, "/", 2)[0]
 	out, err := g.runner().Run(ctx, "gh", "api", "--paginate", "--jq", query,
-		"repos/"+e.Repository+"/pulls?state=open&per_page=100&head="+forkOwner+":"+branchFor(e))
+		"repos/"+e.Repository+"/pulls?state=all&per_page=100&head="+forkOwner+":"+branchFor(e))
 	if err != nil {
-		return PullRequest{}, false, fmt.Errorf("list open Draft PR candidates: %w", err)
+		return PullRequest{}, false, fmt.Errorf("list matching Draft PR candidates: %w", err)
 	}
 	decoder := json.NewDecoder(strings.NewReader(string(out)))
 	var found *PullRequest
@@ -53,6 +44,8 @@ func (g GitHubForge) Find(ctx context.Context, e Evidence) (PullRequest, bool, e
 		var item struct {
 			Number int    `json:"number"`
 			URL    string `json:"url"`
+			State  string `json:"state"`
+			Merged bool   `json:"merged"`
 			Draft  bool   `json:"draft"`
 			Body   string `json:"body"`
 			Head   struct {
@@ -82,11 +75,21 @@ func (g GitHubForge) Find(ctx context.Context, e Evidence) (PullRequest, bool, e
 		if found != nil {
 			return PullRequest{}, false, errors.New("multiple open pull requests match stable run/task markers")
 		}
-		if !item.Draft || item.Head.SHA != e.ResultSHA || item.Head.Ref != branchFor(e) ||
+		if item.State != "open" && item.State != "closed" {
+			return PullRequest{}, false, errors.New("matching PR has an unknown lifecycle state")
+		}
+		if item.Head.SHA != e.ResultSHA || item.Head.Ref != branchFor(e) ||
 			!strings.EqualFold(item.Head.Repo, e.Fork) || !strings.EqualFold(item.Base.Repo, e.Repository) || item.Base.Ref != e.BaseRef {
 			return PullRequest{}, false, errors.New("matching PR has conflicting fork, base, draft, or immutable head metadata")
 		}
-		found = &PullRequest{Number: item.Number, URL: item.URL, Draft: item.Draft, HeadSHA: item.Head.SHA, Checks: "unknown"}
+		if item.State == "open" && !item.Draft {
+			return PullRequest{}, false, errors.New("matching open PR is not a Draft")
+		}
+		state := item.State
+		if item.Merged {
+			state = "merged"
+		}
+		found = &PullRequest{Number: item.Number, URL: item.URL, Draft: item.Draft, State: state, HeadSHA: item.Head.SHA, Checks: "unknown"}
 	}
 	if found == nil {
 		return PullRequest{}, false, nil
@@ -98,18 +101,14 @@ func (g GitHubForge) PushResult(ctx context.Context, e Evidence, branch string) 
 	if branch != branchFor(e) {
 		return errors.New("publication branch does not match stable run identity")
 	}
-	// Never execute a workspace-controlled pre-push hook on the contributor's
-	// host. The private empty directory is scoped to this one Git invocation.
-	hooksDir, err := os.MkdirTemp("", "altruforge-publish-hooks-")
-	if err != nil {
-		return errors.New("cannot establish a hook-free Git push")
+	if !repoPattern.MatchString(e.Fork) || !shaPattern.MatchString(e.ResultSHA) {
+		return errors.New("publication fork or immutable result identity is invalid")
 	}
-	defer os.Remove(hooksDir)
-	if _, err := g.git().Run(ctx, "git", "-c", "core.hooksPath="+hooksDir, "-C", e.Workspace, "push", "--porcelain", "contributor",
-		e.ResultSHA+":refs/heads/"+branch); err != nil {
-		return fmt.Errorf("push immutable result commit: %w", err)
+	pusher := g.Pusher
+	if pusher == nil {
+		pusher = ExecGitPusher{}
 	}
-	return nil
+	return pusher.Push(ctx, e.Workspace, "https://github.com/"+e.Fork+".git", e.ResultSHA, branch)
 }
 
 func (g GitHubForge) CreateDraft(ctx context.Context, e Evidence, branch, body string) (PullRequest, error) {
@@ -128,7 +127,7 @@ func (g GitHubForge) CreateDraft(ctx context.Context, e Evidence, branch, body s
 		return PullRequest{}, err
 	}
 	link := strings.TrimSpace(string(out))
-	pr := PullRequest{URL: link, Draft: true, HeadSHA: e.ResultSHA, Checks: "unknown"}
+	pr := PullRequest{URL: link, Draft: true, State: "open", HeadSHA: e.ResultSHA, Checks: "unknown"}
 	// gh pr create prints the canonical URL. Number is derived only after
 	// validating its expected repository/path shape.
 	prefix := "https://github.com/" + e.Repository + "/pull/"

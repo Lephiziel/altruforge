@@ -61,9 +61,6 @@ func TestGitHubPublicationIntegration(t *testing.T) {
 	if _, err = git.Run(ctx, "git", "clone", "--branch", branch, "--single-branch", "--", forkURL, workspacePath); err != nil {
 		t.Fatalf("clone contributor fixture branch: %v", err)
 	}
-	if _, err = git.Run(ctx, "git", "-C", workspacePath, "remote", "add", "contributor", forkURL); err != nil {
-		t.Fatalf("configure contributor fork remote: %v", err)
-	}
 	head, err := git.Run(ctx, "git", "-C", workspacePath, "rev-parse", "HEAD")
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +131,7 @@ func TestGitHubPublicationIntegration(t *testing.T) {
 	if _, err = runStore.Transition(ctx, runID, store.Paused, "live-publication-pending", "run.state_changed", mustJSON(map[string]string{"state": "paused", "reason": "verification_complete_publication_pending"})); err != nil {
 		t.Fatal(err)
 	}
-	forge := GitHubForge{Git: git}
+	forge := GitHubForge{}
 	existingPR, exists, err := forge.Find(ctx, evidence)
 	if err != nil {
 		t.Fatalf("pre-publication reconciliation lookup: %v", err)

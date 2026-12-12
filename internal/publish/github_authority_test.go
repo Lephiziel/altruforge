@@ -60,6 +60,13 @@ func authorityServer(t *testing.T, e Evidence, beforeComment, afterComment func(
 		switch {
 		case r.URL.Path == "/user":
 			_ = json.NewEncoder(w).Encode(map[string]any{"login": e.ActorLogin, "id": e.ActorID})
+		case r.URL.Path == "/repos/"+e.Fork:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"full_name": e.Fork,
+				"fork":      true,
+				"owner":     map[string]any{"login": e.ActorLogin, "id": e.ActorID},
+				"parent":    map[string]string{"full_name": e.Repository},
+			})
 		case strings.Contains(r.URL.Path, "/git/ref/heads/"):
 			w.Header().Set("Date", time.Now().UTC().Format(http.TimeFormat))
 			_, _ = w.Write([]byte(`{"object":{"sha":"` + strings.Repeat("d", 40) + `"}}`))
@@ -101,6 +108,18 @@ func authorityServer(t *testing.T, e Evidence, beforeComment, afterComment func(
 		}
 	})
 	return httptest.NewServer(handler), &posted
+}
+
+func TestGitHubAuthorityAcceptsAuthenticatedRenamedForkWithVerifiedParent(t *testing.T) {
+	_, _, _, _, e := fixture(t, store.Paused)
+	e.Fork = "contributor/renamed-repo"
+	state := authorityState(e)
+	server, _ := authorityServer(t, e, func() coordinator.State { return state }, func() coordinator.State { return state })
+	defer server.Close()
+	a := GitHubAuthority{Runner: tokenRunner{}, Client: server.Client(), APIURL: server.URL}
+	if err := a.Authorize(context.Background(), e); err != nil {
+		t.Fatalf("valid renamed contributor fork rejected: %v", err)
+	}
 }
 
 func TestGitHubAuthorityRevalidatesCurrentLeaseUsingServerDate(t *testing.T) {
@@ -151,6 +170,15 @@ func TestGitHubAuthorityRejectsCoordinatorStateWithoutServerDate(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/user" {
 			_ = json.NewEncoder(w).Encode(map[string]any{"login": e.ActorLogin, "id": e.ActorID})
+			return
+		}
+		if r.URL.Path == "/repos/"+e.Fork {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"full_name": e.Fork,
+				"fork":      true,
+				"owner":     map[string]any{"login": e.ActorLogin, "id": e.ActorID},
+				"parent":    map[string]string{"full_name": e.Repository},
+			})
 			return
 		}
 		if strings.Contains(r.URL.Path, "/git/ref/heads/") {

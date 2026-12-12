@@ -161,6 +161,9 @@ func (a GitHubAuthority) Authorize(ctx context.Context, e Evidence) error {
 	if err = a.verifyActor(ctx, token, e); err != nil {
 		return err
 	}
+	if err = a.verifyFork(ctx, token, e); err != nil {
+		return err
+	}
 	state, now, err := a.readState(ctx, token, e.Repository)
 	if err != nil {
 		return err
@@ -189,6 +192,9 @@ func (a GitHubAuthority) RecordPublished(ctx context.Context, e Evidence, pr Pul
 		return err
 	}
 	if err = a.verifyActor(ctx, token, e); err != nil {
+		return err
+	}
+	if err = a.verifyFork(ctx, token, e); err != nil {
 		return err
 	}
 	state, now, err := a.readState(ctx, token, e.Repository)
@@ -231,6 +237,31 @@ func (a GitHubAuthority) verifyActor(ctx context.Context, token string, e Eviden
 	}
 	if err = decodeAPI(resp, &user); err != nil || user.ID != e.ActorID || !strings.EqualFold(user.Login, e.ActorLogin) {
 		return errors.New("active GitHub CLI account does not match the selected lease holder")
+	}
+	return nil
+}
+
+func (a GitHubAuthority) verifyFork(ctx context.Context, token string, e Evidence) error {
+	resp, err := a.request(ctx, token, http.MethodGet, a.endpoint(e.Fork, ""), nil)
+	if err != nil {
+		return errors.New("cannot verify contributor fork identity")
+	}
+	var fork struct {
+		FullName string `json:"full_name"`
+		Fork     bool   `json:"fork"`
+		Owner    struct {
+			Login string `json:"login"`
+			ID    int64  `json:"id"`
+		} `json:"owner"`
+		Parent struct {
+			FullName string `json:"full_name"`
+		} `json:"parent"`
+	}
+	if err = decodeAPI(resp, &fork); err != nil ||
+		!fork.Fork || !strings.EqualFold(fork.FullName, e.Fork) ||
+		!strings.EqualFold(fork.Owner.Login, e.ActorLogin) || fork.Owner.ID != e.ActorID ||
+		!strings.EqualFold(fork.Parent.FullName, e.Repository) {
+		return errors.New("configured contributor repository is not the authenticated account's fork of the selected upstream")
 	}
 	return nil
 }
