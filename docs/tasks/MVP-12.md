@@ -39,7 +39,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - Task: MVP-12, [Issue #14](https://github.com/Lephiziel/altruforge/issues/14).
 - Branch: `implementation/mvp-12-publication-pr`.
 - PR: [#48](https://github.com/Lephiziel/altruforge/pull/48).
-- Revision: review fixes pending push.
+- Revision: `69f992b` plus bounded Git cancellation review fix pending push.
 
 ### Resulting behavior
 
@@ -56,6 +56,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - Added `internal/publish` publisher, GitHub CLI/Git adapter, and issue-comment coordinator adapter.
 - Allowed the durable `paused -> publishing` transition used by explicit publication after MVP-10/MVP-11 verification.
 - Added regressions for lost response reconciliation, durable startup recovery, closed-PR retry, hostile worker Git configuration, renamed forks, replay, same-process concurrent calls, stale authority, mismatched immutable verification metadata, and cross-task completed-result replay.
+- Git command cancellation terminates the Git process tree and bounds inherited-pipe draining with `WaitDelay`; a stalled local HTTP transport regression confirms cleanup returns within five seconds without waiting for the server response.
 
 ### Validation
 
@@ -72,6 +73,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | Isolated Git push configuration boundary | Linux amd64; local Git fixture, no network/credentials | PASS: hostile workspace remote, URL rewrite, and credential helper do not control the publisher-owned clone or explicit fork push destination |
 | Startup recovery and closed-PR retry | Linux amd64; actual SQLite run store and publisher fixtures | PASS: recovered publication reaches `awaiting_review` without a second create; closed prior PR blocks re-creation |
 | Renamed contributor fork | Linux amd64; authority HTTP fixture | PASS: authenticated owner ID and GitHub-reported parent are verified without requiring matching fork/upstream repository names |
+| Bounded Git cancellation | Linux amd64; real Git subprocess and stalled loopback HTTP endpoint | PASS: 250 ms context cancellation returns within the 5-second cleanup bound without releasing the HTTP handler |
 | Completed-publication replay review regression | Linux amd64 | PASS: replay now requires matching run and task IDs as well as result SHA/tree digest |
 | Dedicated GitHub repository integration, including live lost response | Linux amd64; `SkinyFlash/test`, GitHub Actions, contributor fork | PASS: clean scenario on PR #5 deliberately discarded the first successful create response; retry found the same Draft PR, coordinator recorded it once, and `awaiting_review` report validation passed |
 | Live integration command | Linux amd64; authenticated `gh` session, disposable `SkinyFlash/test` fixture | PASS: `ALTRUFORGE_PUBLISH_LIVE=1 ALTRUFORGE_PUBLISH_TEST_REPOSITORY=SkinyFlash/test ALTRUFORGE_PUBLISH_TEST_RUN_ID=run_527e63c07c3d4da092a6cbfa3ffba8bc ALTRUFORGE_PUBLISH_TEST_TASK_ID=github:SkinyFlash/test#4 go test ./internal/publish -run '^TestGitHubPublicationIntegration$' -count=1 -v` |
@@ -96,5 +98,6 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 ### Review notes
 
 - Addressed all four findings on PR #48: startup recovery now records a fresh transition event while preserving the stable side-effect identity; pushes use publisher-owned Git metadata and an explicit fork URL with system/global Git configuration disabled; reconciliation includes closed/merged PRs and persists a blocked outcome rather than recreating them; renamed forks are accepted only after checking the authenticated owner ID and GitHub-reported upstream parent.
+- Addressed the follow-up bounded-cancellation finding: Git is launched in a dedicated process group on Unix and canceled as a process tree on Windows; `WaitDelay` bounds inherited output-pipe waits. A real stalled HTTP transport test reproduces and guards the reported behavior.
 - Regression tests cover the actual SQLite startup-recovery path, closed-PR retry, hostile worker remote/URL-rewrite/credential-helper configuration without live credentials, and renamed-fork authority validation.
 - The dedicated live publication was not repeated for these review fixes; the existing live evidence is PR #5. The corrected Git push boundary is covered by local Git fixtures and PR platform checks.

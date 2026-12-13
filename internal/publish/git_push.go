@@ -8,7 +8,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
+
+const gitCommandWaitDelay = 2 * time.Second
 
 // GitPusher transfers one immutable commit without using Git configuration
 // stored in the writable worker repository.
@@ -26,6 +29,14 @@ type execGitCommandRunner struct{}
 
 func (execGitCommandRunner) Run(ctx context.Context, env []string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
+	configureGitProcessTree(cmd)
+	cmd.WaitDelay = gitCommandWaitDelay
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return terminateGitProcessTree(cmd.Process)
+	}
 	cmd.Env = env
 	output, err := cmd.Output()
 	if err != nil {

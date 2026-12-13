@@ -3,11 +3,14 @@ package publish
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Lephiziel/altruforge/internal/store"
 )
@@ -118,6 +121,60 @@ func TestExecGitPusherDoesNotUseWorkerGitRoutingOrCredentialConfig(t *testing.T)
 	}
 	if home := os.Getenv("HOME"); home != "" && !slicesContains(runner.pushEnv, "HOME="+home) {
 		t.Fatal("isolated Git environment hid the user's supported GitHub CLI credential store")
+	}
+}
+
+func TestExecGitPusherCancellationBoundsGitTransportAndPipeWait(t *testing.T) {
+	workspace := filepath.Join(t.TempDir(), "worker repo")
+	if err := os.Mkdir(workspace, 0700); err != nil {
+		t.Fatal(err)
+	}
+	mustRunGit(t, "init", workspace)
+	mustRunGit(t, "-C", workspace, "config", "user.name", "Fixture")
+	mustRunGit(t, "-C", workspace, "config", "user.email", "fixture@example.invalid")
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("fixture\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mustRunGit(t, "-C", workspace, "add", "README.md")
+	mustRunGit(t, "-C", workspace, "commit", "-m", "fixture")
+	sha := strings.TrimSpace(string(mustRunGit(t, "-C", workspace, "rev-parse", "HEAD")))
+
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer func() {
+		close(release)
+		server.Close()
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- (ExecGitPusher{}).Push(ctx, workspace, server.URL+"/contributor/repo.git", sha, "altruforge/run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	}()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("push exited before reaching stalled HTTP transport: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Git did not reach stalled HTTP transport")
+	}
+
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("canceled push unexpectedly succeeded")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("canceled Git push exceeded the 5-second cleanup bound while HTTP response remained stalled")
 	}
 }
 
