@@ -441,15 +441,25 @@ func newProjectsCommand() *cobra.Command {
 }
 
 func newRunCommand() *cobra.Command {
-	cmd := unsupportedCommand("run <owner/repo>", "Start one bounded contribution run", "Run orchestration is not yet wired to production adapters")
-	cmd.Args = cobra.ExactArgs(1)
-	cmd.Flags().Duration("max-duration", 30*time.Minute, "Maximum run duration")
-	cmd.Flags().Int("max-attempts", 2, "Maximum implementation attempts")
+	var maxDuration time.Duration
+	var maxAttempts int
+	var jsonMode bool
+	cmd := &cobra.Command{Use: "run <owner/repo>", Short: "Start one bounded contribution run", Args: cobra.ExactArgs(1)}
+	cmd.Flags().DurationVar(&maxDuration, "max-duration", 30*time.Minute, "Maximum run duration")
+	cmd.Flags().IntVar(&maxAttempts, "max-attempts", 2, "Maximum implementation attempts")
+	cmd.Flags().BoolVar(&jsonMode, "json", false, "Write structured JSON")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		return runContribution(cmd, args[0], maxDuration, maxAttempts, "", jsonMode)
+	}
 	return cmd
 }
 func newResumeCommand() *cobra.Command {
-	cmd := unsupportedCommand("resume <run-id>", "Revalidate and resume a recoverable run", "Resume orchestration is not yet wired to production adapters")
-	cmd.Args = cobra.ExactArgs(1)
+	var jsonMode bool
+	cmd := &cobra.Command{Use: "resume <run-id>", Short: "Revalidate and resume a recoverable run", Args: cobra.ExactArgs(1)}
+	cmd.Flags().BoolVar(&jsonMode, "json", false, "Write structured JSON")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		return runContribution(cmd, "", time.Second, 1, args[0], jsonMode)
+	}
 	return cmd
 }
 func newStatusCommand() *cobra.Command {
@@ -525,8 +535,12 @@ func publishedStatus(checkpoint json.RawMessage) map[string]string {
 	return map[string]string{"url": data.Publication.PullRequest.URL, "upstream_checks": checks}
 }
 func newStopCommand() *cobra.Command {
-	cmd := unsupportedCommand("stop <run-id>", "Stop a run after terminating its full job", "Safe process-tree cancellation is not yet wired to the CLI")
-	cmd.Args = cobra.ExactArgs(1)
+	var jsonMode bool
+	cmd := &cobra.Command{Use: "stop <run-id>", Short: "Cancel a run and wait for worker termination", Args: cobra.ExactArgs(1)}
+	cmd.Flags().BoolVar(&jsonMode, "json", false, "Write structured JSON")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		return stopRun(cmd, args[0], jsonMode)
+	}
 	return cmd
 }
 func unsupportedCommand(use, short, reason string) *cobra.Command {

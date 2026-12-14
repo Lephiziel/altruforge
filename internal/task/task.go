@@ -183,6 +183,11 @@ func (s *Selector) Select(ctx context.Context, req Request) (Result, error) {
 		if claim.DurationSeconds < 60 || claim.DurationSeconds > 86400 {
 			return Result{}, errors.New("project task lease duration must be between 60 and 86400 seconds")
 		}
+		if _, err = s.Journal.Transition(ctx, req.RunID, store.Claiming,
+			fmt.Sprintf("task-claiming-%s-%d", req.RunID, attempt),
+			"run.state_changed", json.RawMessage(`{"state":"claiming"}`)); err != nil {
+			return Result{}, fmt.Errorf("persist task claim phase: %w", err)
+		}
 		selectionID := fmt.Sprintf("task-selected-%s-%d", req.RunID, attempt)
 		selectionData, _ := json.Marshal(struct {
 			TaskID             string   `json:"task_id"`

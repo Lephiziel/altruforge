@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Lephiziel/altruforge/internal/store"
 )
@@ -129,11 +130,13 @@ func TestInitCreatesDisabledManifestWithoutOverwriting(t *testing.T) {
 	}
 }
 
-func TestUnimplementedRunIsExplicitAndJSONSafe(t *testing.T) {
+func TestRunPreflightFailsClosedWhenCodexIsMissing(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
 	var out bytes.Buffer
 	err := Execute([]string{"run", "owner/repo", "--json"}, &out, io.Discard)
 	if err == nil || ExitCode(err) != 4 {
-		t.Fatalf("run error=%v, exit=%d; want unsupported dependency exit 4", err, ExitCode(err))
+		t.Fatalf("run error=%v, exit=%d; want missing dependency exit 4", err, ExitCode(err))
 	}
 	var got map[string]any
 	if e := json.Unmarshal(out.Bytes(), &got); e != nil {
@@ -251,6 +254,60 @@ func TestStatusReadsPersistedRunByID(t *testing.T) {
 	run := runs[0].(map[string]any)
 	if run["run_id"] != id || run["state"] != "created" {
 		t.Fatalf("status=%#v", got)
+	}
+}
+
+func TestStopPersistsRequestAndWaitsForTerminalRun(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	db, err := openRunStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "run_0123456789abcdef0123456789abcdef"
+	if _, err = db.CreateWithLimits(context.Background(), id, time.Minute, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(context.Background(), id, store.Preflighting, "stop-test-preflight", "run.state_changed", json.RawMessage(`{"state":"preflighting"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(context.Background(), id, store.Selecting, "stop-test-selecting", "run.state_changed", json.RawMessage(`{"state":"selecting"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(context.Background(), id, store.Claiming, "stop-test-claiming", "run.state_changed", json.RawMessage(`{"state":"claiming"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(context.Background(), id, store.Preparing, "stop-test-preparing", "run.state_changed", json.RawMessage(`{"state":"preparing"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(context.Background(), id, store.Implementing, "stop-test-implementing", "run.state_changed", json.RawMessage(`{"state":"implementing"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	path, err := stopRequestPath(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		ticker := time.NewTicker(5 * time.Millisecond)
+		defer ticker.Stop()
+		for range ticker.C {
+			if _, statErr := os.Stat(path); statErr == nil {
+				_ = os.Remove(path)
+				break
+			}
+		}
+		other, openErr := openRunStore()
+		if openErr == nil {
+			defer other.Close()
+			_, _ = other.Transition(context.Background(), id, store.Cancelled, "stop-test-cancelled", "run.state_changed", json.RawMessage(`{"state":"cancelled"}`))
+		}
+	}()
+	var out bytes.Buffer
+	if err = Execute([]string{"stop", id}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "termination confirmed") {
+		t.Fatalf("stop did not confirm cancellation: %q", out.String())
 	}
 }
 

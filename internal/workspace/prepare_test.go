@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	gh "github.com/Lephiziel/altruforge/internal/forge/github"
+	"github.com/Lephiziel/altruforge/internal/manifest"
 )
 
 type forgeFixture struct{ account, upstream, fork string }
@@ -57,6 +58,52 @@ func (g localGit) Run(ctx context.Context, name string, args ...string) ([]byte,
 		args[5] = g.source
 	}
 	return gh.ExecRunner{}.Run(ctx, name, args...)
+}
+
+func TestInspectLoadsPinnedPolicyWithoutForkMutation(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "trusted source")
+	if err := os.MkdirAll(filepath.Join(source, ".altruforge"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	manifestData, err := os.ReadFile("../../examples/project.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(manifestData), "enabled: false", "enabled: true", 1)
+	text = strings.Replace(text, "repository: example/project", "repository: org/source", 1)
+	if err = os.WriteFile(filepath.Join(source, ".altruforge", "project.yaml"), []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"AGENTS.md", ".altruforge/instructions.md"} {
+		full := filepath.Join(source, filepath.FromSlash(path))
+		if err = os.MkdirAll(filepath.Dir(full), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(full, []byte("trusted instruction\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, source, "init", "-b", "main")
+	git(t, source, "add", ".")
+	git(t, source, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "trusted base")
+	base := strings.TrimSpace(git(t, source, "rev-parse", "HEAD"))
+	upstream, _ := json.Marshal(map[string]any{"full_name": "org/source", "visibility": "public", "clone_url": "https://github.com/org/source.git", "default_branch": "main"})
+	fixture := forgeFixture{"contributor", string(upstream), ""}
+	project, err := (Preparer{Git: localGit{source}, GitHub: gh.Client{Runner: fixture}}).Inspect(
+		context.Background(), "org/source", manifest.ContributorLimits{MaxDurationSeconds: 900, MaxAttempts: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if project.Account != "contributor" || project.Effective == nil || project.Effective.BaseCommit != base {
+		t.Fatalf("unexpected trusted preflight result: account=%q policy=%+v", project.Account, project.Effective)
+	}
+	if !project.Effective.CanStartContribution() || project.Effective.Manifest.Project.Repository != "org/source" {
+		t.Fatalf("project opt-in or repository identity was not validated: %+v", project.Effective.Manifest)
+	}
+	if project.Effective.Manifest.Limits.MaxDurationSeconds != 900 || project.Effective.Manifest.Limits.MaxAttempts != 1 {
+		t.Fatalf("contributor limits were not applied: %+v", project.Effective.Manifest.Limits)
+	}
 }
 
 func TestPrepareClonesPinsOptedInBaseAndHandlesUnicodePath(t *testing.T) {

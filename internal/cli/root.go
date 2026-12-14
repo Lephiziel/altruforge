@@ -14,6 +14,10 @@ import (
 
 // Execute runs the public command tree with explicit output destinations.
 func Execute(args []string, stdout, stderr io.Writer) error {
+	return ExecuteContext(context.Background(), args, stdout, stderr)
+}
+
+func ExecuteContext(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if stdout == nil || stderr == nil {
 		return errors.New("output writers must not be nil")
 	}
@@ -27,6 +31,7 @@ func Execute(args []string, stdout, stderr io.Writer) error {
 	root.PersistentPreRunE = func(*cobra.Command, []string) error { invoked = true; return nil }
 	root.SetOut(stdout)
 	root.SetErr(stderr)
+	root.SetContext(ctx)
 	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
 		_, err := fmt.Fprint(cmd.OutOrStdout(), cmd.Short+"\n\n"+cmd.UsageString())
 		helpErr = errors.Join(helpErr, err)

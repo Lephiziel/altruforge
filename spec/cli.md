@@ -16,14 +16,16 @@ an explanation and must not imply that work was performed.
 | `altruforge projects add <owner/repo>` | Implemented: register a selection in local user configuration |
 | `altruforge projects list [--json]` | Implemented: list locally selected projects |
 | `altruforge projects remove <owner/repo>` | Implemented: remove a local selection without altering upstream |
-| `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Not implemented: fails clearly; no run is created |
+| `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Runtime composition is implemented but release acceptance is pending: preflights dependencies, selects/leases a permitted task, prepares a pinned workspace, runs Codex and isolated checks, then attempts idempotent Draft PR handoff |
 | `altruforge status [run-id] [--json]` | Implemented: read local durable run state and persisted Draft PR handoff metadata |
-| `altruforge resume <run-id> [--json]` | Not implemented: fails clearly; no work is resumed |
-| `altruforge stop <run-id>` | Not implemented: fails clearly; does not claim to terminate a job |
+| `altruforge resume <run-id> [--json]` | Runtime composition is implemented but recovery acceptance is pending: revalidates the saved run and resumes only a paused run |
+| `altruforge stop <run-id> [--json]` | Runtime composition is implemented but full-job termination acceptance is pending: requests cancellation and waits for a persisted terminal state |
 
-The current CLI does not compose production run adapters. In particular,
-`run`, `resume`, and `stop` are not available; `doctor` must not be interpreted
-as evidence that the full runtime is ready.
+These runtime commands are not release-certified. Required lifecycle scenarios,
+native Windows/macOS execution, and complete process-tree/recovery evidence
+remain pending. A capability failure must fail closed; `doctor` is not evidence
+that a contribution run is ready unless every required check is explicitly
+available.
 
 ## Interaction
 

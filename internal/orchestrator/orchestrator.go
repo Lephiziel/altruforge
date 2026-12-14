@@ -44,7 +44,10 @@ type Selector interface {
 	Select(context.Context, SelectionRequest) (Selection, error)
 }
 
-type SelectionRequest struct{ RunID string }
+type SelectionRequest struct {
+	RunID string
+	Input json.RawMessage
+}
 type Selection struct {
 	NoWork bool
 	TaskID string
@@ -101,12 +104,17 @@ type Config struct {
 	// death. It is charged on explicit resume because monotonic time cannot be
 	// reconstructed portably across processes.
 	CrashGap time.Duration
+	// SelectionInput carries trusted, read-only preflight data to the selector.
+	// It is not authoritative checkpoint data; the selector must independently
+	// validate the task, actor, policy, and immutable base it uses.
+	SelectionInput json.RawMessage
 }
 
 type Outcome struct {
 	Run          store.Run
 	Selection    Selection
 	Verification Verification
+	Prepared     Prepared
 	Reason       string
 }
 
@@ -244,14 +252,20 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 				return Outcome{}, err
 			}
 		}
-		selected, err = o.Selector.Select(ctx, SelectionRequest{RunID: run.ID})
+		selected, err = o.Selector.Select(ctx, SelectionRequest{RunID: run.ID, Input: append(json.RawMessage(nil), cfg.SelectionInput...)})
 		if err != nil {
 			return o.classify(ctx, run, "selection_failed", err)
 		}
 		if selected.NoWork {
-			noWorkRun, transitionErr := o.move(ctx, run.ID, store.NoWork, "run.no_work", "run.state_changed", `{"state":"no_work"}`)
-			if transitionErr != nil {
-				return Outcome{}, transitionErr
+			noWorkRun, getErr := o.Journal.Get(ctx, run.ID)
+			if getErr != nil {
+				return Outcome{}, getErr
+			}
+			if noWorkRun.State != store.NoWork {
+				noWorkRun, err = o.move(ctx, run.ID, store.NoWork, "run.no_work", "run.state_changed", `{"state":"no_work"}`)
+				if err != nil {
+					return Outcome{}, err
+				}
 			}
 			return Outcome{Run: noWorkRun, Reason: "no_work"}, nil
 		}
@@ -383,7 +397,7 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		return Outcome{}, err
 	}
 	out, err = o.stop(ctx, run, store.Paused, "verification_complete_publication_pending", nil)
-	out.Selection, out.Verification = selected, verification
+	out.Selection, out.Verification, out.Prepared = selected, verification, prepared
 	return out, err
 }
 
@@ -412,7 +426,9 @@ func (o *Orchestrator) cancel(ctx context.Context, run store.Run, cause error) (
 }
 func (o *Orchestrator) classify(ctx context.Context, run store.Run, reason string, err error) (Outcome, error) {
 	var state store.State = store.Failed
-	if errors.Is(err, ErrAuthentication) || errors.Is(err, ErrQuota) || errors.Is(err, ErrCapability) {
+	if errors.Is(err, ErrQuota) {
+		state = store.Paused
+	} else if errors.Is(err, ErrAuthentication) || errors.Is(err, ErrCapability) {
 		state = store.Blocked
 	}
 	if errors.Is(err, context.Canceled) {

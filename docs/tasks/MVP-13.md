@@ -1,6 +1,6 @@
 # MVP-13 Implement onboarding and the public CLI contract
 
-Status: partial implementation; release acceptance remains blocked.
+Status: partial implementation; runtime composition is present but release acceptance remains blocked.
 Dependencies: [MVP-03](MVP-03.md), [MVP-04](MVP-04.md), [MVP-05](MVP-05.md), [MVP-06](MVP-06.md), [MVP-10](MVP-10.md), [MVP-12](MVP-12.md)
 
 ## Outcome
@@ -46,9 +46,9 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 
 ### Resulting behavior
 
-- Cobra now exposes the documented CLI surface. Help describes onboarding and
-  local project/run-status commands; `run`, `resume`, and `stop` fail explicitly
-  rather than claiming that a contribution was started, recovered, or stopped.
+- Cobra exposes onboarding, persisted status, and runtime commands. `run`,
+  `resume`, and `stop` now compose production adapters, but are not
+  release-certified pending lifecycle and required-host evidence.
 - `init` exclusively creates a disabled manifest and starter instructions,
   refusing to overwrite an existing manifest. `validate` validates the
   manifest and referenced instructions without executing project code.
@@ -67,18 +67,29 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   isolation can be verified.
 - `status` additionally reports persisted Draft PR URL and upstream-check
   state when that metadata exists in the publication checkpoint.
+- `run` performs trusted default-branch policy preflight, checks Codex/GitHub/
+  Docker prerequisites, selects and leases an eligible issue, prepares the
+  pinned contributor workspace and executor, runs Codex, verifies the
+  workspace, and attempts idempotent Draft PR publication.
+- `resume` loads a persisted run and revalidates the trusted project, lease,
+  executor identity, and workspace before continuing. `stop` writes a local
+  cancellation request and waits for the run store to reach a terminal state.
+- The runtime uses a cross-process local lock. Interrupt signals are propagated
+  through the run context; cancellation is not reported as complete until the
+  orchestrator persists its terminal outcome.
 
 ### Changes
 
 - Added the initial command tree and local onboarding, project, auth, doctor,
   and durable status commands in `internal/cli`.
 - Added ordered run listing in `internal/store`.
-- Updated `spec/cli.md` and the public README to distinguish available behavior
-  from commands that remain unavailable.
+- Updated `spec/cli.md` and the public README to distinguish composed behavior
+  from release-certified behavior.
 - Added CLI tests for disabled init/no-overwrite, generated-manifest validation,
   persisted run status, local project selection, JSON failure output and exit
   codes, shared-session logout behavior, handoff metadata filtering, help, and
-  unsupported commands.
+  dependency-failing run behavior. Added trusted preflight, authenticated
+  GitHub identity, stop-waiting, and task-claim transition coverage.
 
 ### Validation
 
@@ -87,6 +98,9 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `go test ./... -count=1` | Linux amd64, local Go toolchain | PASS |
 | `go test -race ./... -count=1` | Linux amd64, local Go toolchain | PASS |
 | `go vet ./...` | Linux amd64, local Go toolchain | PASS |
+| `git diff --check` | Linux amd64 | PASS |
+| `GOOS=windows GOARCH=amd64 go build -o /home/lephiziel/.cache/opencode/altruforge-mvp13-windows.exe ./cmd/altruforge` | Linux amd64 cross-build | PASS (compile only; not Windows execution evidence) |
+| `GOOS=darwin GOARCH=arm64 go build -o /home/lephiziel/.cache/opencode/altruforge-mvp13-darwin ./cmd/altruforge` | Linux amd64 cross-build | PASS (compile only; not macOS execution evidence) |
 | `GOOS=windows GOARCH=amd64 go build ... ./cmd/altruforge` | Linux cross-build | PASS (compile only; not Windows execution evidence) |
 | `GOOS=darwin GOARCH=arm64 go build ... ./cmd/altruforge` | Linux cross-build | PASS (compile only; not macOS execution evidence) |
 | `go build -o /home/lephiziel/.cache/opencode/altruforge-mvp13 ./cmd/altruforge` | Linux amd64, local Go toolchain | PASS |
@@ -94,8 +108,10 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `/home/lephiziel/.cache/opencode/altruforge-mvp13 doctor --json` | Linux amd64, non-interactive | PASS: emits structured tool/capability results and exit code 4 while required capabilities remain unverified |
 | CLI test suite on macOS/Windows CI | GitHub Actions | Previous run exposed a non-portable config-path test (`XDG_CONFIG_HOME` is not honored by Go's native `UserConfigDir` on those hosts); a cross-platform explicit XDG override is now used and re-run evidence is pending |
 | Windows/macOS CLI execution | Not run | Not verified |
-| Full contribution scenarios (no work, quota, interruption, recovery, Draft PR) | Not run | Blocked: CLI does not yet compose the runtime adapters |
-| GitHub/Codex login or live runtime | Not run | Not verified |
+| Full contribution scenarios (no work, quota, interruption, recovery, Draft PR) | Not run | Not verified: composition is present, but there is no end-to-end execution evidence |
+| GitHub/Codex login or live runtime | Not run | Not verified; local Codex CLI is `0.174.0`, while the adapter requires `0.171.0` |
+| `python -m unittest discover -s scripts -p 'test_*.py' -v` | Linux amd64 | PASS: 4 app-server probe tests |
+| Documentation workflow schema and Markdown checks | Linux amd64 | Not run: `check-jsonschema` and `markdownlint-cli2` are not installed |
 
 ### Boundaries
 
@@ -103,15 +119,20 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   Codex CLI version, and Docker resource controls, but cannot prove the active
   Codex workspace-only profile or host-specific isolation. It therefore reports
   that the full runtime is not ready.
-- Production `run`, explicit `resume`, and full-job `stop` are unavailable.
-  `status` reads durable states, but does not by itself establish active
-  process termination or publication handoff.
+- `run`, explicit `resume`, and `stop` are composed but have not passed the
+  required lifecycle scenarios. `stop` relies on the active CLI process
+  observing the cancellation request; it cannot independently terminate an
+  orphaned process after a host crash.
+- `status` reads durable states, but does not independently establish that a
+  worker process is still alive or has terminated.
 - JSON/exit behavior has local unit evidence only. Windows and macOS execution
   and all required CLI end-to-end scenarios remain unverified.
-- Runtime adapters now delegate API requests to `gh api` without reading or
-  copying its credential. Production run/resume composition, stop propagation
-  to the complete executor/provider job, and end-to-end lifecycle evidence
-  remain outstanding.
+- Runtime progress/plan announcements and task-to-Draft-PR report presentation
+  have not been verified against the complete CLI contract.
+- Runtime adapters delegate API requests to `gh api` without reading or copying
+  its credential. Complete lifecycle evidence, including quota pause,
+  interruption, crash recovery, no-work, and Draft PR handoff, remains
+  outstanding. Live publication and native host matrix runs are not claimed.
 - A pre-existing untracked root file named `altruforge` was present before
   validation. An initial generic `go build ./cmd/altruforge` wrote the new
   binary to that path. Its prior content was not recorded and cannot be
@@ -122,8 +143,8 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 ### Dependency handoff
 
 - MVP-14 can rely on the command entry point and local onboarding build, but
-  cannot claim a usable packaged contribution runtime from this work.
-- MVP-15 remains blocked on production CLI composition and cross-platform
+  cannot claim a release-ready contribution runtime from this work.
+- MVP-15 remains blocked on lifecycle and cross-platform
   end-to-end evidence.
 
 ### Review notes

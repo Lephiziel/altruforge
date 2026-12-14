@@ -32,7 +32,7 @@ People already pay for capable coding agents. Open-source maintainers already kn
 
 A contributor supplies their supported AI tool and GitHub account. The maintainer defines eligible work, change boundaries, and acceptance checks. Altruforge selects a task, explains what it will do, carries out the work, and hands the result to the maintainer.
 
-**Current status:** MVP implementation is in progress and is not a released contributor harness. The repository includes durable run storage, task/workspace/agent/executor/verification/orchestration/publication libraries, and an initial onboarding CLI. The CLI currently supports doctor, init, validate, account-flow delegation, local project selection, and persisted run status. `run`, `resume`, and `stop` are explicitly unavailable because production adapter composition and safe process termination are not wired into the CLI. Doctor does not certify the complete isolation or host capability boundary. See [the CLI contract](spec/cli.md), [MVP-13 handoff](docs/tasks/MVP-13.md), and [platform evidence](docs/platforms.md). A complete task-to-Draft-PR scenario remains unverified on the required host matrix.
+**Current status:** MVP implementation is in progress and is not a released contributor harness. The repository includes durable run storage, task/workspace/agent/executor/verification/orchestration/publication libraries, onboarding commands, and initial `run`/`resume`/`stop` runtime composition. Runtime and lifecycle acceptance remains pending: no complete task-to-Draft-PR scenario or required host-matrix validation is claimed. `doctor` does not certify the complete isolation or host capability boundary. See [the CLI contract](spec/cli.md), [MVP-13 handoff](docs/tasks/MVP-13.md), and [platform evidence](docs/platforms.md).
 
 ### Try the bootstrap
 
@@ -96,7 +96,7 @@ The specification is published independently from the Go reference implementatio
 
 ## Architecture
 
-The reference CLI uses **Go** and **Cobra**. MVP-04 implements a local **SQLite** store for durable run state, events, checkpoints, and side-effect intent; it is not yet integrated into CLI orchestration. The planned runtime adds adapters around documented agent protocols. Distributed task ownership belongs to a coordinator. Execution, verification, and publication have separate responsibilities.
+The reference CLI uses **Go** and **Cobra**. MVP-04 implements a local **SQLite** store for durable run state, events, checkpoints, and side-effect intent; MVP-13 now composes these with the task, agent, executor, verification, orchestration, and publication adapters, pending end-to-end acceptance. Distributed task ownership belongs to a coordinator. Execution, verification, and publication have separate responsibilities.
 
 Read [the architecture](docs/architecture.md), [the stack decision](docs/adr/0001-reference-runtime.md), and [the trust model](docs/security/threat-model.md).
 
