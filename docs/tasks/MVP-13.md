@@ -92,6 +92,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `go build -o /home/lephiziel/.cache/opencode/altruforge-mvp13 ./cmd/altruforge` | Linux amd64, local Go toolchain | PASS |
 | CLI unit scenarios | Linux amd64 | PASS: init, no-overwrite, validate generated manifest, durable status after reopen, local selection, JSON response, help consistency, argument exit code |
 | `/home/lephiziel/.cache/opencode/altruforge-mvp13 doctor --json` | Linux amd64, non-interactive | PASS: emits structured tool/capability results and exit code 4 while required capabilities remain unverified |
+| CLI test suite on macOS/Windows CI | GitHub Actions | Previous run exposed a non-portable config-path test (`XDG_CONFIG_HOME` is not honored by Go's native `UserConfigDir` on those hosts); a cross-platform explicit XDG override is now used and re-run evidence is pending |
 | Windows/macOS CLI execution | Not run | Not verified |
 | Full contribution scenarios (no work, quota, interruption, recovery, Draft PR) | Not run | Blocked: CLI does not yet compose the runtime adapters |
 | GitHub/Codex login or live runtime | Not run | Not verified |

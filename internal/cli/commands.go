@@ -543,7 +543,7 @@ func unsupportedCommand(use, short, reason string) *cobra.Command {
 var slugRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 func projectsPath() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := userConfigDir()
 	if err != nil {
 		return "", err
 	}
@@ -583,7 +583,7 @@ func saveProjects(list []string) error {
 }
 
 func openRunStore() (*store.Store, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := userConfigDir()
 	if err != nil {
 		return nil, err
 	}
@@ -592,6 +592,16 @@ func openRunStore() (*store.Store, error) {
 		return nil, err
 	}
 	return store.Open(path)
+}
+
+func userConfigDir() (string, error) {
+	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+		if !filepath.IsAbs(dir) {
+			return "", errors.New("XDG_CONFIG_HOME must be an absolute path")
+		}
+		return dir, nil
+	}
+	return os.UserConfigDir()
 }
 
 func writeAtomic(path string, data []byte) error {
