@@ -154,20 +154,27 @@ func TestExecGitPusherCancellationBoundsGitTransportAndPipeWait(t *testing.T) {
 		server.Close()
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
 		done <- (ExecGitPusher{}).Push(ctx, workspace, server.URL+"/contributor/repo.git", sha, "altruforge/run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 	}()
+	startupGuard := time.NewTimer(15 * time.Second)
+	defer startupGuard.Stop()
 	select {
 	case <-started:
 	case err := <-done:
 		t.Fatalf("push exited before reaching stalled HTTP transport: %v", err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("Git did not reach stalled HTTP transport")
+	case <-startupGuard.C:
+		cancel()
+		t.Fatal("Git did not reach stalled HTTP transport within the 15-second startup guard")
 	}
 
+	// Do not charge local clone, commit resolution, or helper startup against the
+	// cancellation bound. Begin cancellation only after the server confirms the
+	// transport is live, then keep its handler blocked until Push returns.
+	cancel()
 	select {
 	case err := <-done:
 		if err == nil {
