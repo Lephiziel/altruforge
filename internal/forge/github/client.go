@@ -21,16 +21,23 @@ type Runner interface {
 type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return (ExecRunner{}).RunInput(ctx, name, nil, args...)
+}
+
+func (ExecRunner) RunInput(ctx context.Context, name string, input []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return nil, &Error{Class: classifyText(stderr.String()), Err: fmt.Errorf("%s failed (exit %d)", name, exit.ExitCode())}
+			return out, &Error{Class: classifyText(stderr.String()), Err: fmt.Errorf("%s failed (exit %d)", name, exit.ExitCode())}
 		}
-		return nil, fmt.Errorf("cannot run %s: %w", name, err)
+		return out, fmt.Errorf("cannot run %s: %w", name, err)
 	}
 	return out, nil
 }

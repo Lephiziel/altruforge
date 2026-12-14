@@ -44,7 +44,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 ### Resulting behavior
 
 - `internal/publish` accepts a caller-supplied verified result only when the durable run checkpoint matches task, selected lease identity/generation/actor, base, policy, result SHA/tree digest, passing required checks, and non-blocking independent review.
-- `GitHubAuthority` independently verifies the authenticated CLI account and current coordinator lease using the GitHub response `Date`, then delegates final fenced registration to the trusted issue-comment workflow and waits until its state branch records the exact publication.
+- `GitHubAuthority` independently verifies the authenticated CLI account and current coordinator lease using the GitHub response `Date`, then delegates final fenced registration to the trusted issue-comment workflow and waits until its state branch records the exact publication. GitHub API calls are delegated to `gh api`; the adapter does not invoke `gh auth token` or handle the credential.
 - Publication is checkpointed as an idempotent `draft_pr` side effect before GitHub writes. It moves the paused run to `publishing`, reconciles by stable run/task markers before retrying, and persists the actual PR link/head with `awaiting_review` only after coordinator registration succeeds.
 - `GitHubForge` isolates the verified Git objects into publisher-owned temporary Git metadata, disables system/global config and hooks, uses an explicit validated fork URL and GitHub CLI credential helper, and pushes the exact result commit to a deterministic branch. It calls only `gh pr create --draft`. PR descriptions include scope, checks, limitations, AI-assistance disclosure, stable markers, base/result/tree/policy references, and explicitly state that auto-merge is not enabled.
 - An ambiguous PR-create response leaves the durable intent and `publishing` state intact. A retry finds and validates the existing PR before any additional PR creation. Unknown upstream checks remain `unknown`.
@@ -68,7 +68,8 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `git diff --check` | Linux checkout | PASS |
 | Lost-response/replay fixture | Linux amd64, fake Forge and durable-shaped journal | PASS: retry reconciles the already-created PR and does not create another |
 | Concurrent same-run publisher fixture | Linux amd64 | PASS: calls serialize and create one PR |
-| Coordinator API protocol fixtures | Linux amd64, `httptest` and fake GitHub CLI token source | PASS: server-Date lease fencing, actor identity, trusted publish comment, authoritative registration replay, and missing-Date rejection |
+| Coordinator API protocol fixtures | Linux amd64, `httptest` without bearer-token forwarding | PASS: server-Date lease fencing, actor identity, trusted publish comment, authoritative registration replay, missing-Date rejection, and no Authorization header |
+| GitHub CLI API transport | Linux amd64, fake input runner | PASS: method/path/body delegation through `gh api`, HTTP response parsing, and credential-free arguments/body |
 | GitHub Forge command fixtures | Linux amd64, fake `gh`/Git runners | PASS: immutable SHA push with hooks disabled, deterministic fork branch, Draft-only creation, strict PR reconciliation |
 | Isolated Git push configuration boundary | Linux amd64; local Git fixture, no network/credentials | PASS: hostile workspace remote, URL rewrite, and credential helper do not control the publisher-owned clone or explicit fork push destination |
 | Startup recovery and closed-PR retry | Linux amd64; actual SQLite run store and publisher fixtures | PASS: recovered publication reaches `awaiting_review` without a second create; closed prior PR blocks re-creation |
@@ -88,6 +89,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - The pinned reusable workflow in Altruforge's current main revision references an unavailable `actions/setup-go` SHA. The dedicated test repository therefore used an equivalent test-only workflow with the same reviewed coordinator source SHA, target-base checkout, least-privilege token, and a verified immutable `setup-go` SHA. The production reusable-workflow pin should be corrected separately before relying on that template.
 - Creating `ostrovok-hackathon-2026/altruforge-mvp12-integration` was explicitly authorized but GitHub denied `CreateRepository`; no repository was created there. The user then supplied `SkinyFlash/test` and granted write access.
 - Same-process calls are serialized. Cross-process retries are reconciled by stable run/task markers, including closed/merged PRs; GitHub uniqueness and coordinator registration remain the upstream fencing layers.
+- The original PR #48 revision obtained the contributor's token through `gh auth token`; that implementation contradicted the GitHub workspace security contract. The follow-up transport fix replaces the token extraction with `gh api`, keeping authentication inside GitHub CLI. Trusted GitHub Actions coordinator invocations continue to use their explicitly supplied workflow token.
 - PRs #2 and #3 were diagnostic attempts during adapter debugging; both are closed. PR #5 is the clean dedicated integration result used above.
 
 ### Dependency handoff

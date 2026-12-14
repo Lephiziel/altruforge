@@ -10,7 +10,22 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	forgegithub "github.com/Lephiziel/altruforge/internal/forge/github"
 )
+
+func TestGitHubBackendAllowsCredentialDelegationToGHCLI(t *testing.T) {
+	b := &GitHubBackend{Owner: "owner", Repository: "repo"}
+	if err := b.defaults(); err != nil {
+		t.Fatal(err)
+	}
+	if b.Token != "" {
+		t.Fatal("backend unexpectedly loaded a credential")
+	}
+	if _, ok := b.Client.Transport.(forgegithub.APITransport); !ok {
+		t.Fatalf("credential-free backend transport = %T; want gh api transport", b.Client.Transport)
+	}
+}
 
 func TestCompareAndSwapUsesNonForcedRefPatch(t *testing.T) {
 	var force bool

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,15 +14,6 @@ import (
 	"github.com/Lephiziel/altruforge/internal/coordinator"
 	"github.com/Lephiziel/altruforge/internal/store"
 )
-
-type tokenRunner struct{}
-
-func (tokenRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
-	if name != "gh" || len(args) != 4 || args[0] != "auth" || args[1] != "token" {
-		return nil, fmt.Errorf("unexpected command")
-	}
-	return []byte("fixture-token\n"), nil
-}
 
 func authorityState(e Evidence) coordinator.State {
 	state := coordinator.State{
@@ -52,8 +42,8 @@ func authorityServer(t *testing.T, e Evidence, beforeComment, afterComment func(
 	t.Helper()
 	var posted atomic.Int32
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer fixture-token" {
-			t.Errorf("missing CLI token authorization")
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("unexpected Authorization header; credential should remain inside gh")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -110,13 +100,28 @@ func authorityServer(t *testing.T, e Evidence, beforeComment, afterComment func(
 	return httptest.NewServer(handler), &posted
 }
 
+func TestAuthorityDoesNotSendOrReadBearerCredentials(t *testing.T) {
+	e := Evidence{ActorID: 1, ActorLogin: "alice"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "" {
+			t.Errorf("authority sent an Authorization header: %q", got)
+		}
+		http.Error(w, "not found", http.StatusNotFound)
+	}))
+	defer server.Close()
+	a := GitHubAuthority{Client: server.Client(), APIURL: server.URL}
+	if err := a.verifyActor(context.Background(), e); err == nil {
+		t.Fatal("expected actor verification to fail against fixture response")
+	}
+}
+
 func TestGitHubAuthorityAcceptsAuthenticatedRenamedForkWithVerifiedParent(t *testing.T) {
 	_, _, _, _, e := fixture(t, store.Paused)
 	e.Fork = "contributor/renamed-repo"
 	state := authorityState(e)
 	server, _ := authorityServer(t, e, func() coordinator.State { return state }, func() coordinator.State { return state })
 	defer server.Close()
-	a := GitHubAuthority{Runner: tokenRunner{}, Client: server.Client(), APIURL: server.URL}
+	a := GitHubAuthority{Client: server.Client(), APIURL: server.URL}
 	if err := a.Authorize(context.Background(), e); err != nil {
 		t.Fatalf("valid renamed contributor fork rejected: %v", err)
 	}
@@ -127,7 +132,7 @@ func TestGitHubAuthorityRevalidatesCurrentLeaseUsingServerDate(t *testing.T) {
 	state := authorityState(e)
 	server, _ := authorityServer(t, e, func() coordinator.State { return state }, func() coordinator.State { return state })
 	defer server.Close()
-	a := GitHubAuthority{Runner: tokenRunner{}, Client: server.Client(), APIURL: server.URL}
+	a := GitHubAuthority{Client: server.Client(), APIURL: server.URL}
 	if err := a.Authorize(context.Background(), e); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +156,7 @@ func TestGitHubAuthorityRegistersViaTrustedCoordinatorAndReconcilesReplay(t *tes
 	// original issue comment rather than submitting a second coordinator event.
 	server, commentPosts := authorityServer(t, e, func() coordinator.State { return before }, func() coordinator.State { return after })
 	defer server.Close()
-	a := GitHubAuthority{Runner: tokenRunner{}, Client: server.Client(), APIURL: server.URL, PollInterval: time.Millisecond, WaitTimeout: time.Second}
+	a := GitHubAuthority{Client: server.Client(), APIURL: server.URL, PollInterval: time.Millisecond, WaitTimeout: time.Second}
 	pr := PullRequest{Number: 8, URL: "https://github.com/owner/repo/pull/8", Draft: true, HeadSHA: e.ResultSHA, Checks: "unknown"}
 	if err := a.RecordPublished(context.Background(), e, pr); err != nil {
 		t.Fatal(err)
@@ -190,7 +195,7 @@ func TestGitHubAuthorityRejectsCoordinatorStateWithoutServerDate(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"encoding": "base64", "content": base64.StdEncoding.EncodeToString(raw)})
 	}))
 	defer server.Close()
-	a := GitHubAuthority{Runner: tokenRunner{}, Client: server.Client(), APIURL: server.URL}
+	a := GitHubAuthority{Client: server.Client(), APIURL: server.URL}
 	if err := a.Authorize(context.Background(), e); err == nil || !strings.Contains(err.Error(), "Date") {
 		t.Fatalf("missing server Date accepted: %v", err)
 	}

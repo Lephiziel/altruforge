@@ -107,12 +107,10 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   process termination or publication handoff.
 - JSON/exit behavior has local unit evidence only. Windows and macOS execution
   and all required CLI end-to-end scenarios remain unverified.
-- Runtime composition still has a concrete authorization boundary mismatch:
-  the coordinator's `GitHubBackend` accepts a bearer token, while the
-  contributor CLI security contract requires using the user's `gh` session
-  without reading, copying, or persisting its token. Do not resolve this by
-  extracting `gh` credentials; a supported API adapter/interface decision is
-  required before CLI task selection and publication can be safely composed.
+- Runtime adapters now delegate API requests to `gh api` without reading or
+  copying its credential. Production run/resume composition, stop propagation
+  to the complete executor/provider job, and end-to-end lifecycle evidence
+  remain outstanding.
 - A pre-existing untracked root file named `altruforge` was present before
   validation. An initial generic `go build ./cmd/altruforge` wrote the new
   binary to that path. Its prior content was not recorded and cannot be
