@@ -70,6 +70,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | Concurrent same-run publisher fixture | Linux amd64 | PASS: calls serialize and create one PR |
 | Coordinator API protocol fixtures | Linux amd64, `httptest` without bearer-token forwarding | PASS: server-Date lease fencing, actor identity, trusted publish comment, authoritative registration replay, missing-Date rejection, and no Authorization header |
 | GitHub CLI API transport | Linux amd64, fake input runner | PASS: method/path/body delegation through `gh api`, HTTP response parsing, and credential-free arguments/body |
+| Read-only live GitHub API transport | Linux amd64, existing authenticated `gh` session | PASS: `ALTRUFORGE_GH_API_INTEGRATION=1 go test ./internal/forge/github -run '^TestAPITransportLiveReadOnlyAuthentication$' -count=1 -v`; `/user` returned a valid account ID without exposing credentials |
 | GitHub Forge command fixtures | Linux amd64, fake `gh`/Git runners | PASS: immutable SHA push with hooks disabled, deterministic fork branch, Draft-only creation, strict PR reconciliation |
 | Isolated Git push configuration boundary | Linux amd64; local Git fixture, no network/credentials | PASS: hostile workspace remote, URL rewrite, and credential helper do not control the publisher-owned clone or explicit fork push destination |
 | Startup recovery and closed-PR retry | Linux amd64; actual SQLite run store and publisher fixtures | PASS: recovered publication reaches `awaiting_review` without a second create; closed prior PR blocks re-creation |

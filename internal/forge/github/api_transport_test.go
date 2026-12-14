@@ -2,9 +2,11 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 )
@@ -78,5 +80,29 @@ func TestAPITransportRejectsNonGitHubTargets(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet, "https://attacker.example/api", nil)
 	if _, err := (APITransport{}).RoundTrip(req); err == nil {
 		t.Fatal("accepted non-GitHub target")
+	}
+}
+
+func TestAPITransportLiveReadOnlyAuthentication(t *testing.T) {
+	if os.Getenv("ALTRUFORGE_GH_API_INTEGRATION") != "1" {
+		t.Skip("set ALTRUFORGE_GH_API_INTEGRATION=1 to verify read-only gh api authentication")
+	}
+	req, err := http.NewRequest(http.MethodGet, "https://api.github.com/user", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := APIClient(nil).Do(req)
+	if err != nil {
+		t.Fatalf("read GitHub account through gh api: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GitHub account API status=%d; want 200", resp.StatusCode)
+	}
+	var user struct {
+		ID int64 `json:"id"`
+	}
+	if err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&user); err != nil || user.ID < 1 {
+		t.Fatalf("GitHub account response did not contain a valid user ID: %v", err)
 	}
 }
