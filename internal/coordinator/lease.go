@@ -193,6 +193,10 @@ func (s State) validate() error {
 	return nil
 }
 
+// Validate checks a decoded coordinator state without normalizing incomplete
+// or malformed authoritative data.
+func (s State) Validate() error { return s.validate() }
+
 func validateRequest(r Request) error {
 	if strings.TrimSpace(r.RequestID) == "" || len(r.RequestID) > 200 {
 		return errors.New("request_id must be 1-200 characters")

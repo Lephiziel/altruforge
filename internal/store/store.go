@@ -560,7 +560,7 @@ func canTransition(from, to State) bool {
 		return true
 	}
 	if from == Paused {
-		return to == Preflighting
+		return to == Preflighting || to == Publishing
 	}
 	switch from {
 	case Created:
