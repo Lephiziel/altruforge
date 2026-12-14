@@ -2,10 +2,16 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Lephiziel/altruforge/internal/store"
 )
 
 type failingWriter struct {
@@ -74,9 +80,146 @@ func TestRootHelp(t *testing.T) {
 }
 
 func TestUnsupportedCommandsFail(t *testing.T) {
-	for _, arg := range []string{"unknown", "run", "login", "publish", "--unknown"} {
+	for _, arg := range []string{"unknown", "login", "publish", "--unknown"} {
 		if err := Execute([]string{arg}, io.Discard, io.Discard); err == nil {
 			t.Errorf("Execute(%q) succeeded", arg)
 		}
+	}
+}
+
+func TestHelpListsOnlyDocumentedCommands(t *testing.T) {
+	var out bytes.Buffer
+	if err := Execute([]string{"--help"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"doctor", "init", "validate", "auth", "projects", "run", "status", "resume", "stop"} {
+		if !strings.Contains(out.String(), name) {
+			t.Errorf("help omits %q", name)
+		}
+	}
+	if strings.Contains(out.String(), "login") {
+		t.Fatal("help advertises unsupported login command")
+	}
+}
+
+func TestInitCreatesDisabledManifestWithoutOverwriting(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "project with spaces 日本語")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Execute([]string{"init", "--path", dir}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".altruforge", "project.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte("enabled: false")) {
+		t.Fatalf("manifest is not disabled: %s", data)
+	}
+	if _, err = os.Stat(filepath.Join(dir, ".altruforge", "instructions.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err = Execute([]string{"validate", "--path", dir, "--json"}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("validate generated disabled manifest: %v", err)
+	}
+	if err = Execute([]string{"init", "--path", dir}, io.Discard, io.Discard); err == nil {
+		t.Fatal("second init overwrote existing manifest")
+	}
+}
+
+func TestUnimplementedRunIsExplicitAndJSONSafe(t *testing.T) {
+	var out bytes.Buffer
+	err := Execute([]string{"run", "owner/repo", "--json"}, &out, io.Discard)
+	if err == nil || ExitCode(err) != 4 {
+		t.Fatalf("run error=%v, exit=%d; want unsupported dependency exit 4", err, ExitCode(err))
+	}
+	var got map[string]any
+	if e := json.Unmarshal(out.Bytes(), &got); e != nil {
+		t.Fatalf("JSON output: %v (%s)", e, out.String())
+	}
+	if got["implemented"] != false {
+		t.Fatalf("unexpected result: %#v", got)
+	}
+}
+
+func TestInvalidArgumentsUseContractExitCode(t *testing.T) {
+	err := Execute([]string{"projects", "add"}, io.Discard, io.Discard)
+	if err == nil || ExitCode(err) != 2 {
+		t.Fatalf("error=%v, exit=%d; want invalid-arguments exit 2", err, ExitCode(err))
+	}
+}
+
+func TestDoctorJSONReportsUnverifiedCapabilitiesAsNotReady(t *testing.T) {
+	var out bytes.Buffer
+	err := Execute([]string{"doctor", "--json"}, &out, io.Discard)
+	if err == nil || ExitCode(err) != 4 {
+		t.Fatalf("doctor error=%v, exit=%d; want capability-not-ready exit 4", err, ExitCode(err))
+	}
+	var got struct {
+		Ready  bool `json:"ready"`
+		Checks []struct {
+			Name   string `json:"name"`
+			Detail string `json:"detail"`
+		} `json:"checks"`
+	}
+	if e := json.Unmarshal(out.Bytes(), &got); e != nil {
+		t.Fatalf("JSON output: %v (%s)", e, out.String())
+	}
+	if got.Ready {
+		t.Fatal("doctor claimed readiness without verified capabilities")
+	}
+}
+
+func TestStatusReadsPersistedRunByID(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "altruforge")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(filepath.Join(dir, "runs.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "run_0123456789abcdef0123456789abcdef"
+	if _, err = db.CreateWithLimits(context.Background(), id, 30*60*1e9, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err = Execute([]string{"status", id, "--json"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err = json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	runs, ok := got["runs"].([]any)
+	if !ok || len(runs) != 1 {
+		t.Fatalf("status runs=%#v", got["runs"])
+	}
+	run := runs[0].(map[string]any)
+	if run["run_id"] != id || run["state"] != "created" {
+		t.Fatalf("status=%#v", got)
+	}
+}
+
+func TestProjectsAreStoredLocally(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	if err := Execute([]string{"projects", "add", "owner/repo"}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Execute([]string{"projects", "list", "--json"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"owner/repo"`) {
+		t.Fatalf("project not listed: %s", out.String())
+	}
+	if err := Execute([]string{"projects", "remove", "owner/repo"}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
 	}
 }

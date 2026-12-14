@@ -1,23 +1,29 @@
-# Planned CLI contract
+# CLI contract
 
-These commands are the interface to implement. They are not currently executable.
+The commands below are the public interface. Implemented behavior is identified
+explicitly; a command that is listed but not implemented must fail closed with
+an explanation and must not imply that work was performed.
 
 | Command | Result |
 | --- | --- |
-| `altruforge doctor [--json]` | Report installed dependencies and supported capabilities |
-| `altruforge init [--path PATH]` | Generate a disabled project manifest and local instructions |
-| `altruforge validate [--path PATH] [--json]` | Validate project configuration without running project code |
-| `altruforge auth github` | Connect the contributor's GitHub account |
-| `altruforge auth codex` | Use the provider-supported Codex account flow |
-| `altruforge auth status [--json]` | Report connection status without credential values |
-| `altruforge auth logout <backend>` | Remove only the connection/session owned by this tool |
-| `altruforge projects add <owner/repo>` | Register a selected project locally |
-| `altruforge projects list [--json]` | List locally selected projects |
-| `altruforge projects remove <owner/repo>` | Remove a local selection without altering upstream |
-| `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Start one bounded contribution run |
-| `altruforge status [run-id] [--json]` | Read persisted state and result |
-| `altruforge resume <run-id> [--json]` | Explicitly revalidate and resume a recoverable run |
-| `altruforge stop <run-id>` | Stop the full job and record cancellation |
+| `altruforge doctor [--json]` | Implemented: report local tool discovery; required isolation capabilities are not yet certified |
+| `altruforge init [--path PATH]` | Implemented: generate a disabled manifest and local instructions, without overwriting an existing manifest |
+| `altruforge validate [--path PATH] [--json]` | Implemented: validate manifest and referenced instructions without running project code |
+| `altruforge auth github` | Implemented: invoke GitHub CLI's supported browser flow |
+| `altruforge auth codex` | Implemented: invoke Codex's supported sign-in flow |
+| `altruforge auth status [--json]` | Implemented: report account status without printing credentials |
+| `altruforge auth logout <backend>` | Implemented: explain that shared user-owned sessions require explicit logout through their owning tool |
+| `altruforge projects add <owner/repo>` | Implemented: register a selection in local user configuration |
+| `altruforge projects list [--json]` | Implemented: list locally selected projects |
+| `altruforge projects remove <owner/repo>` | Implemented: remove a local selection without altering upstream |
+| `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Not implemented: fails clearly; no run is created |
+| `altruforge status [run-id] [--json]` | Implemented: read local durable run state |
+| `altruforge resume <run-id> [--json]` | Not implemented: fails clearly; no work is resumed |
+| `altruforge stop <run-id>` | Not implemented: fails clearly; does not claim to terminate a job |
+
+The current CLI does not compose production run adapters. In particular,
+`run`, `resume`, and `stop` are not available; `doctor` must not be interpreted
+as evidence that the full runtime is ready.
 
 ## Interaction
 

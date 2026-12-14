@@ -32,7 +32,7 @@ People already pay for capable coding agents. Open-source maintainers already kn
 
 A contributor supplies their supported AI tool and GitHub account. The maintainer defines eligible work, change boundaries, and acceptance checks. Altruforge selects a task, explains what it will do, carries out the work, and hands the result to the maintainer.
 
-**Current status:** [PR #20](https://github.com/Lephiziel/altruforge/pull/20) merged the minimal Go CLI bootstrap, SQLite persistence test, and application CI workflow. MVP-01 boundary research is complete for Linux and Windows under an issue-specific macOS evidence waiver; macOS remains a public release-readiness requirement. MVP-04 adds a local durable run-state store; see [the storage contract](docs/storage.md) and [task handoff](docs/tasks/MVP-04.md). MVP-07 adds a Docker-based Linux command executor; its live integration has only been exercised on Linux, hostname allow-lists fail closed, and this is not a complete or released contributor harness. See the [executor capability contract](docs/executor.md) and [MVP-07 handoff](docs/tasks/MVP-07.md). MVP-08 adds a GitHub-controlled lease coordinator and an opt-in workflow template, with live non-forced GitHub ref-conflict evidence; it does not activate a privileged workflow or complete local run integration. The workflow below describes the planned product.
+**Current status:** MVP implementation is in progress and is not a released contributor harness. The repository includes durable run storage, task/workspace/agent/executor/verification/orchestration/publication libraries, and an initial onboarding CLI. The CLI currently supports doctor, init, validate, account-flow delegation, local project selection, and persisted run status. `run`, `resume`, and `stop` are explicitly unavailable because production adapter composition and safe process termination are not wired into the CLI. Doctor does not certify the complete isolation or host capability boundary. See [the CLI contract](spec/cli.md), [MVP-13 handoff](docs/tasks/MVP-13.md), and [platform evidence](docs/platforms.md). A complete task-to-Draft-PR scenario remains unverified on the required host matrix.
 
 ### Try the bootstrap
 
@@ -45,7 +45,7 @@ go test ./...
 go build ./cmd/altruforge
 ```
 
-These developer commands have passing GitHub Actions and offline verification evidence for the reviewed bootstrap candidate. See [development guidance](docs/development.md), [MVP-02 handoff](docs/tasks/MVP-02.md), [MVP-04 handoff](docs/tasks/MVP-04.md), and [MVP-07 handoff](docs/tasks/MVP-07.md) for exact results and limitations. Login orchestration, end-to-end task execution, hostname egress allow-lists, cross-platform executor integration, orchestration-integrated recovery, and publication remain incomplete.
+These developer commands build and test the current Go reference implementation; they do not imply every public CLI operation or host platform is ready. `altruforge --help` lists actual commands and unavailable run operations fail explicitly. See [development guidance](docs/development.md) and task handoffs for validation evidence and limitations.
 
 ## How it will work
 
