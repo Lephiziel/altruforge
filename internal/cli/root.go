@@ -34,12 +34,78 @@ func Execute(args []string, stdout, stderr io.Writer) error {
 	root.AddCommand(newDoctorCommand(), newInitCommand(), newValidateCommand(),
 		newAuthCommand(), newProjectsCommand(), newRunCommand(), newStatusCommand(),
 		newResumeCommand(), newStopCommand(), newCoordinatorCommand())
+	for _, command := range root.Commands() {
+		wrapJSONErrors(command)
+	}
 	root.SetArgs(args)
-	err := root.Execute()
-	if err != nil && !invoked {
+	executed, err := root.ExecuteC()
+	if err != nil && !invoked && (executed == nil || !executed.Flags().Changed("help")) {
 		err = exitError{code: 2, err: err}
+		if executed != nil && jsonEnabled(executed) {
+			err = errors.Join(err, writeJSONError(executed, err))
+		}
 	}
 	return errors.Join(err, helpErr)
+}
+
+func wrapJSONErrors(command *cobra.Command) {
+	if command.RunE != nil {
+		run := command.RunE
+		command.RunE = func(cmd *cobra.Command, args []string) error {
+			err := run(cmd, args)
+			if err == nil || !jsonEnabled(cmd) {
+				return err
+			}
+			code := ExitCode(err)
+			var coded exitError
+			details := any(nil)
+			if errors.As(err, &coded) {
+				details = coded.details
+			}
+			return errors.Join(err, writeJSONError(cmd, err, code, details))
+		}
+	}
+	for _, child := range command.Commands() {
+		wrapJSONErrors(child)
+	}
+}
+
+func writeJSONError(cmd *cobra.Command, err error, provided ...any) error {
+	code := ExitCode(err)
+	var details any
+	if len(provided) > 0 {
+		if n, ok := provided[0].(int); ok {
+			code = n
+		}
+	}
+	if len(provided) > 1 {
+		details = provided[1]
+	} else {
+		var coded exitError
+		if errors.As(err, &coded) {
+			details = coded.details
+		}
+	}
+	payload := map[string]any{"schema_version": "0.1", "error": map[string]any{"code": code, "message": err.Error()}}
+	if details != nil {
+		payload["details"] = details
+	}
+	return output(cmd, true, payload, "")
+}
+
+func jsonEnabled(command *cobra.Command) bool {
+	flag := command.Flags().Lookup("json")
+	if flag == nil {
+		flag = command.InheritedFlags().Lookup("json")
+	}
+	if flag == nil {
+		return false
+	}
+	value, err := command.Flags().GetBool("json")
+	if err != nil {
+		value, err = command.InheritedFlags().GetBool("json")
+	}
+	return err == nil && value
 }
 
 func newCoordinatorCommand() *cobra.Command {

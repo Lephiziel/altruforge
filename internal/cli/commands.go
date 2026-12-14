@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Lephiziel/altruforge/internal/agent/codex"
+	"github.com/Lephiziel/altruforge/internal/executor"
 	"github.com/Lephiziel/altruforge/internal/manifest"
 	"github.com/Lephiziel/altruforge/internal/store"
 	"github.com/spf13/cobra"
@@ -36,50 +39,129 @@ func newDoctorCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "doctor", Short: "Check required local tools and capabilities", Args: cobra.NoArgs}
 	cmd.Flags().BoolVar(&jsonMode, "json", false, "Write structured JSON")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
+		defer cancel()
 		type check struct {
 			Name      string `json:"name"`
 			Available bool   `json:"available"`
 			Detail    string `json:"detail"`
 		}
 		checks := []check{}
-		for _, name := range []string{"git", "gh", "codex", "docker"} {
-			path, err := exec.LookPath(name)
-			checks = append(checks, check{Name: name, Available: err == nil, Detail: map[bool]string{true: path, false: "not found on PATH"}[err == nil]})
+		gitPath, gitErr := exec.LookPath("git")
+		checks = append(checks, check{Name: "git", Available: gitErr == nil, Detail: availablePath(gitPath, gitErr)})
+		ghPath, ghErr := exec.LookPath("gh")
+		checks = append(checks, check{Name: "github_cli", Available: ghErr == nil, Detail: availablePath(ghPath, ghErr)})
+		if ghErr == nil {
+			ghStatus := exec.CommandContext(ctx, ghPath, "auth", "status", "--hostname", "github.com")
+			ghStatus.Stdout, ghStatus.Stderr = io.Discard, io.Discard
+			authErr := ghStatus.Run()
+			checks = append(checks, check{Name: "github_auth", Available: authErr == nil, Detail: statusDetail(authErr, "authenticated", "not authenticated or status unavailable")})
+		} else {
+			checks = append(checks, check{Name: "github_auth", Detail: "GitHub CLI is not installed"})
 		}
-		// Capabilities are reported as unavailable until the production CLI
-		// composition and host-specific isolation probes are wired.
-		checks = append(checks, check{Name: "codex_workspace_only", Detail: "not verified by the CLI"})
-		checks = append(checks, check{Name: "docker_linux_executor", Detail: "not verified by the CLI"})
-		ready := true
-		for _, c := range checks[:4] {
-			ready = ready && c.Available
+		codexPath, codexErr := exec.LookPath("codex")
+		checks = append(checks, check{Name: "codex_cli", Available: codexErr == nil, Detail: availablePath(codexPath, codexErr)})
+		if codexErr == nil {
+			versionOut, versionErr := exec.CommandContext(ctx, codexPath, "--version").Output()
+			version := strings.Fields(string(versionOut))
+			versionOK := versionErr == nil && len(version) == 2 && version[0] == "codex-cli" && version[1] == codex.SupportedCLIVersion
+			detail := "incompatible version; require codex-cli " + codex.SupportedCLIVersion
+			if versionErr != nil {
+				detail = "cannot determine Codex version"
+			} else if len(version) == 2 {
+				detail = "found codex-cli " + version[1] + "; require " + codex.SupportedCLIVersion
+			}
+			if versionOK {
+				detail = "compatible codex-cli " + version[1]
+			}
+			checks = append(checks, check{Name: "codex_version", Available: versionOK, Detail: detail})
+			login := exec.CommandContext(ctx, codexPath, "login", "status")
+			login.Stdout, login.Stderr = io.Discard, io.Discard
+			loginErr := login.Run()
+			checks = append(checks, check{Name: "codex_auth", Available: loginErr == nil, Detail: statusDetail(loginErr, "authenticated", "not authenticated or status unavailable")})
+		} else {
+			checks = append(checks, check{Name: "codex_version", Detail: "Codex CLI is not installed"}, check{Name: "codex_auth", Detail: "Codex CLI is not installed"})
 		}
-		// Tool presence alone cannot certify authentication, the active Codex
-		// permission profile, or the Linux-container executor boundary.
-		ready = false
+		dockerPath, dockerErr := exec.LookPath("docker")
+		checks = append(checks, check{Name: "docker_cli", Available: dockerErr == nil, Detail: availablePath(dockerPath, dockerErr)})
+		var dockerErrDetail string
+		if dockerErr == nil {
+			if capabilityErr := (executor.Executor{Docker: dockerPath}).CheckCapabilities(ctx); capabilityErr != nil {
+				dockerErrDetail = capabilityErr.Error()
+			}
+		}
+		dockerReady := dockerErr == nil && dockerErrDetail == ""
+		dockerDetail := "Docker daemon resource limits are available"
+		if dockerErr != nil {
+			dockerDetail = "Docker CLI is not installed"
+		} else if dockerErrDetail != "" {
+			dockerDetail = "Docker Engine unavailable or missing required resource limits"
+		}
+		checks = append(checks, check{Name: "docker_executor", Available: dockerReady, Detail: dockerDetail})
+		checks = append(checks, check{Name: "codex_workspace_only", Detail: "active profile is verified by the Codex adapter before agent work"})
+		ready := gitErr == nil && ghErr == nil && codexErr == nil && dockerErr == nil && dockerReady
+		for _, c := range checks {
+			if (c.Name == "github_auth" || c.Name == "codex_version" || c.Name == "codex_auth" || c.Name == "codex_workspace_only") && !c.Available {
+				ready = false
+			}
+		}
+		report := map[string]any{"schema_version": "0.1", "host_os": runtime.GOOS, "ready": ready, "checks": checks}
+		if !ready {
+			if jsonMode {
+				return exitError{code: 4, err: errors.New("one or more required dependencies or capabilities are unavailable"), details: report}
+			}
+			for _, c := range checks {
+				state := "unavailable"
+				if c.Available {
+					state = "ready"
+				}
+				if c.Detail != "" {
+					if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: %s (%s)\n", c.Name, state, c.Detail); err != nil {
+						return err
+					}
+				} else if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", c.Name, state); err != nil {
+					return err
+				}
+			}
+			return exitError{code: 4, err: errors.New("one or more required dependencies or capabilities are unavailable")}
+		}
 		if jsonMode {
-			if err := output(cmd, true, map[string]any{"schema_version": "0.1", "host_os": runtime.GOOS, "ready": ready, "checks": checks}, ""); err != nil {
+			if err := output(cmd, true, report, ""); err != nil {
 				return err
 			}
-			return exitError{code: 4, err: errors.New("required capabilities are not verified")}
+			return nil
 		}
 		for _, c := range checks {
-			state := "missing"
+			state := "unavailable"
 			if c.Available {
-				state = "available"
+				state = "ready"
 			}
 			if c.Detail != "" {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s: %s (%s)\n", c.Name, state, c.Detail)
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: %s (%s)\n", c.Name, state, c.Detail); err != nil {
+					return err
+				}
 			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", c.Name, state)
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", c.Name, state); err != nil {
+					return err
+				}
 			}
-		}
-		if !ready {
-			return exitError{code: 4, err: errors.New("one or more required tools are missing")}
 		}
 		return nil
 	}
 	return cmd
+}
+
+func availablePath(path string, err error) string {
+	if err != nil {
+		return "not found on PATH"
+	}
+	return path
+}
+func statusDetail(err error, success, failure string) string {
+	if err == nil {
+		return success
+	}
+	return failure
 }
 
 func newInitCommand() *cobra.Command {
@@ -223,7 +305,7 @@ func newAuthCommand() *cobra.Command {
 			Authenticated bool   `json:"authenticated"`
 			Detail        string `json:"detail"`
 		}
-		items := []item{{Name: "github", Detail: "gh authentication status is not queried by this command"}, {Name: "codex", Detail: "Codex login status is not queried by this command"}}
+		items := []item{{Name: "github", Detail: "not authenticated or status unavailable"}, {Name: "codex", Detail: "not authenticated or status unavailable"}}
 		for i, n := range []string{"gh", "codex"} {
 			if p, e := exec.LookPath(n); e == nil {
 				c := exec.CommandContext(contextForCommand(cmd), p, "auth", "status")
@@ -246,14 +328,16 @@ func newAuthCommand() *cobra.Command {
 			return output(cmd, true, map[string]any{"schema_version": "0.1", "accounts": items}, "")
 		}
 		for _, i := range items {
-			fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", i.Name, i.Detail)
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", i.Name, i.Detail); err != nil {
+				return err
+			}
 		}
 		return nil
 	}
 	github := &cobra.Command{Use: "github", Short: "Start GitHub CLI's supported browser sign-in flow", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		p, e := exec.LookPath("gh")
 		if e != nil {
-			return exitError{4, errors.New("GitHub CLI (gh) is required")}
+			return exitError{code: 4, err: errors.New("GitHub CLI (gh) is required")}
 		}
 		c := exec.CommandContext(cmd.Context(), p, "auth", "login", "--hostname", "github.com", "--web", "--git-protocol", "https")
 		c.Stdin = cmd.InOrStdin()
@@ -264,7 +348,7 @@ func newAuthCommand() *cobra.Command {
 	codex := &cobra.Command{Use: "codex", Short: "Start Codex's provider-supported sign-in flow", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		p, e := exec.LookPath("codex")
 		if e != nil {
-			return exitError{4, errors.New("Codex CLI is required")}
+			return exitError{code: 4, err: errors.New("Codex CLI is required")}
 		}
 		c := exec.CommandContext(cmd.Context(), p, "login")
 		c.Stdin = cmd.InOrStdin()
@@ -275,9 +359,11 @@ func newAuthCommand() *cobra.Command {
 	logout := &cobra.Command{Use: "logout <backend>", Short: "Explain ownership of shared account sessions", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		switch args[0] {
 		case "github":
-			return errors.New("GitHub CLI credentials are user-owned; run `gh auth logout --hostname github.com` yourself")
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), "GitHub CLI credentials are user-owned; to disconnect, run `gh auth logout --hostname github.com`.")
+			return err
 		case "codex":
-			return errors.New("Codex login is user-owned; run `codex logout` yourself")
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), "Codex login is user-owned; to disconnect, run `codex logout`.")
+			return err
 		default:
 			return fmt.Errorf("unsupported backend %q", args[0])
 		}
@@ -290,7 +376,7 @@ func newProjectsCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "projects", Short: "Manage locally selected projects", Args: cobra.NoArgs}
 	add := &cobra.Command{Use: "add <owner/repo>", Short: "Select a project locally", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		if !slugRE.MatchString(args[0]) {
-			return exitError{2, errors.New("project must be owner/repo")}
+			return exitError{code: 2, err: errors.New("project must be owner/repo")}
 		}
 		projects, err := loadProjects()
 		if err != nil {
@@ -321,7 +407,9 @@ func newProjectsCommand() *cobra.Command {
 			return output(cmd, true, map[string]any{"schema_version": "0.1", "projects": p}, "")
 		}
 		for _, v := range p {
-			fmt.Fprintln(cmd.OutOrStdout(), v)
+			if _, err = fmt.Fprintln(cmd.OutOrStdout(), v); err != nil {
+				return err
+			}
 		}
 		return nil
 	}
@@ -381,7 +469,7 @@ func newStatusCommand() *cobra.Command {
 		if len(args) == 1 {
 			run, getErr := db.Get(cmd.Context(), args[0])
 			if getErr != nil {
-				return getErr
+				return exitError{code: 2, err: fmt.Errorf("run %q was not found: %w", args[0], getErr)}
 			}
 			runs = []store.Run{run}
 		}
@@ -393,6 +481,9 @@ func newStatusCommand() *cobra.Command {
 				"limit_seconds": run.RequestedLimit.Seconds(), "created_at": run.CreatedAt,
 				"updated_at": run.UpdatedAt,
 			})
+			if publication := publishedStatus(run.Checkpoint); publication != nil {
+				items[len(items)-1]["pull_request"] = publication
+			}
 		}
 		if jsonMode {
 			return output(cmd, true, map[string]any{"schema_version": "0.1", "runs": items}, "")
@@ -405,10 +496,33 @@ func newStatusCommand() *cobra.Command {
 			if _, err = fmt.Fprintf(cmd.OutOrStdout(), "Run %s: %s (%d/%d attempts, %.0fs/%.0fs)\n", run.ID, run.State, run.Attempts, run.MaxAttempts, run.Elapsed.Seconds(), run.RequestedLimit.Seconds()); err != nil {
 				return err
 			}
+			if publication := publishedStatus(run.Checkpoint); publication != nil {
+				if _, err = fmt.Fprintf(cmd.OutOrStdout(), "Draft PR: %s (upstream checks: %s)\n", publication["url"], publication["upstream_checks"]); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	}
 	return cmd
+}
+func publishedStatus(checkpoint json.RawMessage) map[string]string {
+	var data struct {
+		Publication struct {
+			PullRequest struct {
+				URL    string `json:"url"`
+				Checks string `json:"upstream_checks"`
+			} `json:"pull_request"`
+		} `json:"publication"`
+	}
+	if json.Unmarshal(checkpoint, &data) != nil || data.Publication.PullRequest.URL == "" {
+		return nil
+	}
+	checks := data.Publication.PullRequest.Checks
+	if checks == "" {
+		checks = "unknown"
+	}
+	return map[string]string{"url": data.Publication.PullRequest.URL, "upstream_checks": checks}
 }
 func newStopCommand() *cobra.Command {
 	cmd := unsupportedCommand("stop <run-id>", "Stop a run after terminating its full job", "Safe process-tree cancellation is not yet wired to the CLI")
@@ -420,10 +534,8 @@ func unsupportedCommand(use, short, reason string) *cobra.Command {
 	c := &cobra.Command{Use: use, Short: short, Args: cobra.ArbitraryArgs}
 	c.Flags().BoolVar(&jsonMode, "json", false, "Write structured JSON")
 	c.RunE = func(cmd *cobra.Command, _ []string) error {
-		if jsonMode {
-			_ = output(cmd, true, map[string]any{"schema_version": "0.1", "implemented": false, "reason": reason}, "")
-		}
-		return exitError{code: 4, err: errors.New(reason)}
+		_ = jsonMode
+		return exitError{code: 4, err: errors.New(reason), details: map[string]any{"implemented": false, "reason": reason}}
 	}
 	return c
 }
@@ -502,8 +614,9 @@ func writeAtomic(path string, data []byte) error {
 }
 
 type exitError struct {
-	code int
-	err  error
+	code    int
+	err     error
+	details any
 }
 
 func (e exitError) Error() string { return e.err.Error() }
@@ -513,5 +626,8 @@ func ExitCode(err error) int {
 	if errors.As(err, &coded) {
 		return coded.code
 	}
-	return 1
+	if errors.Is(err, context.Canceled) {
+		return 130
+	}
+	return 5
 }

@@ -505,6 +505,17 @@ func verifyResourceCapabilities(ctx context.Context, docker string) error {
 	return nil
 }
 
+// CheckCapabilities verifies that the current Docker Engine exposes the
+// resource controls required by worker containers without pulling or running
+// a project image.
+func (e Executor) CheckCapabilities(ctx context.Context) error {
+	docker := e.docker()
+	if _, _, err := engineVersions(ctx, docker); err != nil {
+		return fmt.Errorf("verify Docker Engine: %w", err)
+	}
+	return verifyResourceCapabilities(ctx, docker)
+}
+
 func cleanupContainerByLabel(ctx context.Context, docker, runID string) error {
 	args := []string{"container", "ls", "--all", "--quiet", "--filter", "label=com.altruforge.run=" + runID, "--filter", "label=com.altruforge.kind=worker"}
 	out, err := run(ctx, docker, args, nil, nil)

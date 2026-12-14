@@ -139,7 +139,8 @@ func TestUnimplementedRunIsExplicitAndJSONSafe(t *testing.T) {
 	if e := json.Unmarshal(out.Bytes(), &got); e != nil {
 		t.Fatalf("JSON output: %v (%s)", e, out.String())
 	}
-	if got["implemented"] != false {
+	failure, ok := got["error"].(map[string]any)
+	if !ok || failure["code"] != float64(4) {
 		t.Fatalf("unexpected result: %#v", got)
 	}
 }
@@ -151,24 +152,70 @@ func TestInvalidArgumentsUseContractExitCode(t *testing.T) {
 	}
 }
 
+func TestInvalidArgumentsInJSONModeReturnStructuredError(t *testing.T) {
+	var out bytes.Buffer
+	err := Execute([]string{"run", "--json"}, &out, io.Discard)
+	if err == nil || ExitCode(err) != 2 {
+		t.Fatalf("error=%v exit=%d", err, ExitCode(err))
+	}
+	var got struct {
+		Error struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	if decodeErr := json.Unmarshal(out.Bytes(), &got); decodeErr != nil {
+		t.Fatalf("JSON: %v (%s)", decodeErr, out.String())
+	}
+	if got.Error.Code != 2 {
+		t.Fatalf("JSON error code=%d; want 2", got.Error.Code)
+	}
+}
+
+func TestLogoutLeavesSharedSessionsOwnedByTheirTools(t *testing.T) {
+	for _, backend := range []string{"github", "codex"} {
+		var out bytes.Buffer
+		if err := Execute([]string{"auth", "logout", backend}, &out, io.Discard); err != nil {
+			t.Fatalf("logout %s: %v", backend, err)
+		}
+		if !strings.Contains(out.String(), "user-owned") {
+			t.Fatalf("logout %s did not explain session ownership: %q", backend, out.String())
+		}
+	}
+}
+
 func TestDoctorJSONReportsUnverifiedCapabilitiesAsNotReady(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
 	var out bytes.Buffer
 	err := Execute([]string{"doctor", "--json"}, &out, io.Discard)
 	if err == nil || ExitCode(err) != 4 {
 		t.Fatalf("doctor error=%v, exit=%d; want capability-not-ready exit 4", err, ExitCode(err))
 	}
 	var got struct {
-		Ready  bool `json:"ready"`
-		Checks []struct {
-			Name   string `json:"name"`
-			Detail string `json:"detail"`
-		} `json:"checks"`
+		Details struct {
+			Ready  bool `json:"ready"`
+			Checks []struct {
+				Name   string `json:"name"`
+				Detail string `json:"detail"`
+			} `json:"checks"`
+		} `json:"details"`
+		Error struct {
+			Code int `json:"code"`
+		} `json:"error"`
 	}
 	if e := json.Unmarshal(out.Bytes(), &got); e != nil {
 		t.Fatalf("JSON output: %v (%s)", e, out.String())
 	}
-	if got.Ready {
+	if got.Error.Code != 4 {
+		t.Fatalf("doctor error=%+v", got.Error)
+	}
+	if got.Details.Ready {
 		t.Fatal("doctor claimed readiness without verified capabilities")
+	}
+}
+
+func TestGenericExecutionFailureUsesExitCodeFive(t *testing.T) {
+	if got := ExitCode(errors.New("verification failed")); got != 5 {
+		t.Fatalf("ExitCode = %d; want execution failure 5", got)
 	}
 }
 
@@ -204,6 +251,17 @@ func TestStatusReadsPersistedRunByID(t *testing.T) {
 	run := runs[0].(map[string]any)
 	if run["run_id"] != id || run["state"] != "created" {
 		t.Fatalf("status=%#v", got)
+	}
+}
+
+func TestPublishedStatusExposesOnlyHandoffMetadata(t *testing.T) {
+	raw := []byte(`{"publication":{"pull_request":{"url":"https://github.com/o/r/pull/12","number":12,"draft":true,"head_sha":"abc","upstream_checks":"unknown"}},"provider_ref":"private-thread"}`)
+	got := publishedStatus(raw)
+	if got["url"] != "https://github.com/o/r/pull/12" || got["upstream_checks"] != "unknown" {
+		t.Fatalf("published status=%#v", got)
+	}
+	if _, ok := got["provider_ref"]; ok {
+		t.Fatalf("status leaked unrelated checkpoint data: %#v", got)
 	}
 }
 

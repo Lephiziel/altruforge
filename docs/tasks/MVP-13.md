@@ -42,7 +42,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - Task: MVP-13, [Issue #15](https://github.com/Lephiziel/altruforge/issues/15).
 - Branch: `implementation/mvp-13-cli-onboarding`.
 - Base: refreshed `origin/main` after MVP-12 PR #48 was confirmed merged.
-- PR: pending.
+- PR: [#49](https://github.com/Lephiziel/altruforge/pull/49) (Draft).
 
 ### Resulting behavior
 
@@ -60,6 +60,13 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   `status` reads the durable SQLite run store and does not output checkpoints.
 - JSON output is available for documented non-interactive commands. Invalid
   command syntax returns exit code 2; an unavailable run capability returns 4.
+  JSON errors include a structured error object and supported detail payload.
+- `doctor` checks Git/GitHub CLI presence and GitHub auth, exact supported
+  Codex CLI version and login status, plus Docker Engine resource controls.
+  It does not report ready until the active workspace-only profile and host
+  isolation can be verified.
+- `status` additionally reports persisted Draft PR URL and upstream-check
+  state when that metadata exists in the publication checkpoint.
 
 ### Changes
 
@@ -69,7 +76,8 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - Updated `spec/cli.md` and the public README to distinguish available behavior
   from commands that remain unavailable.
 - Added CLI tests for disabled init/no-overwrite, generated-manifest validation,
-  persisted run status, local project selection, JSON failure output, help, and
+  persisted run status, local project selection, JSON failure output and exit
+  codes, shared-session logout behavior, handoff metadata filtering, help, and
   unsupported commands.
 
 ### Validation
@@ -79,6 +87,8 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `go test ./... -count=1` | Linux amd64, local Go toolchain | PASS |
 | `go test -race ./... -count=1` | Linux amd64, local Go toolchain | PASS |
 | `go vet ./...` | Linux amd64, local Go toolchain | PASS |
+| `GOOS=windows GOARCH=amd64 go build ... ./cmd/altruforge` | Linux cross-build | PASS (compile only; not Windows execution evidence) |
+| `GOOS=darwin GOARCH=arm64 go build ... ./cmd/altruforge` | Linux cross-build | PASS (compile only; not macOS execution evidence) |
 | `go build -o /home/lephiziel/.cache/opencode/altruforge-mvp13 ./cmd/altruforge` | Linux amd64, local Go toolchain | PASS |
 | CLI unit scenarios | Linux amd64 | PASS: init, no-overwrite, validate generated manifest, durable status after reopen, local selection, JSON response, help consistency, argument exit code |
 | `/home/lephiziel/.cache/opencode/altruforge-mvp13 doctor --json` | Linux amd64, non-interactive | PASS: emits structured tool/capability results and exit code 4 while required capabilities remain unverified |
@@ -88,15 +98,21 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 
 ### Boundaries
 
-- **MVP-13 is not complete.** `doctor` reports binary discovery but does not yet
-  prove compatible versions, account readiness, Codex workspace-only profile,
-  Docker executor capability, or host-specific isolation. It therefore reports
+- **MVP-13 is not complete.** `doctor` now tests account readiness, the pinned
+  Codex CLI version, and Docker resource controls, but cannot prove the active
+  Codex workspace-only profile or host-specific isolation. It therefore reports
   that the full runtime is not ready.
 - Production `run`, explicit `resume`, and full-job `stop` are unavailable.
   `status` reads durable states, but does not by itself establish active
   process termination or publication handoff.
 - JSON/exit behavior has local unit evidence only. Windows and macOS execution
   and all required CLI end-to-end scenarios remain unverified.
+- Runtime composition still has a concrete authorization boundary mismatch:
+  the coordinator's `GitHubBackend` accepts a bearer token, while the
+  contributor CLI security contract requires using the user's `gh` session
+  without reading, copying, or persisting its token. Do not resolve this by
+  extracting `gh` credentials; a supported API adapter/interface decision is
+  required before CLI task selection and publication can be safely composed.
 - A pre-existing untracked root file named `altruforge` was present before
   validation. An initial generic `go build ./cmd/altruforge` wrote the new
   binary to that path. Its prior content was not recorded and cannot be

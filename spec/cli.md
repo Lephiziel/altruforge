@@ -6,18 +6,18 @@ an explanation and must not imply that work was performed.
 
 | Command | Result |
 | --- | --- |
-| `altruforge doctor [--json]` | Implemented: report local tool discovery; required isolation capabilities are not yet certified |
+| `altruforge doctor [--json]` | Implemented: check Git, GitHub CLI/auth, exact Codex CLI version/auth, and Docker Engine resource controls; reports not-ready until the active workspace-only profile and host isolation are verifiable |
 | `altruforge init [--path PATH]` | Implemented: generate a disabled manifest and local instructions, without overwriting an existing manifest |
 | `altruforge validate [--path PATH] [--json]` | Implemented: validate manifest and referenced instructions without running project code |
 | `altruforge auth github` | Implemented: invoke GitHub CLI's supported browser flow |
 | `altruforge auth codex` | Implemented: invoke Codex's supported sign-in flow |
-| `altruforge auth status [--json]` | Implemented: report account status without printing credentials |
+| `altruforge auth status [--json]` | Implemented: query supported GitHub CLI and Codex login status without printing credentials |
 | `altruforge auth logout <backend>` | Implemented: explain that shared user-owned sessions require explicit logout through their owning tool |
 | `altruforge projects add <owner/repo>` | Implemented: register a selection in local user configuration |
 | `altruforge projects list [--json]` | Implemented: list locally selected projects |
 | `altruforge projects remove <owner/repo>` | Implemented: remove a local selection without altering upstream |
 | `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Not implemented: fails clearly; no run is created |
-| `altruforge status [run-id] [--json]` | Implemented: read local durable run state |
+| `altruforge status [run-id] [--json]` | Implemented: read local durable run state and persisted Draft PR handoff metadata |
 | `altruforge resume <run-id> [--json]` | Not implemented: fails clearly; no work is resumed |
 | `altruforge stop <run-id>` | Not implemented: fails clearly; does not claim to terminate a job |
 
