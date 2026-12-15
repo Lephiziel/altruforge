@@ -24,15 +24,25 @@ type CodexRanker struct {
 	TempDir    string
 }
 
-type quotaFailure struct{ cause error }
+type providerFailure struct {
+	cause error
+	kind  string
+}
 
-func (e quotaFailure) Error() string      { return e.cause.Error() }
-func (e quotaFailure) Unwrap() error      { return e.cause }
-func (e quotaFailure) IsQuotaError() bool { return true }
+func (e providerFailure) Error() string               { return e.cause.Error() }
+func (e providerFailure) Unwrap() error               { return e.cause }
+func (e providerFailure) IsQuotaError() bool          { return e.kind == "quota" }
+func (e providerFailure) IsAuthenticationError() bool { return e.kind == "authentication" }
+func (e providerFailure) IsCapabilityError() bool     { return e.kind == "capability" }
 
 func preserveRankError(err error) error {
-	if errors.Is(err, codex.ErrQuota) {
-		return quotaFailure{cause: err}
+	switch {
+	case errors.Is(err, codex.ErrQuota):
+		return providerFailure{cause: err, kind: "quota"}
+	case errors.Is(err, codex.ErrAuthentication):
+		return providerFailure{cause: err, kind: "authentication"}
+	case errors.Is(err, codex.ErrUnsupported):
+		return providerFailure{cause: err, kind: "capability"}
 	}
 	return err
 }

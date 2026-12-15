@@ -268,6 +268,9 @@ func (a runtimeAgent) Implement(ctx context.Context, runID string, selection orc
 		}
 		return orchestrator.AgentResult{ProviderID: session.ThreadID}, err
 	}
+	if _, err = (verify.GitWorkspace{Dir: prepared.Workspace, Base: prepared.Base}).FinalizeCandidate(ctx, runID); err != nil {
+		return orchestrator.AgentResult{ProviderID: session.ThreadID}, fmt.Errorf("finalize immutable source candidate: %w", err)
+	}
 	checkpoint, _ := json.Marshal(map[string]string{"thread_id": session.ThreadID, "state": "completed"})
 	return orchestrator.AgentResult{ProviderID: session.ThreadID, Checkpoint: checkpoint}, nil
 }
@@ -408,9 +411,26 @@ func (v runtimeVerifier) Verify(ctx context.Context, prepared orchestrator.Prepa
 	if data.RunID == "" {
 		return orchestrator.Verification{}, errors.New("prepared run identity is missing")
 	}
-	return verify.OrchestratorAdapter{Build: func(context.Context, orchestrator.Prepared) (verify.Verifier, error) {
+	result, err := verify.OrchestratorAdapter{Build: func(context.Context, orchestrator.Prepared) (verify.Verifier, error) {
 		return vf, nil
 	}}.Verify(ctx, prepared, budget)
+	if err != nil {
+		err = normalizeCodexError(err)
+	}
+	return result, err
+}
+
+func normalizeCodexError(err error) error {
+	switch {
+	case errors.Is(err, codex.ErrQuota):
+		return errors.Join(orchestrator.ErrQuota, err)
+	case errors.Is(err, codex.ErrAuthentication):
+		return errors.Join(orchestrator.ErrAuthentication, err)
+	case errors.Is(err, codex.ErrUnsupported):
+		return errors.Join(orchestrator.ErrCapability, err)
+	default:
+		return err
+	}
 }
 
 func minDuration(a, b time.Duration) time.Duration {
@@ -420,15 +440,15 @@ func minDuration(a, b time.Duration) time.Duration {
 	return b
 }
 
-func inspectRunProject(ctx context.Context, repository string, maxDuration time.Duration, maxAttempts int) (selectionInput, error) {
-	if !slugRE.MatchString(repository) || maxDuration < time.Second || maxAttempts < 1 {
+func inspectRunProject(ctx context.Context, repository string) (selectionInput, error) {
+	if !slugRE.MatchString(repository) {
 		return selectionInput{}, errors.New("invalid repository or contributor run limits")
 	}
 	github := forgegithub.Client{}
-	project, err := (workspace.Preparer{GitHub: github}).Inspect(ctx, repository, manifest.ContributorLimits{
-		MaxDurationSeconds: int(maxDuration / time.Second),
-		MaxAttempts:        maxAttempts,
-	})
+	// Coordinator lease identity is derived from the trusted project policy,
+	// without contributor overrides. The orchestrator independently combines
+	// project and contributor budgets using the stricter value.
+	project, err := (workspace.Preparer{GitHub: github}).Inspect(ctx, repository, manifest.ContributorLimits{})
 	if err != nil {
 		return selectionInput{}, err
 	}
@@ -487,12 +507,19 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 		}
 		requested, attempts = previous.RequestedLimit, previous.MaxAttempts
 		var saved struct {
-			Data preparedRuntimeData `json:"prepared_data"`
+			Data           preparedRuntimeData `json:"prepared_data"`
+			SelectionInput selectionInput      `json:"selection_input"`
 		}
-		if err = json.Unmarshal(previous.Checkpoint, &saved); err != nil || saved.Data.Repository == "" {
+		if err = json.Unmarshal(previous.Checkpoint, &saved); err != nil {
 			return exitError{code: 2, err: errors.New("run checkpoint does not contain trusted project identity")}
 		}
-		repository = saved.Data.Repository
+		repository = saved.SelectionInput.Repository
+		if repository == "" {
+			repository = saved.Data.Repository
+		}
+		if repository == "" {
+			return exitError{code: 2, err: errors.New("run checkpoint does not contain trusted project identity")}
+		}
 	}
 	if err = checkSupportedCodex(ctx); err != nil {
 		return exitError{code: 4, err: err}
@@ -506,9 +533,31 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 	if _, _, err = github.AuthenticatedUser(ctx); err != nil {
 		return exitError{code: 4, err: fmt.Errorf("verify GitHub account: %w", err)}
 	}
-	project, err := inspectRunProject(ctx, repository, requested, attempts)
+	project, err := inspectRunProject(ctx, repository)
 	if err != nil {
 		return exitError{code: 4, err: fmt.Errorf("project preflight: %w", err)}
+	}
+	if resumeID != "" {
+		var saved struct {
+			Data           preparedRuntimeData `json:"prepared_data"`
+			SelectionInput selectionInput      `json:"selection_input"`
+		}
+		if json.Unmarshal(previous.Checkpoint, &saved) != nil {
+			return exitError{code: 2, err: errors.New("run checkpoint does not contain trusted project identity")}
+		}
+		if saved.SelectionInput.Repository != "" {
+			if saved.SelectionInput.Repository != project.Repository ||
+				saved.SelectionInput.Holder != project.Holder ||
+				saved.SelectionInput.Policy.BaseCommit != project.Policy.BaseCommit ||
+				saved.SelectionInput.Policy.PolicyDigest != project.Policy.PolicyDigest {
+				return exitError{code: 2, err: orchestrator.ErrStaleResume}
+			}
+		} else if saved.Data.Repository != project.Repository ||
+			saved.Data.Holder != project.Holder ||
+			saved.Data.Policy.BaseCommit != project.Policy.BaseCommit ||
+			saved.Data.Policy.PolicyDigest != project.Policy.PolicyDigest {
+			return exitError{code: 2, err: orchestrator.ErrStaleResume}
+		}
 	}
 	dockerPath, err := exec.LookPath("docker")
 	if err != nil {
@@ -533,6 +582,9 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 	runID := resumeID
 	if runID == "" {
 		runID = newRunID()
+	}
+	if stopPath, pathErr := stopRequestPath(runID); pathErr == nil {
+		_ = os.Remove(stopPath)
 	}
 	go watchStopRequest(ctx, runID, cancel)
 	selectionData, err := json.Marshal(project)
@@ -677,8 +729,28 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 	if err != nil {
 		return exitError{code: 2, err: fmt.Errorf("run %q was not found", runID)}
 	}
-	if !activeRunState(run.State) {
-		return writeStoppedStatus(cmd, jsonMode, run, run.State == store.Cancelled)
+	releaseProbe, held, err := acquireRuntimeLock()
+	if err != nil {
+		return fmt.Errorf("inspect runtime owner: %w", err)
+	}
+	if !held {
+		defer releaseProbe()
+		if activeRunState(run.State) {
+			// No process owns the runtime lock; recover stale state rather than
+			// waiting for a stop watcher that cannot exist.
+			if _, err = db.RecoverInterrupted(cmd.Context(), "stop-recovery-"+uuid.NewString()); err != nil {
+				return fmt.Errorf("recover abandoned run before stop: %w", err)
+			}
+			run, err = db.Get(cmd.Context(), runID)
+			if err != nil {
+				return err
+			}
+		}
+		return writeStoppedStatus(cmd, jsonMode, run, false, true)
+	}
+	if run.State == store.AwaitingReview || run.State == store.NoWork ||
+		run.State == store.Blocked || run.State == store.Failed || run.State == store.Cancelled {
+		return writeStoppedStatus(cmd, jsonMode, run, run.State == store.Cancelled, false)
 	}
 	path, err := stopRequestPath(runID)
 	if err != nil {
@@ -703,15 +775,38 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 		if err != nil {
 			return err
 		}
-		if !activeRunState(run.State) {
-			return writeStoppedStatus(cmd, jsonMode, run, run.State == store.Cancelled)
-		}
 		select {
 		case <-cmd.Context().Done():
 			return exitError{code: 130, err: errors.New("waiting for run termination was interrupted")}
 		case <-timeout.C:
 			return exitError{code: 5, err: errors.New("run termination was not confirmed before timeout"), details: map[string]any{"run_id": runID, "state": run.State}}
 		case <-ticker.C:
+			releaseOwner, ownerHeld, lockErr := acquireRuntimeLock()
+			if lockErr != nil {
+				return fmt.Errorf("wait for runtime owner termination: %w", lockErr)
+			}
+			if ownerHeld {
+				continue
+			}
+			// Keep the lock while reconciling local state so a new resume cannot
+			// race this stop result.
+			defer releaseOwner()
+			run, err = db.Get(cmd.Context(), runID)
+			if err != nil {
+				return err
+			}
+			if run.State == store.Publishing {
+				run, err = db.Transition(cmd.Context(), runID, store.Paused,
+					"stop-handoff-recovered-"+uuid.NewString(), "run.state_changed",
+					json.RawMessage(`{"state":"paused","reason":"publication_interrupted_by_stop"}`))
+				if err != nil {
+					return fmt.Errorf("preserve interrupted publication for later reconciliation: %w", err)
+				}
+			}
+			if run.State == store.AwaitingReview {
+				return writeStoppedStatus(cmd, jsonMode, run, false, true)
+			}
+			return writeStoppedStatus(cmd, jsonMode, run, true, true)
 		}
 	}
 }
@@ -725,8 +820,7 @@ func activeRunState(state store.State) bool {
 	}
 }
 
-func writeStoppedStatus(cmd *cobra.Command, jsonMode bool, run store.Run, cancelled bool) error {
-	terminationConfirmed := run.State == store.Cancelled
+func writeStoppedStatus(cmd *cobra.Command, jsonMode bool, run store.Run, cancelled, terminationConfirmed bool) error {
 	if jsonMode {
 		return output(cmd, true, map[string]any{
 			"schema_version":        "0.1",
@@ -737,7 +831,7 @@ func writeStoppedStatus(cmd *cobra.Command, jsonMode bool, run store.Run, cancel
 		}, "")
 	}
 	if cancelled {
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Run %s: cancelled; worker termination confirmed.\n", run.ID)
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Run %s: active continuation cancelled; worker termination confirmed (durable state: %s).\n", run.ID, run.State)
 		return err
 	}
 	_, err := fmt.Fprintf(cmd.OutOrStdout(), "Run %s: already ended in state %s; no cancellation was sent.\n", run.ID, run.State)

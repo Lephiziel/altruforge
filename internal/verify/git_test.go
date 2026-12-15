@@ -41,6 +41,50 @@ func TestGitWorkspaceTracksUntrackedUnicodeAndBoundsDiff(t *testing.T) {
 	}
 }
 
+func TestFinalizeCandidateCreatesImmutableCommitFromRawWorkspace(t *testing.T) {
+	d := t.TempDir()
+	gt(t, d, "init", "-q")
+	gt(t, d, "config", "user.email", "test@example.invalid")
+	gt(t, d, "config", "user.name", "test")
+	if err := os.WriteFile(filepath.Join(d, "README.md"), []byte("base\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gt(t, d, "add", "README.md")
+	gt(t, d, "commit", "-qm", "base")
+	base := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
+	if err := os.WriteFile(filepath.Join(d, "README.md"), []byte("completed edit\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d, "space λ.txt"), []byte("new file\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Deliberately leave the Git index untouched: finalization must use raw
+	// workspace content, not `git add` or the contributor-controlled index.
+	workspace := GitWorkspace{Dir: d, Base: base}
+	candidate, err := workspace.FinalizeCandidate(context.Background(), "run_0123456789abcdef0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD"))); got != candidate {
+		t.Fatalf("HEAD=%s, candidate=%s", got, candidate)
+	}
+	parent := strings.TrimSpace(string(gt(t, d, "rev-parse", candidate+"^")))
+	if parent != base {
+		t.Fatalf("candidate parent=%s, want pinned base %s", parent, base)
+	}
+	snapshot, err := workspace.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.CandidateSHA != candidate || len(snapshot.Paths) != 2 {
+		t.Fatalf("snapshot=%+v", snapshot)
+	}
+	recovered, err := workspace.FinalizeCandidate(context.Background(), "run_0123456789abcdef0123456789abcdef")
+	if err != nil || recovered != candidate {
+		t.Fatalf("recovered candidate=%s err=%v; want same immutable commit %s", recovered, err, candidate)
+	}
+}
+
 func TestGitWorkspaceAcceptsCheckoutLineEndingConversions(t *testing.T) {
 	tests := []struct {
 		name       string

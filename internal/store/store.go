@@ -597,7 +597,7 @@ func canTransition(from, to State) bool {
 	case Claiming:
 		return to == Preparing || to == Selecting
 	case Preparing:
-		return to == Implementing
+		return to == Implementing || to == Verifying
 	case Implementing:
 		return to == Verifying
 	case Verifying:

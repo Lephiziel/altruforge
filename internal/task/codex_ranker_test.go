@@ -56,3 +56,23 @@ func TestRankerPreservesQuotaClassification(t *testing.T) {
 		t.Fatalf("quota marker missing: %v", err)
 	}
 }
+
+func TestRankerPreservesAuthenticationAndCapabilityClassification(t *testing.T) {
+	for _, test := range []struct {
+		err  error
+		mark func(error) bool
+	}{
+		{codex.ErrAuthentication, func(err error) bool {
+			var marker interface{ IsAuthenticationError() bool }
+			return errors.As(err, &marker) && marker.IsAuthenticationError()
+		}},
+		{codex.ErrUnsupported, func(err error) bool {
+			var marker interface{ IsCapabilityError() bool }
+			return errors.As(err, &marker) && marker.IsCapabilityError()
+		}},
+	} {
+		if got := preserveRankError(test.err); !test.mark(got) {
+			t.Errorf("ranker error %v lost provider classification: %v", test.err, got)
+		}
+	}
+}

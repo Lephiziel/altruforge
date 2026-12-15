@@ -19,7 +19,7 @@ an explanation and must not imply that work was performed.
 | `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Runtime composition is implemented but release acceptance is pending: preflights dependencies, selects/leases a permitted task, prepares a pinned workspace, runs Codex and isolated checks, then attempts idempotent Draft PR handoff |
 | `altruforge status [run-id] [--json]` | Implemented: read local durable run state and persisted Draft PR handoff metadata |
 | `altruforge resume <run-id> [--json]` | Runtime composition is implemented but recovery acceptance is pending: revalidates the saved run and resumes only a paused run |
-| `altruforge stop <run-id> [--json]` | Runtime composition is implemented but full-job termination acceptance is pending: requests cancellation and waits for a persisted terminal state |
+| `altruforge stop <run-id> [--json]` | Runtime composition is implemented but full-job termination acceptance is pending: requests cancellation from a live owner and waits for its lock release; a paused publication remains resumable for ambiguous-effect reconciliation |
 
 These runtime commands are not release-certified. Required lifecycle scenarios,
 native Windows/macOS execution, and complete process-tree/recovery evidence

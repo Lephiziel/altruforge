@@ -3,10 +3,12 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Lephiziel/altruforge/internal/agent/codex"
 	"github.com/Lephiziel/altruforge/internal/coordinator"
 	"github.com/Lephiziel/altruforge/internal/orchestrator"
 	"github.com/Lephiziel/altruforge/internal/task"
@@ -27,6 +29,22 @@ func TestCandidateDigestBindsImmutableIssueContent(t *testing.T) {
 	changed.Criteria = []string{"different criteria"}
 	if digest == task.SnapshotCandidate("owner/repo", changed).CandidateSHA256 {
 		t.Fatal("candidate digest did not bind extracted acceptance criteria")
+	}
+}
+
+func TestNormalizeCodexErrorsForNonImplementationPhases(t *testing.T) {
+	tests := []struct {
+		provider error
+		runtime  error
+	}{
+		{codex.ErrQuota, orchestrator.ErrQuota},
+		{codex.ErrAuthentication, orchestrator.ErrAuthentication},
+		{codex.ErrUnsupported, orchestrator.ErrCapability},
+	}
+	for _, test := range tests {
+		if got := normalizeCodexError(test.provider); !errors.Is(got, test.runtime) {
+			t.Errorf("normalizeCodexError(%v) = %v; want %v", test.provider, got, test.runtime)
+		}
 	}
 }
 

@@ -74,14 +74,23 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - Lease acquisition uses the contributor's issue-comment request to the
   trusted coordinator and verifies the returned lease from read-only
   authoritative state. The local contributor path does not write the upstream
-  coordinator state branch.
+  coordinator state branch. The lease policy digest remains the trusted
+  project-policy digest; contributor time/attempt limits are enforced separately
+  by taking the stricter runtime limits.
 - `resume` loads a persisted run and revalidates the trusted project, lease,
   executor identity, and workspace before continuing. `stop` writes a local
-  cancellation request and waits for the run store to reach a terminal state.
+  cancellation request and waits for an active owner to release the runtime
+  lock. A paused publication continuation remains resumable after cancellation
+  so ambiguous publication effects can still be reconciled.
 - A previously verified run resumes at publication reconciliation without
   consuming another implementation attempt. The selected issue snapshot and
   digest are persisted before the lease request; incremental Codex references
-  survive the final checkpoint merge.
+  survive the final checkpoint merge. A successful Codex edit is finalized as a
+  single-parent immutable candidate commit from raw workspace files before
+  verification.
+- Quota pauses preserve their resume phase: selection can restart from its
+  trusted preflight input, while independent-review quota resumes verification
+  without repeating implementation.
 - The runtime uses a cross-process local lock. Interrupt signals are propagated
   through the run context; cancellation is not reported as complete until the
   orchestrator persists its terminal outcome.
@@ -102,6 +111,10 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   coordinator protocol, safe ranker thread checkpoints, immutable candidate
   snapshots, retained implementation thread references, publication-only retry,
   truthful stop confirmation, and quota pause classification.
+- Follow-up review regressions now cover source candidate finalization,
+  cancellation of a live paused publication continuation, phase-aware selection
+  and review-quota recovery, and project-policy lease identity independent of
+  contributor runtime limits.
 
 ### Validation
 

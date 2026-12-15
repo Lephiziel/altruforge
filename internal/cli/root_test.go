@@ -283,11 +283,16 @@ func TestStopPersistsRequestAndWaitsForTerminalRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = db.Close()
+	releaseOwner, held, err := acquireRuntimeLock()
+	if err != nil || held {
+		t.Fatalf("acquire test runtime owner: held=%v err=%v", held, err)
+	}
 	path, err := stopRequestPath(id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	go func() {
+		defer releaseOwner()
 		ticker := time.NewTicker(5 * time.Millisecond)
 		defer ticker.Stop()
 		for range ticker.C {
@@ -340,8 +345,54 @@ func TestStopPausedHandoffDoesNotClaimWorkerTermination(t *testing.T) {
 	if err = json.Unmarshal(out.Bytes(), &report); err != nil {
 		t.Fatal(err)
 	}
-	if report.TerminationConfirmed || report.Cancelled {
-		t.Fatalf("stop falsely claimed termination for paused handoff: %s", out.String())
+	if !report.TerminationConfirmed || report.Cancelled {
+		t.Fatalf("quiescent paused run should report no cancellation and confirmed no active worker: %s", out.String())
+	}
+}
+
+func TestStopCancelsLivePausedPublicationContinuation(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	db, err := openRunStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "run_4123456789abcdef0123456789abcdef"
+	ctx := context.Background()
+	if _, err = db.CreateWithLimits(ctx, id, time.Minute, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(ctx, id, store.Preflighting, "live-paused-preflight", "run.state_changed", json.RawMessage(`{"state":"preflighting"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(ctx, id, store.Paused, "live-paused-handoff", "run.state_changed", json.RawMessage(`{"state":"paused"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	ownerRelease, held, err := acquireRuntimeLock()
+	if err != nil || held {
+		t.Fatalf("acquire simulated owner lock: held=%v err=%v", held, err)
+	}
+	ownerCtx, ownerCancel := context.WithCancel(context.Background())
+	defer ownerCancel()
+	go func() {
+		watchStopRequest(ownerCtx, id, ownerCancel)
+		ownerRelease()
+	}()
+	var out bytes.Buffer
+	if err = Execute([]string{"stop", id, "--json"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		State                store.State `json:"state"`
+		Cancelled            bool        `json:"cancelled"`
+		TerminationConfirmed bool        `json:"termination_confirmed"`
+	}
+	if err = json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.State != store.Paused || !report.Cancelled || !report.TerminationConfirmed {
+		t.Fatalf("live publication continuation was not cancelled and awaited: %s", out.String())
 	}
 }
 
