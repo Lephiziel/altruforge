@@ -216,12 +216,6 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 	ctx, cancel := context.WithTimeout(ctx, run.RequestedLimit-run.Elapsed)
 	defer cancel()
 
-	if run.State == store.Created || run.State == store.Paused {
-		run, err = o.move(ctx, run.ID, store.Preflighting, "run.preflight", "run.state_changed", `{"state":"preflighting"}`)
-		if err != nil {
-			return Outcome{}, err
-		}
-	}
 	if cfg.Resume {
 		resumedSelection, resumedPrepared, err = decodeResume(run.Checkpoint)
 		if err != nil {
@@ -230,6 +224,32 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		if err = o.Validator.ValidateResume(ctx, run, resumedPrepared); err != nil {
 			return o.stop(ctx, run, store.Blocked, "resume_identity_changed", fmt.Errorf("%w: %v", ErrStaleResume, err))
 		}
+		verification, verified, verifyErr := decodeVerifiedCheckpoint(run.Checkpoint)
+		if verifyErr != nil {
+			return o.stop(ctx, run, store.Blocked, "verification_checkpoint_invalid", verifyErr)
+		}
+		if verified {
+			if err = stopInterval(); err != nil {
+				return Outcome{}, fmt.Errorf("persist elapsed run time before publication retry: %w", err)
+			}
+			latest, getErr := o.Journal.Get(ctx, run.ID)
+			if getErr != nil {
+				return Outcome{}, getErr
+			}
+			return Outcome{
+				Run: latest, Selection: resumedSelection, Prepared: resumedPrepared,
+				Verification: verification, Reason: "verification_complete_publication_pending",
+			}, nil
+		}
+	}
+
+	if run.State == store.Created || run.State == store.Paused {
+		run, err = o.move(ctx, run.ID, store.Preflighting, "run.preflight", "run.state_changed", `{"state":"preflighting"}`)
+		if err != nil {
+			return Outcome{}, err
+		}
+	}
+	if cfg.Resume {
 		run, err = o.move(ctx, run.ID, store.Selecting, "run.select", "run.state_changed", `{"state":"selecting","resume":true}`)
 		if err != nil {
 			return Outcome{}, err
@@ -401,6 +421,28 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 	return out, err
 }
 
+func decodeVerifiedCheckpoint(raw json.RawMessage) (Verification, bool, error) {
+	var checkpoint struct {
+		Result *struct {
+			Passed bool            `json:"passed"`
+			Data   json.RawMessage `json:"data"`
+		} `json:"verification_result"`
+	}
+	if err := json.Unmarshal(raw, &checkpoint); err != nil {
+		return Verification{}, false, err
+	}
+	if checkpoint.Result == nil {
+		return Verification{}, false, nil
+	}
+	if !json.Valid(checkpoint.Result.Data) {
+		return Verification{}, false, errors.New("saved verification result data is invalid")
+	}
+	if !checkpoint.Result.Passed {
+		return Verification{}, false, nil
+	}
+	return Verification{Passed: true, Data: checkpoint.Result.Data}, true, nil
+}
+
 func (o *Orchestrator) move(ctx context.Context, id string, state store.State, suffix, typ string, data string) (store.Run, error) {
 	r, err := o.Journal.Transition(ctx, id, state, eventID(suffix), typ, json.RawMessage(data))
 	if err != nil {
@@ -426,7 +468,7 @@ func (o *Orchestrator) cancel(ctx context.Context, run store.Run, cause error) (
 }
 func (o *Orchestrator) classify(ctx context.Context, run store.Run, reason string, err error) (Outcome, error) {
 	var state store.State = store.Failed
-	if errors.Is(err, ErrQuota) {
+	if errors.Is(err, ErrQuota) || hasQuotaMarker(err) {
 		state = store.Paused
 	} else if errors.Is(err, ErrAuthentication) || errors.Is(err, ErrCapability) {
 		state = store.Blocked
@@ -443,10 +485,33 @@ func (o *Orchestrator) classify(ctx context.Context, run store.Run, reason strin
 	return o.stop(ctx, run, state, reason, err)
 }
 
+type quotaMarker interface {
+	IsQuotaError() bool
+}
+
+func hasQuotaMarker(err error) bool {
+	var marked quotaMarker
+	return errors.As(err, &marked) && marked.IsQuotaError()
+}
+
 func persistAgentResult(ctx context.Context, journal Journal, runID string, checkpoint json.RawMessage, result AgentResult) (json.RawMessage, error) {
 	var data map[string]json.RawMessage
 	if err := json.Unmarshal(checkpoint, &data); err != nil || data == nil {
 		return nil, errors.New("prepared checkpoint is invalid")
+	}
+	// Provider adapters checkpoint progress incrementally. Merge the final
+	// result into the latest durable value rather than replacing those fields
+	// with the stale pre-agent checkpoint held by the orchestrator.
+	latest, err := journal.Get(ctx, runID)
+	if err != nil {
+		return nil, fmt.Errorf("load latest agent checkpoint: %w", err)
+	}
+	var durable map[string]json.RawMessage
+	if err = json.Unmarshal(latest.Checkpoint, &durable); err != nil || durable == nil {
+		return nil, errors.New("latest durable agent checkpoint is invalid")
+	}
+	for key, value := range durable {
+		data[key] = value
 	}
 	if result.ProviderID != "" {
 		data["provider_ref"], _ = json.Marshal(result.ProviderID)

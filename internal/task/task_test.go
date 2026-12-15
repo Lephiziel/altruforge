@@ -38,6 +38,12 @@ type fixtureRanker struct {
 	seen     []Candidate
 }
 
+type leaseClaimerFunc func(context.Context, coordinator.Request) (*coordinator.Lease, error)
+
+func (f leaseClaimerFunc) Claim(ctx context.Context, request coordinator.Request) (*coordinator.Lease, error) {
+	return f(ctx, request)
+}
+
 func (r *fixtureRanker) Rank(_ context.Context, candidates []Candidate) (string, error) {
 	r.seen = append([]Candidate(nil), candidates...)
 	return r.selected, nil
@@ -84,6 +90,12 @@ func (b *taskMemoryBackend) CompareAndSwap(_ context.Context, expected string, s
 
 func (j *testJournal) Transition(ctx context.Context, runID string, to store.State, eventID, eventType string, data json.RawMessage) (store.Run, error) {
 	return j.store.Transition(ctx, runID, to, eventID, eventType, data)
+}
+func (j *testJournal) Get(ctx context.Context, runID string) (store.Run, error) {
+	return j.store.Get(ctx, runID)
+}
+func (j *testJournal) SaveCheckpoint(ctx context.Context, runID string, data json.RawMessage, eventID string) error {
+	return j.store.SaveCheckpoint(ctx, runID, data, eventID)
 }
 func (j *testJournal) BeginSideEffect(ctx context.Context, runID, effectID, kind string, payload json.RawMessage) error {
 	if err := j.store.BeginSideEffect(ctx, runID, effectID, kind, payload); err != nil {
@@ -192,6 +204,15 @@ func TestEligibilityAndOldestFirstSelectionPersistEventAndLeaseIntent(t *testing
 	if err != nil || run.State != store.Claiming {
 		t.Fatalf("selected run was not left in claiming state: %#v, %v", run, err)
 	}
+	var checkpoint map[string]json.RawMessage
+	if err = json.Unmarshal(run.Checkpoint, &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	var snapshot CandidateSnapshot
+	if err = json.Unmarshal(checkpoint["selected_candidate"], &snapshot); err != nil ||
+		snapshot.TaskID != "github:owner/repo#2" || snapshot.Body == "" || snapshot.CandidateSHA256 == "" {
+		t.Fatalf("immutable selected candidate was not checkpointed before claim: %s (%v)", run.Checkpoint, err)
+	}
 	events, err := db.Events(context.Background(), runID, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -212,6 +233,44 @@ func TestEligibilityAndOldestFirstSelectionPersistEventAndLeaseIntent(t *testing
 	effects, err := db.SideEffects(context.Background(), runID)
 	if err != nil || len(effects) != 1 || effects[0].Kind != "github_task_lease" || effects[0].Status != "complete" {
 		t.Fatalf("lease claim intent/result was not durably recorded: %#v, %v", effects, err)
+	}
+}
+
+func TestSelectorUsesContributorLeaseProtocolInsteadOfUpstreamCAS(t *testing.T) {
+	_, journal, runID := setupSelectingRun(t)
+	now := time.Now().UTC()
+	backend := newTaskMemoryBackend(now)
+	source := &fixtureSource{
+		issues: []Candidate{testCandidate(14, "open", "eligible", now, "agent-ready")},
+		pulls:  map[string]bool{},
+	}
+	called := 0
+	selector := Selector{
+		Source: source, Backend: backend, Journal: journal,
+		Claimer: leaseClaimerFunc(func(_ context.Context, request coordinator.Request) (*coordinator.Lease, error) {
+			called++
+			if request.TaskID != "github:owner/repo#14" || request.BaseSHA != strings.Repeat("a", 40) {
+				t.Fatalf("unexpected contributor claim: %+v", request)
+			}
+			return &coordinator.Lease{
+				SchemaVersion: coordinator.SchemaVersion,
+				LeaseID:       "lease_0123456789abcdef0123456789abcdef",
+				TaskID:        request.TaskID, RunID: request.RunID, Holder: request.Holder,
+				Generation: 1, IssuedAt: now, ExpiresAt: now.Add(time.Minute),
+				BaseSHA: request.BaseSHA, BaseRef: request.BaseRef,
+				PolicyDigest: request.Policy, StateCommit: strings.Repeat("d", 40),
+			}, nil
+		}),
+	}
+	result, err := selector.Select(context.Background(), testRequest(runID, testPolicy("oldest_first")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if called != 1 || result.Lease == nil || result.Candidate.Number != 14 {
+		t.Fatalf("unexpected delegated selection result: called=%d result=%+v", called, result)
+	}
+	if backend.revision != strings.Repeat("d", 40) {
+		t.Fatal("selector mutated the privileged coordinator state branch")
 	}
 }
 

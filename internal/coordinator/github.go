@@ -130,6 +130,10 @@ func (b *GitHubBackend) Read(ctx context.Context) (State, string, time.Time, err
 		resp.Body.Close()
 		return State{}, "", time.Time{}, errors.New("GitHub response omitted a valid server Date; refusing local-clock lease authority")
 	}
+	if resp.StatusCode == http.StatusNotFound {
+		resp.Body.Close()
+		return emptyState(), "", date.UTC(), nil
+	}
 	var ref refResponse
 	if err = decodeResponse(resp, &ref); err != nil {
 		return State{}, "", time.Time{}, err

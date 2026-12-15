@@ -71,9 +71,17 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   Docker prerequisites, selects and leases an eligible issue, prepares the
   pinned contributor workspace and executor, runs Codex, verifies the
   workspace, and attempts idempotent Draft PR publication.
+- Lease acquisition uses the contributor's issue-comment request to the
+  trusted coordinator and verifies the returned lease from read-only
+  authoritative state. The local contributor path does not write the upstream
+  coordinator state branch.
 - `resume` loads a persisted run and revalidates the trusted project, lease,
   executor identity, and workspace before continuing. `stop` writes a local
   cancellation request and waits for the run store to reach a terminal state.
+- A previously verified run resumes at publication reconciliation without
+  consuming another implementation attempt. The selected issue snapshot and
+  digest are persisted before the lease request; incremental Codex references
+  survive the final checkpoint merge.
 - The runtime uses a cross-process local lock. Interrupt signals are propagated
   through the run context; cancellation is not reported as complete until the
   orchestrator persists its terminal outcome.
@@ -90,6 +98,10 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   codes, shared-session logout behavior, handoff metadata filtering, help, and
   dependency-failing run behavior. Added trusted preflight, authenticated
   GitHub identity, stop-waiting, and task-claim transition coverage.
+- Added regressions covering all seven PR review findings: contributor
+  coordinator protocol, safe ranker thread checkpoints, immutable candidate
+  snapshots, retained implementation thread references, publication-only retry,
+  truthful stop confirmation, and quota pause classification.
 
 ### Validation
 
@@ -99,6 +111,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `go test -race ./... -count=1` | Linux amd64, local Go toolchain | PASS |
 | `go vet ./...` | Linux amd64, local Go toolchain | PASS |
 | `git diff --check` | Linux amd64 | PASS |
+| `go mod tidy -diff` | Linux amd64, local Go toolchain | PASS |
 | `GOOS=windows GOARCH=amd64 go build -o /home/lephiziel/.cache/opencode/altruforge-mvp13-windows.exe ./cmd/altruforge` | Linux amd64 cross-build | PASS (compile only; not Windows execution evidence) |
 | `GOOS=darwin GOARCH=arm64 go build -o /home/lephiziel/.cache/opencode/altruforge-mvp13-darwin ./cmd/altruforge` | Linux amd64 cross-build | PASS (compile only; not macOS execution evidence) |
 | `GOOS=windows GOARCH=amd64 go build ... ./cmd/altruforge` | Linux cross-build | PASS (compile only; not Windows execution evidence) |

@@ -24,6 +24,19 @@ type CodexRanker struct {
 	TempDir    string
 }
 
+type quotaFailure struct{ cause error }
+
+func (e quotaFailure) Error() string      { return e.cause.Error() }
+func (e quotaFailure) Unwrap() error      { return e.cause }
+func (e quotaFailure) IsQuotaError() bool { return true }
+
+func preserveRankError(err error) error {
+	if errors.Is(err, codex.ErrQuota) {
+		return quotaFailure{cause: err}
+	}
+	return err
+}
+
 func (r CodexRanker) Rank(ctx context.Context, candidates []Candidate) (string, error) {
 	if r.Agent == nil || r.Store == nil || r.RunID == "" || !repositoryPattern.MatchString(r.Repository) || len(candidates) == 0 || len(candidates) > MaxRankCandidates {
 		return "", errors.New("Codex task ranker requires a run store and a bounded non-empty candidate set")
@@ -66,7 +79,7 @@ func (r CodexRanker) Rank(ctx context.Context, candidates []Candidate) (string, 
 		output.WriteString(event.Text)
 	})
 	if err != nil {
-		return "", fmt.Errorf("Codex task ranking: %w", err)
+		return "", fmt.Errorf("Codex task ranking: %w", preserveRankError(err))
 	}
 	if truncated {
 		return "", errors.New("Codex task ranking output exceeded 4 KiB")
@@ -114,7 +127,7 @@ func (w rankCheckpointWriter) Save(ctx context.Context, runID string, session co
 		ThreadID string `json:"thread_id"`
 		Phase    string `json:"phase"`
 	}
-	if raw := data["ranker_sessions"]; len(raw) != 0 {
+	if raw := data["ranker_threads"]; len(raw) != 0 {
 		if err = json.Unmarshal(raw, &sessions); err != nil {
 			return errors.New("task-ranking checkpoint is malformed")
 		}
@@ -129,7 +142,7 @@ func (w rankCheckpointWriter) Save(ctx context.Context, runID string, session co
 		ThreadID string `json:"thread_id"`
 		Phase    string `json:"phase"`
 	}{session.ThreadID, phase}
-	data["ranker_sessions"], err = json.Marshal(sessions)
+	data["ranker_threads"], err = json.Marshal(sessions)
 	if err != nil {
 		return err
 	}

@@ -36,10 +36,16 @@ type selectionInput struct {
 }
 
 type selectedScope struct {
-	Title    string   `json:"title"`
-	Body     string   `json:"body"`
-	Criteria []string `json:"acceptance_criteria"`
-	Reason   string   `json:"selection_reason"`
+	TaskID          string    `json:"task_id"`
+	IssueNumber     int       `json:"issue_number"`
+	State           string    `json:"state"`
+	CreatedAt       time.Time `json:"created_at"`
+	Title           string    `json:"title"`
+	Body            string    `json:"body"`
+	Labels          []string  `json:"labels"`
+	Criteria        []string  `json:"acceptance_criteria"`
+	CandidateSHA256 string    `json:"candidate_sha256"`
+	Reason          string    `json:"selection_reason"`
 }
 
 type preparedRuntimeData struct {
@@ -88,6 +94,7 @@ func (s runtimeSelector) Select(ctx context.Context, req orchestrator.SelectionR
 	selector := task.Selector{
 		Source:  task.GitHubSource{Repository: input.Repository},
 		Backend: githubBackend,
+		Claimer: task.GitHubCommentClaimer{Repository: input.Repository, Backend: githubBackend},
 		Journal: s.Store,
 		Ranker:  ranker,
 	}
@@ -114,10 +121,16 @@ func (s runtimeSelector) Select(ctx context.Context, req orchestrator.SelectionR
 		return orchestrator.Selection{}, err
 	}
 	scope, err := json.Marshal(selectedScope{
-		Title:    result.Candidate.Title,
-		Body:     result.Candidate.Body,
-		Criteria: result.Candidate.Criteria,
-		Reason:   result.Reason,
+		TaskID:          result.Candidate.TaskID(input.Repository),
+		IssueNumber:     result.Candidate.Number,
+		State:           result.Candidate.State,
+		CreatedAt:       result.Candidate.Created,
+		Title:           result.Candidate.Title,
+		Body:            result.Candidate.Body,
+		Labels:          append([]string(nil), result.Candidate.Labels...),
+		Criteria:        append([]string(nil), result.Candidate.Criteria...),
+		CandidateSHA256: task.SnapshotCandidate(input.Repository, result.Candidate).CandidateSHA256,
+		Reason:          result.Reason,
 	})
 	if err != nil {
 		return orchestrator.Selection{}, err
@@ -140,7 +153,15 @@ func (p runtimePreparer) Prepare(ctx context.Context, selection orchestrator.Sel
 		return orchestrator.Prepared{}, errors.New("selected task has an invalid lease")
 	}
 	var scope selectedScope
-	if err := json.Unmarshal(selection.Scope, &scope); err != nil || scope.Title == "" || len(scope.Criteria) == 0 {
+	if err := json.Unmarshal(selection.Scope, &scope); err != nil {
+		return orchestrator.Prepared{}, errors.New("selected task has invalid acceptance criteria")
+	}
+	candidate := task.Candidate{
+		Number: scope.IssueNumber, State: scope.State, Title: scope.Title, Body: scope.Body,
+		Labels: scope.Labels, Created: scope.CreatedAt, Criteria: scope.Criteria,
+	}
+	if scope.Title == "" || len(scope.Criteria) == 0 || scope.TaskID != selection.TaskID ||
+		scope.CandidateSHA256 != task.SnapshotCandidate(p.Repository, candidate).CandidateSHA256 {
 		return orchestrator.Prepared{}, errors.New("selected task has invalid acceptance criteria")
 	}
 	configDir, err := userConfigDir()
@@ -219,11 +240,12 @@ func (a runtimeAgent) Implement(ctx context.Context, runID string, selection orc
 	}
 	sort.Strings(instructions)
 	taskJSON, err := json.Marshal(struct {
-		TaskID   string   `json:"task_id"`
-		Title    string   `json:"title"`
-		Body     string   `json:"untrusted_issue_body"`
-		Criteria []string `json:"acceptance_criteria"`
-	}{selection.TaskID, data.Scope.Title, data.Scope.Body, data.Scope.Criteria})
+		TaskID          string   `json:"task_id"`
+		CandidateSHA256 string   `json:"candidate_sha256"`
+		Title           string   `json:"title"`
+		Body            string   `json:"untrusted_issue_body"`
+		Criteria        []string `json:"acceptance_criteria"`
+	}{selection.TaskID, data.Scope.CandidateSHA256, data.Scope.Title, data.Scope.Body, data.Scope.Criteria})
 	if err != nil {
 		return orchestrator.AgentResult{}, err
 	}
@@ -284,18 +306,22 @@ func (v runtimeResumeValidator) ValidateResume(ctx context.Context, run store.Ru
 	if json.Unmarshal(selected.Selection.Lease, &saved) != nil || saved.RunID != run.ID || saved.TaskID != selected.TaskID {
 		return errors.New("saved task lease is invalid")
 	}
+	var scope selectedScope
+	if json.Unmarshal(selected.Selection.Scope, &scope) != nil ||
+		scope.TaskID != selected.TaskID ||
+		scope.CandidateSHA256 != task.SnapshotCandidate(v.Repository, task.Candidate{
+			Number: scope.IssueNumber, State: scope.State, Title: scope.Title, Body: scope.Body,
+			Labels: scope.Labels, Created: scope.CreatedAt, Criteria: scope.Criteria,
+		}).CandidateSHA256 {
+		return errors.New("saved immutable task candidate is invalid")
+	}
 	parts := strings.SplitN(v.Repository, "/", 2)
 	backend := &coordinator.GitHubBackend{Owner: parts[0], Repository: parts[1]}
 	state, _, now, err := backend.Read(ctx)
 	if err != nil {
 		return fmt.Errorf("revalidate authoritative lease: %w", err)
 	}
-	current, ok := state.Leases[saved.TaskID]
-	if !ok || !current.ExpiresAt.After(now) ||
-		current.LeaseID != saved.LeaseID || current.Generation != saved.Generation ||
-		current.RunID != saved.RunID || current.Holder != saved.Holder ||
-		current.BaseSHA != saved.BaseSHA || current.BaseRef != saved.BaseRef ||
-		current.PolicyDigest != saved.PolicyDigest {
+	if !authoritativeLeaseMatches(state, now, saved, run.Checkpoint) {
 		return orchestrator.ErrStaleResume
 	}
 	currentIdentity, err := v.Executor.Resolve(ctx, data.Policy.Manifest.Execution)
@@ -310,6 +336,48 @@ func (v runtimeResumeValidator) ValidateResume(ctx context.Context, run store.Ru
 		return errors.New("workspace no longer descends from the pinned base")
 	}
 	return nil
+}
+
+func authoritativeLeaseMatches(state coordinator.State, now time.Time, saved coordinator.Lease, checkpointRaw json.RawMessage) bool {
+	current, ok := state.Leases[saved.TaskID]
+	leaseValid := ok && current.ExpiresAt.After(now) &&
+		current.LeaseID == saved.LeaseID && current.Generation == saved.Generation &&
+		current.RunID == saved.RunID && current.Holder == saved.Holder &&
+		current.BaseSHA == saved.BaseSHA && current.BaseRef == saved.BaseRef &&
+		current.PolicyDigest == saved.PolicyDigest
+	// A publish request consumes the active lease and atomically records the
+	// PR. Allow resume to reach Publisher reconciliation when that upstream
+	// commit succeeded but its response/checkpoint write was interrupted.
+	publishedValid := false
+	if !leaseValid {
+		var verified struct {
+			Passed bool `json:"passed"`
+			Data   struct {
+				CandidateSHA string `json:"candidate_sha"`
+			} `json:"data"`
+		}
+		var checkpoint struct {
+			Verification json.RawMessage `json:"verification_result"`
+		}
+		if json.Unmarshal(checkpointRaw, &checkpoint) == nil &&
+			json.Unmarshal(checkpoint.Verification, &verified) == nil && verified.Passed {
+			for _, publication := range state.Published {
+				if publication.TaskID == saved.TaskID &&
+					publication.RunID == saved.RunID &&
+					publication.LeaseID == saved.LeaseID &&
+					publication.Generation == saved.Generation &&
+					publication.HolderUserID == saved.Holder.GitHubUserID &&
+					publication.BaseSHA == saved.BaseSHA &&
+					publication.BaseRef == saved.BaseRef &&
+					publication.PolicyDigest == saved.PolicyDigest &&
+					publication.ResultCommit == verified.Data.CandidateSHA {
+					publishedValid = true
+					break
+				}
+			}
+		}
+	}
+	return leaseValid || publishedValid
 }
 
 func (v runtimeVerifier) Verify(ctx context.Context, prepared orchestrator.Prepared, budget time.Duration) (orchestrator.Verification, error) {
@@ -510,9 +578,26 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 			Authority: publish.GitHubAuthority{},
 			Forge:     publish.GitHubForge{},
 		}
-		result, publishErr := publisher.Publish(ctx, evidence)
+		remaining := outcome.Run.RequestedLimit - outcome.Run.Elapsed
+		if remaining <= 0 {
+			return exitError{code: 6, err: errors.New("run budget exhausted before Draft PR publication"), details: map[string]any{"run_id": runID, "state": outcome.Run.State}}
+		}
+		publicationCtx, publicationCancel := context.WithTimeout(ctx, remaining)
+		publicationInterval := store.StartActiveInterval()
+		result, publishErr := publisher.Publish(publicationCtx, evidence)
+		publicationCancel()
+		persistCtx, persistCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		elapsedErr := db.StopActiveInterval(persistCtx, runID, publicationInterval)
+		persistCancel()
+		if elapsedErr != nil {
+			publishErr = errors.Join(publishErr, fmt.Errorf("persist publication elapsed time: %w", elapsedErr))
+		}
 		if publishErr != nil {
-			return exitError{code: 5, err: publishErr, details: map[string]any{"run_id": runID, "state": result.Run.State}}
+			code := 5
+			if errors.Is(publishErr, context.DeadlineExceeded) {
+				code = 6
+			}
+			return exitError{code: code, err: publishErr, details: map[string]any{"run_id": runID, "state": result.Run.State}}
 		}
 		outcome.Run = result.Run
 		if jsonMode {
@@ -593,7 +678,7 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 		return exitError{code: 2, err: fmt.Errorf("run %q was not found", runID)}
 	}
 	if !activeRunState(run.State) {
-		return writeStoppedStatus(cmd, jsonMode, run, false)
+		return writeStoppedStatus(cmd, jsonMode, run, run.State == store.Cancelled)
 	}
 	path, err := stopRequestPath(runID)
 	if err != nil {
@@ -641,13 +726,14 @@ func activeRunState(state store.State) bool {
 }
 
 func writeStoppedStatus(cmd *cobra.Command, jsonMode bool, run store.Run, cancelled bool) error {
+	terminationConfirmed := run.State == store.Cancelled
 	if jsonMode {
 		return output(cmd, true, map[string]any{
 			"schema_version":        "0.1",
 			"run_id":                run.ID,
 			"state":                 run.State,
 			"cancelled":             cancelled,
-			"termination_confirmed": !activeRunState(run.State),
+			"termination_confirmed": terminationConfirmed,
 		}, "")
 	}
 	if cancelled {

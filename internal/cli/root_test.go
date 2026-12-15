@@ -311,6 +311,40 @@ func TestStopPersistsRequestAndWaitsForTerminalRun(t *testing.T) {
 	}
 }
 
+func TestStopPausedHandoffDoesNotClaimWorkerTermination(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	db, err := openRunStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "run_3123456789abcdef0123456789abcdef"
+	ctx := context.Background()
+	if _, err = db.CreateWithLimits(ctx, id, time.Minute, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(ctx, id, store.Preflighting, "paused-preflight", "run.state_changed", json.RawMessage(`{"state":"preflighting"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(ctx, id, store.Paused, "paused-handoff", "run.state_changed", json.RawMessage(`{"state":"paused"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	var out bytes.Buffer
+	if err = Execute([]string{"stop", id, "--json"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		TerminationConfirmed bool `json:"termination_confirmed"`
+		Cancelled            bool `json:"cancelled"`
+	}
+	if err = json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.TerminationConfirmed || report.Cancelled {
+		t.Fatalf("stop falsely claimed termination for paused handoff: %s", out.String())
+	}
+}
+
 func TestPublishedStatusExposesOnlyHandoffMetadata(t *testing.T) {
 	raw := []byte(`{"publication":{"pull_request":{"url":"https://github.com/o/r/pull/12","number":12,"draft":true,"head_sha":"abc","upstream_checks":"unknown"}},"provider_ref":"private-thread"}`)
 	got := publishedStatus(raw)
