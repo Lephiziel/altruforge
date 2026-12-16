@@ -187,6 +187,21 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   passed on Linux amd64; `go mod tidy -diff` and Windows amd64/macOS arm64
   cross-builds also passed. Cross-builds are compile-only evidence.
 
+### Native Windows follow-up and macOS task waiver (2026-12-16)
+
+- Maintainer direction waives native macOS execution evidence for MVP-13 task
+  acceptance, consistent with the earlier MVP-01 issue waiver. This does not
+  change public release platform requirements.
+- Ran the exact PR revision `b10fc6dd40ef879ece7018928621d5bb1b588d34` in the
+  available `windows11-dev` VM. Native `go test ./... -count=1` and
+  `go vet ./...` passed. A built Windows CLI successfully initialized and
+  validated a project in a Unicode/spaced path and returned persisted status
+  JSON. Full environment details and commands are in
+  [native Windows CLI evidence](../evidence/MVP-13-windows-cli.md).
+- The Windows VM lacks GitHub CLI, Codex CLI, and Docker. Its `doctor --json`
+  correctly failed closed with exit code 4 and identified those missing
+  dependencies. No Windows live contribution or executor scenario is claimed.
+
 ### Boundaries
 
 - **MVP-13 is not complete.** `doctor` verifies account readiness, the pinned
@@ -199,9 +214,10 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   orphaned process after a host crash.
 - `status` reads durable states, but does not independently establish that a
   worker process is still alive or has terminated.
-- JSON/exit behavior has local unit evidence and a successful live Linux
-  `doctor --json` check. Windows and macOS execution and all required CLI
-  end-to-end scenarios remain unverified.
+- JSON/exit behavior has local unit evidence, a successful live Linux
+  `doctor --json` check, and native Windows CLI smoke evidence. macOS execution
+  is waived for this task by maintainer direction. Required CLI end-to-end
+  contribution scenarios remain unverified.
 - Runtime progress/plan announcements and task-to-Draft-PR report presentation
   have not been verified against the complete CLI contract.
 - Runtime adapters delegate API requests to `gh api` without reading or copying
