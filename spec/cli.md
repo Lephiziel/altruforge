@@ -6,7 +6,7 @@ an explanation and must not imply that work was performed.
 
 | Command | Result |
 | --- | --- |
-| `altruforge doctor [--json]` | Implemented: check Git, GitHub CLI/auth, exact Codex CLI version/auth, and Docker Engine resource controls; reports not-ready until the active workspace-only profile and host isolation are verifiable |
+| `altruforge doctor [--json]` | Implemented: check Git, GitHub CLI/auth, exact Codex CLI version/auth, Docker Engine resource controls, and the active `workspace-only` profile reported by Codex app-server; this does not certify host isolation on every supported OS |
 | `altruforge init [--path PATH]` | Implemented: generate a disabled manifest and local instructions, without overwriting an existing manifest |
 | `altruforge validate [--path PATH] [--json]` | Implemented: validate manifest and referenced instructions without running project code |
 | `altruforge auth github` | Implemented: invoke GitHub CLI's supported browser flow |

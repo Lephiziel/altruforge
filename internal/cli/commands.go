@@ -61,10 +61,12 @@ func newDoctorCommand() *cobra.Command {
 		}
 		codexPath, codexErr := exec.LookPath("codex")
 		checks = append(checks, check{Name: "codex_cli", Available: codexErr == nil, Detail: availablePath(codexPath, codexErr)})
+		codexVersionOK, codexAuthOK := false, false
 		if codexErr == nil {
 			versionOut, versionErr := exec.CommandContext(ctx, codexPath, "--version").Output()
 			version := strings.Fields(string(versionOut))
 			versionOK := versionErr == nil && len(version) == 2 && version[0] == "codex-cli" && version[1] == codex.SupportedCLIVersion
+			codexVersionOK = versionOK
 			detail := "incompatible version; require codex-cli " + codex.SupportedCLIVersion
 			if versionErr != nil {
 				detail = "cannot determine Codex version"
@@ -78,6 +80,7 @@ func newDoctorCommand() *cobra.Command {
 			login := exec.CommandContext(ctx, codexPath, "login", "status")
 			login.Stdout, login.Stderr = io.Discard, io.Discard
 			loginErr := login.Run()
+			codexAuthOK = loginErr == nil
 			checks = append(checks, check{Name: "codex_auth", Available: loginErr == nil, Detail: statusDetail(loginErr, "authenticated", "not authenticated or status unavailable")})
 		} else {
 			checks = append(checks, check{Name: "codex_version", Detail: "Codex CLI is not installed"}, check{Name: "codex_auth", Detail: "Codex CLI is not installed"})
@@ -98,7 +101,22 @@ func newDoctorCommand() *cobra.Command {
 			dockerDetail = "Docker Engine unavailable or missing required resource limits"
 		}
 		checks = append(checks, check{Name: "docker_executor", Available: dockerReady, Detail: dockerDetail})
-		checks = append(checks, check{Name: "codex_workspace_only", Detail: "active profile is verified by the Codex adapter before agent work"})
+		profileOK := false
+		profileDetail := "Codex CLI is not installed"
+		if codexErr == nil && codexVersionOK && codexAuthOK {
+			workingDir, cwdErr := os.Getwd()
+			if cwdErr != nil {
+				profileDetail = "cannot determine working directory"
+			} else if profileErr := (&codex.Agent{Binary: codexPath}).VerifyProfile(ctx, workingDir); profileErr != nil {
+				profileDetail = "workspace-only profile verification failed"
+			} else {
+				profileOK = true
+				profileDetail = "active workspace-only profile verified by Codex app-server"
+			}
+		} else if codexErr == nil {
+			profileDetail = "compatible authenticated Codex CLI is required"
+		}
+		checks = append(checks, check{Name: "codex_workspace_only", Available: profileOK, Detail: profileDetail})
 		ready := gitErr == nil && ghErr == nil && codexErr == nil && dockerErr == nil && dockerReady
 		for _, c := range checks {
 			if (c.Name == "github_auth" || c.Name == "codex_version" || c.Name == "codex_auth" || c.Name == "codex_workspace_only") && !c.Available {

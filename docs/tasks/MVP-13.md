@@ -16,7 +16,7 @@ Expose a usable first-run and recovery experience around actual implemented beha
 ## Acceptance criteria
 
 - [x] Implement onboarding/local commands and clearly reject unimplemented run commands; keep help consistent with behavior.
-- [ ] Doctor identifies missing Git, account tools, compatible agent/executor, and required capabilities before work starts.
+- [x] Doctor identifies missing Git, account tools, compatible agent/executor, and required capabilities before work starts.
 - [x] Auth setup uses supported flows; status/logs never expose credentials; logout respects user-owned global sessions.
 - [x] Projects can be selected locally without a mandatory hub; init produces a disabled manifest.
 - [ ] JSON mode and exit codes work without a TTY; progress and final output are clear on all host OS families.
@@ -168,20 +168,40 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - The new fixes do not change the MVP-13 release boundary: full contribution
   lifecycle and native Windows/macOS scenarios remain unverified.
 
+### Codex profile doctor follow-up (2026-12-16)
+
+- Added `Agent.VerifyProfile`, which starts the supported Codex app-server,
+  initializes the protocol, starts a thread in the current working directory,
+  and verifies the returned active permission profile is exactly
+  `workspace-only`. It does not start a model turn.
+- `doctor` now performs this check only when the exact supported Codex version
+  and authentication are available. It reports a generic failure detail and
+  remains not-ready if the profile cannot be verified.
+- Added regression coverage for the required profile, an unexpected profile,
+  and a missing profile; verified the check does not start a model turn.
+- Linux amd64 live `doctor --json` passed with `ready: true` using Codex CLI
+  `0.171.0`, authenticated GitHub/Codex sessions, and Docker Engine `29.10.1`.
+- Exact command: `PATH="$HOME/.local/share/altruforge/codex-0.171.0/node_modules/.bin:$PATH" go run ./cmd/altruforge doctor --json`.
+- Validation after this change: `go test ./... -count=1`,
+  `go test -race ./... -count=1`, `go vet ./...`, and `git diff --check`
+  passed on Linux amd64; `go mod tidy -diff` and Windows amd64/macOS arm64
+  cross-builds also passed. Cross-builds are compile-only evidence.
+
 ### Boundaries
 
-- **MVP-13 is not complete.** `doctor` now tests account readiness, the pinned
-  Codex CLI version, and Docker resource controls, but cannot prove the active
-  Codex workspace-only profile or host-specific isolation. It therefore reports
-  that the full runtime is not ready.
+- **MVP-13 is not complete.** `doctor` verifies account readiness, the pinned
+  Codex CLI version, Docker resource controls, and the active
+  `workspace-only` profile reported by Codex app-server. This profile check
+  does not independently prove host-specific isolation on Windows and macOS.
 - `run`, explicit `resume`, and `stop` are composed but have not passed the
   required lifecycle scenarios. `stop` relies on the active CLI process
   observing the cancellation request; it cannot independently terminate an
   orphaned process after a host crash.
 - `status` reads durable states, but does not independently establish that a
   worker process is still alive or has terminated.
-- JSON/exit behavior has local unit evidence only. Windows and macOS execution
-  and all required CLI end-to-end scenarios remain unverified.
+- JSON/exit behavior has local unit evidence and a successful live Linux
+  `doctor --json` check. Windows and macOS execution and all required CLI
+  end-to-end scenarios remain unverified.
 - Runtime progress/plan announcements and task-to-Draft-PR report presentation
   have not been verified against the complete CLI contract.
 - Runtime adapters delegate API requests to `gh api` without reading or copying
