@@ -91,6 +91,11 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - Quota pauses preserve their resume phase: selection can restart from its
   trusted preflight input, while independent-review quota resumes verification
   without repeating implementation.
+- Candidate finalization forces an empty trusted Git hooks directory for every
+  host-side Git command. Recovery reconciles a durable selected-candidate and
+  lease intent against the authoritative active grant before rediscovering
+  tasks, and the runtime lock records its owning run ID so stop requests cannot
+  target an unrelated active run.
 - The runtime uses a cross-process local lock. Interrupt signals are propagated
   through the run context; cancellation is not reported as complete until the
   orchestrator persists its terminal outcome.
@@ -114,7 +119,9 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - Follow-up review regressions now cover source candidate finalization,
   cancellation of a live paused publication continuation, phase-aware selection
   and review-quota recovery, and project-policy lease identity independent of
-  contributor runtime limits.
+  contributor runtime limits. Additional regressions cover disabled workspace
+  Git hooks, recovery after a granted-lease crash window, and run-specific stop
+  behavior with the global runtime lock.
 
 ### Validation
 
@@ -138,6 +145,26 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | GitHub/Codex login or live runtime | Not run | Not verified; local Codex CLI is `0.174.0`, while the adapter requires `0.171.0` |
 | `python -m unittest discover -s scripts -p 'test_*.py' -v` | Linux amd64 | PASS: 4 app-server probe tests |
 | Documentation workflow schema and Markdown checks | Linux amd64 | Not run: `check-jsonschema` and `markdownlint-cli2` are not installed |
+
+## Follow-up review handoff (2026-12-16)
+
+- Disabled workspace-controlled Git hooks for all verifier/finalizer Git
+  plumbing, including `update-ref`, by forcing a private empty hooks directory.
+- Reconciled a persisted candidate/lease intent against the authoritative
+  coordinator grant before task rediscovery, restoring the same lease and
+  claiming lifecycle state after a crash.
+- Recorded the owning run ID in the cross-process runtime lock. `stop` now
+  targets only that owner and returns promptly for a paused run when another
+  run owns the global worker lock.
+- Added regressions for a host-side `reference-transaction` hook, the granted
+  lease crash window with real SQLite and coordinator state, and stop against
+  an unrelated lock owner.
+- Validation on Linux amd64: `go test ./... -count=1`,
+  `go test -race ./... -count=1`, `go vet ./...`, `git diff --check`, and
+  `go mod tidy -diff` passed. Windows amd64 and macOS arm64 cross-builds passed;
+  they are compile-only and not native execution evidence.
+- The new fixes do not change the MVP-13 release boundary: full contribution
+  lifecycle and native Windows/macOS scenarios remain unverified.
 
 ### Boundaries
 

@@ -89,7 +89,20 @@ func (g GitWorkspace) gitCommand(ctx context.Context, input []byte, extraEnv []s
 	if err != nil {
 		return nil, err
 	}
-	gitArgs := []string{"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "--no-optional-locks", "--literal-pathspecs"}
+	// Git plumbing can still invoke hooks (notably update-ref's
+	// reference-transaction hook). Never allow a project-controlled hooksPath
+	// to run on the trusted host while inspecting/finalizing the workspace.
+	hooksDir, err := os.MkdirTemp("", "altruforge-empty-git-hooks-")
+	if err != nil {
+		return nil, fmt.Errorf("create trusted empty Git hooks directory: %w", err)
+	}
+	defer os.RemoveAll(hooksDir)
+	gitArgs := []string{
+		"-c", "core.fsmonitor=false",
+		"-c", "core.untrackedCache=false",
+		"-c", "core.hooksPath=" + hooksDir,
+		"--no-optional-locks", "--literal-pathspecs",
+	}
 	gitArgs = append(gitArgs, args...)
 	cmd := exec.CommandContext(ctx, "git", gitArgs...)
 	cmd.Dir = root

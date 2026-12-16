@@ -283,9 +283,9 @@ func TestStopPersistsRequestAndWaitsForTerminalRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = db.Close()
-	releaseOwner, held, err := acquireRuntimeLock()
-	if err != nil || held {
-		t.Fatalf("acquire test runtime owner: held=%v err=%v", held, err)
+	releaseOwner, owner, err := acquireRuntimeLock(id)
+	if err != nil || releaseOwner == nil || owner != "" {
+		t.Fatalf("acquire test runtime owner: release=%v owner=%q err=%v", releaseOwner != nil, owner, err)
 	}
 	path, err := stopRequestPath(id)
 	if err != nil {
@@ -369,9 +369,9 @@ func TestStopCancelsLivePausedPublicationContinuation(t *testing.T) {
 	}
 	_ = db.Close()
 
-	ownerRelease, held, err := acquireRuntimeLock()
-	if err != nil || held {
-		t.Fatalf("acquire simulated owner lock: held=%v err=%v", held, err)
+	ownerRelease, owner, err := acquireRuntimeLock(id)
+	if err != nil || ownerRelease == nil || owner != "" {
+		t.Fatalf("acquire simulated owner lock: release=%v owner=%q err=%v", ownerRelease != nil, owner, err)
 	}
 	ownerCtx, ownerCancel := context.WithCancel(context.Background())
 	defer ownerCancel()
@@ -393,6 +393,55 @@ func TestStopCancelsLivePausedPublicationContinuation(t *testing.T) {
 	}
 	if report.State != store.Paused || !report.Cancelled || !report.TerminationConfirmed {
 		t.Fatalf("live publication continuation was not cancelled and awaited: %s", out.String())
+	}
+}
+
+func TestStopPausedRunDoesNotWaitForUnrelatedRuntimeOwner(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	db, err := openRunStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pausedID = "run_8123456789abcdef0123456789abcdef"
+	const activeID = "run_9123456789abcdef0123456789abcdef"
+	ctx := context.Background()
+	if _, err = db.CreateWithLimits(ctx, pausedID, time.Minute, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(ctx, pausedID, store.Preflighting, "other-owner-preflight", "run.state_changed", json.RawMessage(`{"state":"preflighting"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(ctx, pausedID, store.Paused, "other-owner-paused", "run.state_changed", json.RawMessage(`{"state":"paused"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	releaseOwner, owner, err := acquireRuntimeLock(activeID)
+	if err != nil || releaseOwner == nil || owner != "" {
+		t.Fatalf("acquire unrelated runtime owner: release=%v owner=%q err=%v", releaseOwner != nil, owner, err)
+	}
+	defer releaseOwner()
+	var out bytes.Buffer
+	if err = Execute([]string{"stop", pausedID, "--json"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		State                store.State `json:"state"`
+		Cancelled            bool        `json:"cancelled"`
+		TerminationConfirmed bool        `json:"termination_confirmed"`
+	}
+	if err = json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	stopPath, err := stopRequestPath(pausedID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.State != store.Paused || report.Cancelled || !report.TerminationConfirmed {
+		t.Fatalf("stop for an inactive run was confused by unrelated owner %s: %s", activeID, out.String())
+	}
+	if _, err = os.Stat(stopPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stop request was incorrectly sent to inactive run: stat err=%v", err)
 	}
 }
 

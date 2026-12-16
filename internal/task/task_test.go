@@ -109,6 +109,9 @@ func (j *testJournal) BeginSideEffect(ctx context.Context, runID, effectID, kind
 func (j *testJournal) SetSideEffectStatus(ctx context.Context, runID, effectID, status string) error {
 	return j.store.SetSideEffectStatus(ctx, runID, effectID, status)
 }
+func (j *testJournal) SideEffects(ctx context.Context, runID string) ([]store.SideEffect, error) {
+	return j.store.SideEffects(ctx, runID)
+}
 
 func testPolicy(selection string) manifest.Manifest {
 	return manifest.Manifest{
@@ -233,6 +236,56 @@ func TestEligibilityAndOldestFirstSelectionPersistEventAndLeaseIntent(t *testing
 	effects, err := db.SideEffects(context.Background(), runID)
 	if err != nil || len(effects) != 1 || effects[0].Kind != "github_task_lease" || effects[0].Status != "complete" {
 		t.Fatalf("lease claim intent/result was not durably recorded: %#v, %v", effects, err)
+	}
+}
+
+func TestSelectorRecoversGrantedLeaseBeforeRediscoveringQueue(t *testing.T) {
+	db, journal, runID := setupSelectingRun(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	backend := newTaskMemoryBackend(now)
+	req := testRequest(runID, testPolicy("oldest_first"))
+	candidate := testCandidate(17, "open", "already claimed task", now.Add(-time.Hour), "agent-ready")
+	candidate.Criteria = ActionableCriteria(candidate.Body)
+	snapshot := SnapshotCandidate(req.Repository, candidate)
+	claim := coordinator.Request{
+		RequestID: "task-claim-" + runID + "-17-1",
+		Action:    "claim", TaskID: snapshot.TaskID, RunID: runID,
+		Holder: req.Holder, BaseSHA: strings.ToLower(req.BaseSHA), BaseRef: req.BaseRef,
+		Policy: req.PolicyDigest, DurationSeconds: int64(req.Policy.Limits.MaxDurationSeconds),
+	}
+	grant, err := (&coordinator.Engine{Backend: backend, Limits: coordinator.Limits{
+		MaxActiveLeases: req.Policy.Tasks.MaxActiveLeases, MaxOpenPullRequests: req.Policy.Tasks.MaxOpenPullRequests,
+	}}).Do(ctx, claim)
+	if err != nil || grant.Lease == nil {
+		t.Fatalf("seed authoritative task grant: grant=%+v err=%v", grant, err)
+	}
+	checkpoint, _ := json.Marshal(map[string]any{"selected_candidate": snapshot})
+	if err = db.SaveCheckpoint(ctx, runID, checkpoint, "crash-window-candidate"); err != nil {
+		t.Fatal(err)
+	}
+	claimJSON, _ := json.Marshal(claim)
+	effectID := "lease-" + runID + "-17-1"
+	if err = journal.BeginSideEffect(ctx, runID, effectID, "github_task_lease", claimJSON); err != nil {
+		t.Fatal(err)
+	}
+	source := &fixtureSource{} // Current eligibility excludes the run's active lease.
+	selector := Selector{Source: source, Backend: backend, Claimer: leaseClaimerFunc(func(context.Context, coordinator.Request) (*coordinator.Lease, error) {
+		t.Fatal("recovery must reconcile the authoritative grant, not issue a second claim")
+		return nil, nil
+	}), Journal: journal}
+	result, err := selector.Select(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.NoWork || result.Candidate.TaskID(req.Repository) != snapshot.TaskID ||
+		result.Lease == nil || result.Lease.LeaseID != grant.Lease.LeaseID ||
+		result.Reason != "recovered_existing_claim" || source.calls != 0 {
+		t.Fatalf("selection did not recover its own grant: result=%+v sourceCalls=%d", result, source.calls)
+	}
+	run, err := db.Get(ctx, runID)
+	if err != nil || run.State != store.Claiming {
+		t.Fatalf("recovered grant did not restore claim lifecycle state: run=%+v err=%v", run, err)
 	}
 }
 

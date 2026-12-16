@@ -127,6 +127,10 @@ type Selector struct {
 	RankTimeout       time.Duration
 }
 
+type sideEffectReader interface {
+	SideEffects(context.Context, string) ([]store.SideEffect, error)
+}
+
 type Request struct {
 	RunID        string
 	Repository   string
@@ -197,6 +201,11 @@ func (s *Selector) Select(ctx context.Context, req Request) (Result, error) {
 	}
 	if req.Policy.Tasks.Selection != "oldest_first" && req.Policy.Tasks.Selection != "agent_ranked" {
 		return Result{}, fmt.Errorf("unsupported task selection strategy %q", req.Policy.Tasks.Selection)
+	}
+	if recovered, ok, recoverErr := s.recoverGrantedClaim(ctx, req); recoverErr != nil {
+		return Result{}, recoverErr
+	} else if ok {
+		return recovered, nil
 	}
 	attempts := s.MaxClaimAttempts
 	if attempts <= 0 {
@@ -288,6 +297,85 @@ func (s *Selector) Select(ctx context.Context, req Request) (Result, error) {
 		}
 	}
 	return Result{}, ErrSelectionBudget
+}
+
+// recoverGrantedClaim closes the crash window after the coordinator grants a
+// lease but before the orchestrator persists the selected task checkpoint.
+// The claim intent and immutable candidate are durable before the external
+// request; recovery reads the authoritative grant and returns that same task,
+// rather than rediscovering a queue from which the run's own lease is excluded.
+func (s *Selector) recoverGrantedClaim(ctx context.Context, req Request) (Result, bool, error) {
+	reader, ok := s.Journal.(sideEffectReader)
+	if !ok {
+		return Result{}, false, nil
+	}
+	run, err := s.Journal.Get(ctx, req.RunID)
+	if err != nil {
+		return Result{}, false, fmt.Errorf("load run before claim recovery: %w", err)
+	}
+	var checkpoint struct {
+		Candidate *CandidateSnapshot `json:"selected_candidate"`
+	}
+	if err = json.Unmarshal(run.Checkpoint, &checkpoint); err != nil {
+		return Result{}, false, fmt.Errorf("decode selected candidate for claim recovery: %w", err)
+	}
+	if checkpoint.Candidate == nil {
+		return Result{}, false, nil
+	}
+	snapshot := checkpoint.Candidate
+	candidate := Candidate{
+		Number: snapshot.Number, State: snapshot.State, Title: snapshot.Title,
+		Body: snapshot.Body, Labels: snapshot.Labels, Created: snapshot.Created,
+		Criteria: snapshot.Criteria,
+	}
+	if snapshot.TaskID != candidate.TaskID(req.Repository) ||
+		snapshot.CandidateSHA256 != SnapshotCandidate(req.Repository, candidate).CandidateSHA256 {
+		return Result{}, false, errors.New("saved candidate snapshot failed claim-recovery validation")
+	}
+	effects, err := reader.SideEffects(ctx, req.RunID)
+	if err != nil {
+		return Result{}, false, fmt.Errorf("load claim intents for recovery: %w", err)
+	}
+	for i := len(effects) - 1; i >= 0; i-- {
+		effect := effects[i]
+		if effect.Kind != "github_task_lease" {
+			continue
+		}
+		var claim coordinator.Request
+		if err = json.Unmarshal(effect.Payload, &claim); err != nil {
+			return Result{}, false, fmt.Errorf("decode durable task claim intent: %w", err)
+		}
+		if claim.RunID != req.RunID || claim.TaskID != snapshot.TaskID ||
+			claim.Action != "claim" || claim.Holder != req.Holder ||
+			claim.BaseSHA != strings.ToLower(req.BaseSHA) || claim.BaseRef != req.BaseRef ||
+			claim.Policy != "sha256:"+strings.TrimPrefix(req.PolicyDigest, "sha256:") ||
+			claim.DurationSeconds != int64(req.Policy.Limits.MaxDurationSeconds) {
+			continue
+		}
+		state, _, now, readErr := s.Backend.Read(ctx)
+		if readErr != nil {
+			return Result{}, false, fmt.Errorf("reconcile durable task claim: %w", readErr)
+		}
+		lease, exists := state.Leases[claim.TaskID]
+		if !exists || !lease.ExpiresAt.After(now) ||
+			lease.RunID != claim.RunID || lease.TaskID != claim.TaskID ||
+			lease.Holder != claim.Holder || lease.BaseSHA != claim.BaseSHA ||
+			lease.BaseRef != claim.BaseRef || lease.PolicyDigest != claim.Policy {
+			continue
+		}
+		if err = s.Journal.SetSideEffectStatus(ctx, req.RunID, effect.ID, "complete"); err != nil {
+			return Result{}, false, fmt.Errorf("persist reconciled task lease: %w", err)
+		}
+		if _, err = s.Journal.Transition(ctx, req.RunID, store.Claiming,
+			fmt.Sprintf("task-claim-recovered-%s-%d", req.RunID, time.Now().UTC().UnixNano()),
+			"run.state_changed", json.RawMessage(`{"state":"claiming","resume":true}`)); err != nil {
+			return Result{}, false, fmt.Errorf("persist recovered task claim phase: %w", err)
+		}
+		copy := lease
+		reason := "recovered_existing_claim"
+		return Result{Candidate: candidate, Lease: &copy, Reason: reason}, true, nil
+	}
+	return Result{}, false, nil
 }
 
 func (s *Selector) saveCandidateSnapshot(ctx context.Context, runID string, snapshot CandidateSnapshot, attempt int) error {

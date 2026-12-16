@@ -484,11 +484,15 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 	if (resumeID == "" && !slugRE.MatchString(repository)) || requested < time.Second || requested%time.Second != 0 || attempts < 1 {
 		return exitError{code: 2, err: errors.New("repository and positive whole-second run limits are required")}
 	}
-	release, held, err := acquireRuntimeLock()
+	runID := resumeID
+	if runID == "" {
+		runID = newRunID()
+	}
+	release, _, err := acquireRuntimeLock(runID)
 	if err != nil {
 		return fmt.Errorf("acquire local runtime lock: %w", err)
 	}
-	if held {
+	if release == nil {
 		return exitError{code: 4, err: errRuntimeAlreadyLocked}
 	}
 	defer release()
@@ -578,10 +582,6 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 		if previous.State != store.Paused {
 			return exitError{code: 2, err: fmt.Errorf("run %q is %s, not resumable", resumeID, previous.State)}
 		}
-	}
-	runID := resumeID
-	if runID == "" {
-		runID = newRunID()
 	}
 	if stopPath, pathErr := stopRequestPath(runID); pathErr == nil {
 		_ = os.Remove(stopPath)
@@ -729,11 +729,11 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 	if err != nil {
 		return exitError{code: 2, err: fmt.Errorf("run %q was not found", runID)}
 	}
-	releaseProbe, held, err := acquireRuntimeLock()
+	releaseProbe, owner, err := acquireRuntimeLock("")
 	if err != nil {
 		return fmt.Errorf("inspect runtime owner: %w", err)
 	}
-	if !held {
+	if releaseProbe != nil {
 		defer releaseProbe()
 		if activeRunState(run.State) {
 			// No process owns the runtime lock; recover stale state rather than
@@ -746,6 +746,14 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 				return err
 			}
 		}
+		return writeStoppedStatus(cmd, jsonMode, run, false, true)
+	}
+	if owner != runID {
+		if owner == "" {
+			return exitError{code: 5, err: errors.New("runtime owner identity is not yet available; retry stop")}
+		}
+		// The single global worker belongs to a different run. It cannot be
+		// cancelled by this request, and the requested run has no live owner.
 		return writeStoppedStatus(cmd, jsonMode, run, false, true)
 	}
 	if run.State == store.AwaitingReview || run.State == store.NoWork ||
@@ -781,12 +789,15 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 		case <-timeout.C:
 			return exitError{code: 5, err: errors.New("run termination was not confirmed before timeout"), details: map[string]any{"run_id": runID, "state": run.State}}
 		case <-ticker.C:
-			releaseOwner, ownerHeld, lockErr := acquireRuntimeLock()
+			releaseOwner, currentOwner, lockErr := acquireRuntimeLock("")
 			if lockErr != nil {
 				return fmt.Errorf("wait for runtime owner termination: %w", lockErr)
 			}
-			if ownerHeld {
+			if releaseOwner == nil && currentOwner == runID {
 				continue
+			}
+			if releaseOwner == nil {
+				return writeStoppedStatus(cmd, jsonMode, run, false, true)
 			}
 			// Keep the lock while reconciling local state so a new resume cannot
 			// race this stop result.

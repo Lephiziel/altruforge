@@ -85,6 +85,45 @@ func TestFinalizeCandidateCreatesImmutableCommitFromRawWorkspace(t *testing.T) {
 	}
 }
 
+func TestFinalizeCandidateNeverRunsWorkspaceGitHooks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-based Git hook fixture is Unix-only")
+	}
+	d := t.TempDir()
+	gt(t, d, "init", "-q")
+	gt(t, d, "config", "user.email", "test@example.invalid")
+	gt(t, d, "config", "user.name", "test")
+	if err := os.WriteFile(filepath.Join(d, "README.md"), []byte("base\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gt(t, d, "add", "README.md")
+	gt(t, d, "commit", "-qm", "base")
+	base := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
+	marker := filepath.Join(t.TempDir(), "hook-ran")
+	hookDir := filepath.Join(d, ".git", "hooks")
+	if err := os.MkdirAll(hookDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	hook := "#!/bin/sh\nprintf executed > " + shellQuote(marker) + "\n"
+	hookPath := filepath.Join(hookDir, "reference-transaction")
+	if err := os.WriteFile(hookPath, []byte(hook), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d, "README.md"), []byte("agent edit\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (GitWorkspace{Dir: d, Base: base}).FinalizeCandidate(context.Background(), "run_1123456789abcdef0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("workspace-controlled reference-transaction hook executed: stat err=%v", err)
+	}
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
 func TestGitWorkspaceAcceptsCheckoutLineEndingConversions(t *testing.T) {
 	tests := []struct {
 		name       string
