@@ -152,13 +152,15 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   plumbing, including `update-ref`, by forcing a private empty hooks directory.
 - Reconciled a persisted candidate/lease intent against the authoritative
   coordinator grant before task rediscovery, restoring the same lease and
-  claiming lifecycle state after a crash.
-- Recorded the owning run ID in the cross-process runtime lock. `stop` now
-  targets only that owner and returns promptly for a paused run when another
-  run owns the global worker lock.
+  claiming lifecycle state after a crash. A claim still pending at the first
+  recovery read also restores the claiming lifecycle when its idempotent
+  request eventually receives a grant.
+- Recorded the owning run ID in separate protected metadata outside the
+  cross-process lock's locked byte range. `stop` now targets only that owner
+  and returns promptly for a paused run when another run owns the global lock.
 - Added regressions for a host-side `reference-transaction` hook, the granted
   lease crash window with real SQLite and coordinator state, and stop against
-  an unrelated lock owner.
+  an unrelated lock owner, plus a pending-grant retry after selection recovery.
 - Validation on Linux amd64: `go test ./... -count=1`,
   `go test -race ./... -count=1`, `go vet ./...`, `git diff --check`, and
   `go mod tidy -diff` passed. Windows amd64 and macOS arm64 cross-builds passed;

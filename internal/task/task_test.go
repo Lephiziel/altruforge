@@ -289,6 +289,82 @@ func TestSelectorRecoversGrantedLeaseBeforeRediscoveringQueue(t *testing.T) {
 	}
 }
 
+func TestSelectorRestoresClaimingPhaseWhenPendingGrantArrivesOnRetry(t *testing.T) {
+	db, journal, runID := setupSelectingRun(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	backend := newTaskMemoryBackend(now)
+	req := testRequest(runID, testPolicy("oldest_first"))
+	candidate := testCandidate(18, "open", "pending claim task", now.Add(-time.Hour), "agent-ready")
+	candidate.Criteria = ActionableCriteria(candidate.Body)
+	selector := &Selector{Journal: journal}
+	snapshot := SnapshotCandidate(req.Repository, candidate)
+	if err := selector.saveCandidateSnapshot(ctx, runID, snapshot, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := journal.Transition(ctx, runID, store.Claiming,
+		"task-claiming-"+runID+"-1", "run.state_changed",
+		json.RawMessage(`{"state":"claiming"}`)); err != nil {
+		t.Fatal(err)
+	}
+	claim := coordinator.Request{
+		RequestID: "task-claim-" + runID + "-18-1",
+		Action:    "claim", TaskID: snapshot.TaskID, RunID: runID,
+		Holder: req.Holder, BaseSHA: strings.ToLower(req.BaseSHA), BaseRef: req.BaseRef,
+		Policy: req.PolicyDigest, DurationSeconds: int64(req.Policy.Limits.MaxDurationSeconds),
+	}
+	selectionData, _ := json.Marshal(struct {
+		TaskID             string   `json:"task_id"`
+		IssueNumber        int      `json:"issue_number"`
+		Title              string   `json:"title"`
+		AcceptanceCriteria []string `json:"acceptance_criteria"`
+		SelectionReason    string   `json:"selection_reason"`
+		CandidateAttempt   int      `json:"candidate_attempt"`
+	}{snapshot.TaskID, candidate.Number, candidate.Title, candidate.Criteria,
+		"oldest eligible issue by creation time, then issue number", 1})
+	if _, err := journal.Transition(ctx, runID, store.Claiming,
+		"task-selected-"+runID+"-1", "task.selected", selectionData); err != nil {
+		t.Fatal(err)
+	}
+	claimJSON, _ := json.Marshal(claim)
+	effectID := "lease-" + runID + "-18-1"
+	if err := journal.BeginSideEffect(ctx, runID, effectID, "github_task_lease", claimJSON); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RecoverInterrupted(ctx, "pending-claim-crash-recovery"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Transition(ctx, runID, store.Preflighting,
+		"pending-claim-resume-preflight", "run.state_changed", json.RawMessage(`{"state":"preflighting"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Transition(ctx, runID, store.Selecting,
+		"pending-claim-resume-selecting", "run.state_changed", json.RawMessage(`{"state":"selecting"}`)); err != nil {
+		t.Fatal(err)
+	}
+	source := &fixtureSource{issues: []Candidate{candidate}, pulls: map[string]bool{}}
+	selector = &Selector{
+		Source: source, Backend: backend, Journal: journal,
+		Claimer: leaseClaimerFunc(func(ctx context.Context, got coordinator.Request) (*coordinator.Lease, error) {
+			if got.RequestID != claim.RequestID {
+				t.Fatalf("retry changed stable claim request ID: got %q want %q", got.RequestID, claim.RequestID)
+			}
+			grant, grantErr := (&coordinator.Engine{Backend: backend, Limits: coordinator.Limits{
+				MaxActiveLeases: req.Policy.Tasks.MaxActiveLeases, MaxOpenPullRequests: req.Policy.Tasks.MaxOpenPullRequests,
+			}}).Do(ctx, got)
+			return grant.Lease, grantErr
+		}),
+	}
+	result, err := selector.Select(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.Get(ctx, runID)
+	if err != nil || run.State != store.Claiming || result.Lease == nil || result.Candidate.Number != candidate.Number {
+		t.Fatalf("pending grant retry did not restore claim phase: result=%+v run=%+v err=%v", result, run, err)
+	}
+}
+
 func TestSelectorUsesContributorLeaseProtocolInsteadOfUpstreamCAS(t *testing.T) {
 	_, journal, runID := setupSelectingRun(t)
 	now := time.Now().UTC()

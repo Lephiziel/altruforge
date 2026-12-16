@@ -16,6 +16,7 @@ import (
 	"github.com/Lephiziel/altruforge/internal/coordinator"
 	"github.com/Lephiziel/altruforge/internal/manifest"
 	"github.com/Lephiziel/altruforge/internal/store"
+	"github.com/google/uuid"
 )
 
 const (
@@ -278,11 +279,14 @@ func (s *Selector) Select(ctx context.Context, req Request) (Result, error) {
 			lease = grant.Lease
 		}
 		if claimErr == nil {
+			if lease == nil {
+				return Result{}, errors.New("coordinator returned success without a lease")
+			}
 			if err = s.Journal.SetSideEffectStatus(ctx, req.RunID, effectID, "complete"); err != nil {
 				return Result{}, fmt.Errorf("persist acquired lease result: %w", err)
 			}
-			if lease == nil {
-				return Result{}, errors.New("coordinator returned success without a lease")
+			if err = s.ensureClaimingPhase(ctx, req.RunID); err != nil {
+				return Result{}, err
 			}
 			return Result{Candidate: selected, Lease: lease, Reason: reason}, nil
 		}
@@ -366,16 +370,33 @@ func (s *Selector) recoverGrantedClaim(ctx context.Context, req Request) (Result
 		if err = s.Journal.SetSideEffectStatus(ctx, req.RunID, effect.ID, "complete"); err != nil {
 			return Result{}, false, fmt.Errorf("persist reconciled task lease: %w", err)
 		}
-		if _, err = s.Journal.Transition(ctx, req.RunID, store.Claiming,
-			fmt.Sprintf("task-claim-recovered-%s-%d", req.RunID, time.Now().UTC().UnixNano()),
-			"run.state_changed", json.RawMessage(`{"state":"claiming","resume":true}`)); err != nil {
-			return Result{}, false, fmt.Errorf("persist recovered task claim phase: %w", err)
+		if err = s.ensureClaimingPhase(ctx, req.RunID); err != nil {
+			return Result{}, false, err
 		}
 		copy := lease
 		reason := "recovered_existing_claim"
 		return Result{Candidate: candidate, Lease: &copy, Reason: reason}, true, nil
 	}
 	return Result{}, false, nil
+}
+
+func (s *Selector) ensureClaimingPhase(ctx context.Context, runID string) error {
+	run, err := s.Journal.Get(ctx, runID)
+	if err != nil {
+		return fmt.Errorf("load run before restoring claim phase: %w", err)
+	}
+	if run.State == store.Claiming {
+		return nil
+	}
+	if run.State != store.Selecting {
+		return fmt.Errorf("cannot restore task claim from run state %s", run.State)
+	}
+	if _, err = s.Journal.Transition(ctx, runID, store.Claiming,
+		"task-claim-granted-"+runID+"-"+uuid.NewString(),
+		"run.state_changed", json.RawMessage(`{"state":"claiming","resume":true}`)); err != nil {
+		return fmt.Errorf("persist granted task claim phase: %w", err)
+	}
+	return nil
 }
 
 func (s *Selector) saveCandidateSnapshot(ctx context.Context, runID string, snapshot CandidateSnapshot, attempt int) error {
