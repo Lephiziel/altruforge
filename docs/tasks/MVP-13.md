@@ -201,6 +201,10 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - The Windows VM lacks GitHub CLI, Codex CLI, and Docker. Its `doctor --json`
   correctly failed closed with exit code 4 and identified those missing
   dependencies. No Windows live contribution or executor scenario is claimed.
+- A follow-up attempt to enable WSL2 in the maintainer VM left it unresponsive
+  at Windows Boot Manager after reboot; this is recorded alongside the hosted
+  Windows executor timeout in the Windows evidence record. No disk rollback
+  was performed.
 
 ### Boundaries
 

@@ -33,3 +33,8 @@ The CLI smoke commands were run from the cloned checkout using the Windows-built
 - This is native Windows CLI/test evidence, not Windows executor or full contribution lifecycle evidence.
 - The VM's OS branding/build does not establish support for every Windows 11 release.
 - Per maintainer direction on 2026-12-16, native macOS execution evidence is waived for MVP-13 task acceptance. This task-specific waiver does not alter the separate public-release platform policy.
+
+## Follow-up Windows executor diagnostic
+
+- PR workflow run [49792132371](https://github.com/Lephiziel/altruforge/actions/runs/49792132371): Ubuntu and Windows application checks passed; Linux executor integration passed. The Windows WSL executor integration failed in `TestDockerIntegrationRunAndCancellation` before opening its run store: the Docker version query through `docker-wsl.exe` exceeded 30 seconds. Immediately afterward, the workflow's direct `docker version` inside WSL succeeded against Docker Engine `29.1.3`. This is tracked in [Issue #42](https://github.com/Lephiziel/altruforge/issues/42); the logs do not establish a root cause.
+- To investigate on the maintainer VM, WSL and VirtualMachinePlatform optional features were enabled and Windows was rebooted. The guest then stopped responding to SSH and its captured console remained at the TianoCore/Windows Boot Manager screen. A libvirt reset did not restore SSH access. The VM requires manual console recovery; no disk image or snapshot rollback was attempted.
