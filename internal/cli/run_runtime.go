@@ -72,6 +72,36 @@ type executorIdentity struct {
 	EgressProxyImage  string  `json:"egress_proxy_image,omitempty"`
 }
 
+func writeRunProgress(w io.Writer, event orchestrator.ProgressEvent) {
+	if w == nil {
+		return
+	}
+	var message string
+	switch event.Stage {
+	case "run.started":
+		message = "Run started."
+	case "run.recovery.started":
+		message = "Revalidating saved run before explicit resume."
+	case "task.selection.started":
+		message = "Looking for eligible work."
+	case "task.selection.no_work":
+		message = "No eligible work was found."
+	case "task.selection.selected":
+		message = fmt.Sprintf("Selected task %s: %q.", event.TaskID, event.Title)
+	case "workspace.prepared":
+		message = "Pinned workspace and executor are ready."
+	case "implementation.started":
+		message = "Implementation started."
+	case "verification.started":
+		message = "Verification started."
+	case "verification.passed":
+		message = "Verification passed; preparing publication handoff."
+	default:
+		return
+	}
+	_, _ = fmt.Fprintf(w, "Progress: %s\n", message)
+}
+
 type runtimeSelector struct {
 	Store *store.Store
 }
@@ -488,6 +518,7 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 	if runID == "" {
 		runID = newRunID()
 	}
+	writeRunProgress(cmd.ErrOrStderr(), orchestrator.ProgressEvent{Stage: "run.started", RunID: runID})
 	release, _, err := acquireRuntimeLock(runID)
 	if err != nil {
 		return fmt.Errorf("acquire local runtime lock: %w", err)
@@ -528,6 +559,7 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 	if err = checkSupportedCodex(ctx); err != nil {
 		return exitError{code: 4, err: err}
 	}
+	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Progress: Checking project policy, account identity, and Docker capabilities.")
 	login := exec.CommandContext(ctx, "codex", "login", "status")
 	login.Stdout, login.Stderr = io.Discard, io.Discard
 	if err = login.Run(); err != nil {
@@ -613,6 +645,7 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 		Resume:         resumeID != "",
 		CrashGap:       5 * time.Second,
 		SelectionInput: selectionData,
+		Progress:       func(event orchestrator.ProgressEvent) { writeRunProgress(cmd.ErrOrStderr(), event) },
 	})
 	if outcome.Run.ID == "" {
 		if runErr != nil {
@@ -621,6 +654,7 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 		return errors.New("run ended without a durable outcome")
 	}
 	if outcome.Run.State == store.Paused && outcome.Verification.Passed {
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Progress: Publishing the verified result as a Draft PR.")
 		evidence, evidenceErr := publicationEvidence(outcome)
 		if evidenceErr != nil {
 			return exitError{code: 5, err: fmt.Errorf("prepare immutable publication evidence: %w", evidenceErr)}
@@ -667,6 +701,7 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 		}
 		return exitError{code: runtimeExitCode(outcome.Run, runErr), err: runErr, details: map[string]any{"run_id": runID, "state": outcome.Run.State, "reason": outcome.Reason}}
 	}
+	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Progress: Run finished with durable state awaiting_review.")
 	if jsonMode {
 		return output(cmd, true, map[string]any{
 			"schema_version": "0.1", "run_id": runID, "state": outcome.Run.State, "reason": outcome.Reason,

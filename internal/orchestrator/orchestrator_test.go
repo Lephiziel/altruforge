@@ -76,6 +76,8 @@ func TestStartCompletesBoundedFlowAndPersistsHandoffCheckpoint(t *testing.T) {
 	ctx := context.Background()
 	const id = "run_0123456789abcdef0123456789abcdef"
 	o, db, cfg := newHarness(t, id)
+	var progress []ProgressEvent
+	cfg.Progress = func(event ProgressEvent) { progress = append(progress, event) }
 	out, err := o.Start(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -85,6 +87,21 @@ func TestStartCompletesBoundedFlowAndPersistsHandoffCheckpoint(t *testing.T) {
 	}
 	if out.Run.RequestedLimit != time.Minute || out.Run.MaxAttempts != 1 || out.Run.Attempts != 1 {
 		t.Fatalf("effective limits/attempt count wrong: %+v", out.Run)
+	}
+	wantStages := []string{
+		"task.selection.started", "task.selection.selected", "workspace.prepared",
+		"implementation.started", "verification.started", "verification.passed",
+	}
+	if len(progress) != len(wantStages) {
+		t.Fatalf("progress events=%+v, want stages %v", progress, wantStages)
+	}
+	for i, stage := range wantStages {
+		if progress[i].Stage != stage || progress[i].RunID != id {
+			t.Fatalf("progress[%d]=%+v, want stage %q and run %s", i, progress[i], stage, id)
+		}
+	}
+	if progress[1].TaskID != out.Selection.TaskID || progress[1].Title != out.Selection.Title {
+		t.Fatalf("selected-task progress lacks task identity: %+v", progress[1])
 	}
 	var checkpoint map[string]json.RawMessage
 	if err = json.Unmarshal(out.Run.Checkpoint, &checkpoint); err != nil {
@@ -182,12 +199,17 @@ func TestNoWorkIsDurablyTerminal(t *testing.T) {
 	const id = "run_0123456789abcdef0123456789abcdee"
 	o, _, cfg := newHarness(t, id)
 	o.Selector = selectorFunc(func(context.Context, SelectionRequest) (Selection, error) { return Selection{NoWork: true}, nil })
+	var progress []ProgressEvent
+	cfg.Progress = func(event ProgressEvent) { progress = append(progress, event) }
 	out, e := o.Start(ctx, cfg)
 	if e != nil {
 		t.Fatal(e)
 	}
 	if out.Run.State != store.NoWork || out.Reason != "no_work" || out.Run.Attempts != 0 {
 		t.Fatalf("invalid no-work outcome: %+v", out)
+	}
+	if len(progress) != 2 || progress[0].Stage != "task.selection.started" || progress[1].Stage != "task.selection.no_work" {
+		t.Fatalf("no-work progress did not expose selection and final result: %+v", progress)
 	}
 }
 

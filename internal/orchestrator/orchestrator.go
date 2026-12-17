@@ -100,6 +100,7 @@ type Config struct {
 	UserTime     time.Duration
 	ProjectTries int
 	UserTries    int
+	Progress     func(ProgressEvent)
 	Resume       bool
 	// CrashGap is a conservative allowance for the interval lost on process
 	// death. It is charged on explicit resume because monotonic time cannot be
@@ -109,6 +110,21 @@ type Config struct {
 	// It is not authoritative checkpoint data; the selector must independently
 	// validate the task, actor, policy, and immutable base it uses.
 	SelectionInput json.RawMessage
+}
+
+// ProgressEvent reports a non-authoritative user-facing run milestone.
+type ProgressEvent struct {
+	Stage  string
+	RunID  string
+	TaskID string
+	Title  string
+}
+
+func reportProgress(cfg Config, event ProgressEvent) {
+	if cfg.Progress != nil {
+		event.RunID = cfg.RunID
+		cfg.Progress(event)
+	}
 }
 
 type Outcome struct {
@@ -190,6 +206,7 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 	resumeSelecting := cfg.Resume && resumePhase == "selection"
 	resumeVerification := cfg.Resume && resumePhase == "verification"
 	if cfg.Resume {
+		reportProgress(cfg, ProgressEvent{Stage: "run.recovery.started"})
 		if run.State != store.Paused {
 			return Outcome{}, fmt.Errorf("resume requires paused run, got %s", run.State)
 		}
@@ -292,6 +309,7 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		prepared = resumedPrepared
 		checkpoint = append(json.RawMessage(nil), run.Checkpoint...)
 	} else {
+		reportProgress(cfg, ProgressEvent{Stage: "task.selection.started"})
 		if run.State == store.Preflighting {
 			run, err = o.move(ctx, run.ID, store.Selecting, "run.select", "run.state_changed", `{"state":"selecting"}`)
 			if err != nil {
@@ -303,6 +321,7 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 			return o.classify(ctx, run, "selection_failed", err)
 		}
 		if selected.NoWork {
+			reportProgress(cfg, ProgressEvent{Stage: "task.selection.no_work"})
 			noWorkRun, getErr := o.Journal.Get(ctx, run.ID)
 			if getErr != nil {
 				return Outcome{}, getErr
@@ -318,6 +337,7 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		if selected.TaskID == "" || !json.Valid(selected.Lease) || !json.Valid(selected.Scope) {
 			return o.stop(ctx, run, store.Blocked, "selection_invalid", errors.New("selector returned incomplete task, lease, or scope"))
 		}
+		reportProgress(cfg, ProgressEvent{Stage: "task.selection.selected", TaskID: selected.TaskID, Title: selected.Title})
 		if err = ctx.Err(); err != nil {
 			return o.cancel(ctx, run, err)
 		}
@@ -362,6 +382,7 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		if !persistedIdentity {
 			return o.stop(ctx, run, store.Blocked, "preparation_checkpoint_missing", errors.New("preparer did not durably checkpoint executor identity before running commands"))
 		}
+		reportProgress(cfg, ProgressEvent{Stage: "workspace.prepared", TaskID: selected.TaskID, Title: selected.Title})
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return o.classify(ctx, run, "preparation_interrupted", ctxErr)
 		}
@@ -378,6 +399,7 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 	}
 	var remaining time.Duration
 	if !resumeVerification {
+		reportProgress(cfg, ProgressEvent{Stage: "implementation.started", TaskID: selected.TaskID, Title: selected.Title})
 		run, err = o.move(ctx, run.ID, store.Implementing, "run.implementing", "run.state_changed", `{"state":"implementing"}`)
 		if err != nil {
 			return Outcome{}, err
@@ -418,6 +440,7 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 	if err != nil {
 		return Outcome{}, err
 	}
+	reportProgress(cfg, ProgressEvent{Stage: "verification.started", TaskID: selected.TaskID, Title: selected.Title})
 	checkpoint, err = saveCheckpointPhase(ctx, o.Journal, run.ID, nil, "verification", "verification-phase")
 	if err != nil {
 		return Outcome{}, fmt.Errorf("persist verification recovery phase: %w", err)
@@ -447,6 +470,7 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		outcome.Selection, outcome.Verification = selected, verification
 		return outcome, stopErr
 	}
+	reportProgress(cfg, ProgressEvent{Stage: "verification.passed", TaskID: selected.TaskID, Title: selected.Title})
 	// MVP-12 owns publication. Keep the durable run resumable at this handoff
 	// boundary rather than claiming a PR or leaving active work running.
 	if err = stopInterval(); err != nil {
