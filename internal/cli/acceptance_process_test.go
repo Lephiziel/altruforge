@@ -11,7 +11,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -141,6 +143,16 @@ func runQuotaAppServer() int {
 		case "thread/start":
 			response = fmt.Sprintf(`{"id":%s,"result":{"thread":{"id":"thread_acceptance_quota"},"activePermissionProfile":{"id":"workspace-only"}}}`, request.ID)
 		case "turn/start":
+			mode := ""
+			codexHome := os.Getenv("CODEX_HOME")
+			if raw, err := os.ReadFile(filepath.Join(codexHome, "acceptance-mode")); err == nil {
+				mode = strings.TrimSpace(string(raw))
+			}
+			if mode == "block" {
+				_ = os.WriteFile(filepath.Join(codexHome, "turn-started"), []byte("turn-start observed\n"), 0600)
+				_ = os.WriteFile(filepath.Join(codexHome, "app-server-pid"), []byte(fmt.Sprint(os.Getpid())), 0600)
+				continue
+			}
 			response = fmt.Sprintf(`{"id":%s,"error":{"code":429,"message":"quota exhausted in deterministic acceptance fixture"}}`, request.ID)
 		default:
 			response = fmt.Sprintf(`{"id":%s,"result":{}}`, request.ID)
@@ -395,6 +407,299 @@ func TestProcessAcceptanceQuotaPauseAndExplicitResume(t *testing.T) {
 	}
 	if strings.Contains(first.stdout+first.stderr+resumed.stdout+resumed.stderr, "ACCEPTANCE_SECRET") {
 		t.Fatal("a provider or GitHub credential marker leaked in quota/resume output")
+	}
+}
+
+func TestProcessAcceptanceCrashRecoveryAfterExplicitResume(t *testing.T) {
+	testExe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	repository := "acceptance/test"
+	source := createAcceptanceRepository(t, filepath.Join(root, "source"), repository, realGit)
+	config := filepath.Join(root, "config")
+	binDir := filepath.Join(root, "bin")
+	if err = os.MkdirAll(binDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	extension := ""
+	if runtime.GOOS == "windows" {
+		extension = ".exe"
+	}
+	for _, name := range []string{"gh", "codex", "docker", "git"} {
+		if err = copyExecutable(testExe, filepath.Join(binDir, name+extension)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	codexHome := filepath.Join(root, "codex-home")
+	if err = os.MkdirAll(codexHome, 0700); err != nil {
+		t.Fatal(err)
+	}
+	modePath := filepath.Join(codexHome, "acceptance-mode")
+	if err = os.WriteFile(modePath, []byte("block"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fixtureEnv := map[string]string{
+		"ALTRUFORGE_ACCEPTANCE_STUB":              "1",
+		"ALTRUFORGE_ACCEPTANCE_TEST_REPOSITORY":   repository,
+		"ALTRUFORGE_ACCEPTANCE_SOURCE_REPOSITORY": source,
+		"ALTRUFORGE_ACCEPTANCE_REAL_GIT":          realGit,
+		"CODEX_HOME":                              codexHome,
+	}
+	encoded, err := json.Marshal([]string{"run", repository, "--max-duration=60s", "--max-attempts=1", "--json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	overrides := map[string]string{
+		"ALTRUFORGE_ACCEPTANCE_CHILD": "1",
+		"ALTRUFORGE_ACCEPTANCE_ARGS":  string(encoded),
+		"XDG_CONFIG_HOME":             config,
+		"PATH":                        binDir,
+	}
+	for key, value := range fixtureEnv {
+		overrides[key] = value
+	}
+	cli := exec.Command(testExe)
+	cli.Env = filteredEnvironment(os.Environ(), overrides)
+	stdout, stderr := new(strings.Builder), new(strings.Builder)
+	cli.Stdout, cli.Stderr = stdout, stderr
+	if err = cli.Start(); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(codexHome, "turn-started")
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		if _, statErr := os.Stat(marker); statErr == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = cli.Process.Kill()
+			_ = cli.Wait()
+			t.Fatalf("CLI did not reach the injected Codex turn checkpoint: stdout=%q stderr=%q", stdout.String(), stderr.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = cli.Process.Kill()
+	if waitErr := cli.Wait(); waitErr == nil {
+		t.Fatal("crash injection unexpectedly returned a successful CLI process")
+	}
+
+	storePath := filepath.Join(config, "altruforge", "runs.sqlite")
+	db, err := store.Open(storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := db.List(t.Context())
+	if err != nil || len(runs) != 1 {
+		_ = db.Close()
+		t.Fatalf("crashed CLI did not leave one durable run: runs=%+v err=%v", runs, err)
+	}
+	crashed, err := db.Get(t.Context(), runs[0].ID)
+	if err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	var before struct {
+		ResumePhase    string         `json:"resume_phase"`
+		SelectionInput selectionInput `json:"selection_input"`
+	}
+	if err = json.Unmarshal(crashed.Checkpoint, &before); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if crashed.State != store.Selecting || before.ResumePhase != "selection" ||
+		before.SelectionInput.Repository != repository || before.SelectionInput.Policy.BaseCommit == "" ||
+		before.SelectionInput.Policy.PolicyDigest == "" {
+		_ = db.Close()
+		t.Fatalf("crash did not preserve the known pre-claim selection checkpoint: run=%+v checkpoint=%+v", crashed, before)
+	}
+	_ = db.Close()
+
+	status := runAcceptanceCLIWithEnv(t, testExe, config, binDir, []string{"status", crashed.ID, "--json"}, fixtureEnv)
+	if status.code != 0 || !strings.Contains(status.stdout, `"state":"selecting"`) ||
+		strings.Contains(status.stdout, "termination_confirmed") {
+		t.Fatalf("status misrepresented persisted state or process liveness: code=%d stdout=%q stderr=%q", status.code, status.stdout, status.stderr)
+	}
+	if err = os.WriteFile(modePath, []byte("quota"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	resumed := runAcceptanceCLIWithEnv(t, testExe, config, binDir, []string{"resume", crashed.ID, "--json"}, fixtureEnv)
+	if resumed.code != 6 {
+		t.Fatalf("explicit crash recovery exit=%d, want quota pause 6; stdout=%q stderr=%q", resumed.code, resumed.stdout, resumed.stderr)
+	}
+	assertErrorJSONCode(t, resumed.stdout, 6)
+	if !strings.Contains(resumed.stderr, "Progress: Revalidating saved run before explicit resume.") {
+		t.Fatalf("recovery did not announce explicit resume: %q", resumed.stderr)
+	}
+	db, err = store.Open(storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	recovered, err := db.Get(t.Context(), crashed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after struct {
+		ResumePhase    string         `json:"resume_phase"`
+		SelectionInput selectionInput `json:"selection_input"`
+	}
+	if err = json.Unmarshal(recovered.Checkpoint, &after); err != nil {
+		t.Fatal(err)
+	}
+	if recovered.ID != crashed.ID || recovered.State != store.Paused ||
+		after.SelectionInput.Repository != before.SelectionInput.Repository ||
+		after.SelectionInput.Holder != before.SelectionInput.Holder ||
+		after.SelectionInput.Policy.BaseCommit != before.SelectionInput.Policy.BaseCommit ||
+		after.SelectionInput.Policy.PolicyDigest != before.SelectionInput.Policy.PolicyDigest {
+		t.Fatalf("recovery changed run/project/base/policy identity: before=%+v after=%+v run=%+v", before, after, recovered)
+	}
+	if strings.Contains(status.stdout+resumed.stdout+resumed.stderr, "ACCEPTANCE_SECRET") {
+		t.Fatal("a provider or GitHub credential marker leaked in crash/recovery output")
+	}
+}
+
+func TestProcessAcceptanceStopConfirmsChildTermination(t *testing.T) {
+	testExe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	repository := "acceptance/test"
+	source := createAcceptanceRepository(t, filepath.Join(root, "source"), repository, realGit)
+	config := filepath.Join(root, "config")
+	binDir := filepath.Join(root, "bin")
+	if err = os.MkdirAll(binDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	extension := ""
+	if runtime.GOOS == "windows" {
+		extension = ".exe"
+	}
+	for _, name := range []string{"gh", "codex", "docker", "git"} {
+		if err = copyExecutable(testExe, filepath.Join(binDir, name+extension)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	codexHome := filepath.Join(root, "codex-home")
+	if err = os.MkdirAll(codexHome, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(codexHome, "acceptance-mode"), []byte("block"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fixtureEnv := map[string]string{
+		"ALTRUFORGE_ACCEPTANCE_STUB":              "1",
+		"ALTRUFORGE_ACCEPTANCE_TEST_REPOSITORY":   repository,
+		"ALTRUFORGE_ACCEPTANCE_SOURCE_REPOSITORY": source,
+		"ALTRUFORGE_ACCEPTANCE_REAL_GIT":          realGit,
+		"CODEX_HOME":                              codexHome,
+	}
+	encoded, err := json.Marshal([]string{"run", repository, "--max-duration=60s", "--max-attempts=1", "--json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runEnv := map[string]string{
+		"ALTRUFORGE_ACCEPTANCE_CHILD": "1",
+		"ALTRUFORGE_ACCEPTANCE_ARGS":  string(encoded),
+		"XDG_CONFIG_HOME":             config,
+		"PATH":                        binDir,
+	}
+	for key, value := range fixtureEnv {
+		runEnv[key] = value
+	}
+	runCmd := exec.Command(testExe)
+	runCmd.Env = filteredEnvironment(os.Environ(), runEnv)
+	runStdout, runStderr := new(strings.Builder), new(strings.Builder)
+	runCmd.Stdout, runCmd.Stderr = runStdout, runStderr
+	if err = runCmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(codexHome, "turn-started")
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		if _, statErr := os.Stat(marker); statErr == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = runCmd.Process.Kill()
+			_ = runCmd.Wait()
+			t.Fatalf("run did not reach blocked child: stdout=%q stderr=%q", runStdout.String(), runStderr.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	pidBytes, err := os.ReadFile(filepath.Join(codexHome, "app-server-pid"))
+	if err != nil {
+		_ = runCmd.Process.Kill()
+		_ = runCmd.Wait()
+		t.Fatal(err)
+	}
+	childPID, err := strconv.Atoi(strings.TrimSpace(string(pidBytes)))
+	if err != nil {
+		_ = runCmd.Process.Kill()
+		_ = runCmd.Wait()
+		t.Fatalf("invalid app-server PID: %q", pidBytes)
+	}
+	db, err := store.Open(filepath.Join(config, "altruforge", "runs.sqlite"))
+	if err != nil {
+		_ = runCmd.Process.Kill()
+		_ = runCmd.Wait()
+		t.Fatal(err)
+	}
+	runs, err := db.List(t.Context())
+	_ = db.Close()
+	if err != nil || len(runs) != 1 {
+		_ = runCmd.Process.Kill()
+		_ = runCmd.Wait()
+		t.Fatalf("active run missing from durable store: runs=%+v err=%v", runs, err)
+	}
+	stop := runAcceptanceCLIWithEnv(t, testExe, config, binDir, []string{"stop", runs[0].ID, "--json"}, fixtureEnv)
+	if stop.code != 0 {
+		_ = runCmd.Process.Kill()
+		_ = runCmd.Wait()
+		t.Fatalf("stop did not confirm termination: code=%d stdout=%q stderr=%q", stop.code, stop.stdout, stop.stderr)
+	}
+	assertVersionedJSON(t, stop.stdout)
+	if !strings.Contains(stop.stdout, `"cancelled":true`) ||
+		!strings.Contains(stop.stdout, `"termination_confirmed":true`) ||
+		!strings.Contains(stop.stdout, `"state":"cancelled"`) {
+		_ = runCmd.Process.Kill()
+		_ = runCmd.Wait()
+		t.Fatalf("stop response omitted confirmed cancellation: %s", stop.stdout)
+	}
+	if waitErr := runCmd.Wait(); waitErr == nil {
+		t.Fatal("cancelled run unexpectedly exited successfully")
+	}
+	if runtime.GOOS != "windows" {
+		if process, findErr := os.FindProcess(childPID); findErr == nil {
+			if signalErr := process.Signal(syscall.Signal(0)); signalErr == nil {
+				t.Fatalf("Codex child process %d remains alive after confirmed stop", childPID)
+			}
+		}
+	}
+	db, err = store.Open(filepath.Join(config, "altruforge", "runs.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	stopped, err := db.Get(t.Context(), runs[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stopped.State != store.Cancelled {
+		t.Fatalf("durable state after confirmed stop is %q, want cancelled", stopped.State)
+	}
+	if strings.Contains(stop.stdout+stop.stderr+runStdout.String()+runStderr.String(), "ACCEPTANCE_SECRET") {
+		t.Fatal("a provider or GitHub credential marker leaked in stop output")
 	}
 }
 

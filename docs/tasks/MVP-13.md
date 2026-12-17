@@ -237,6 +237,48 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   builds used `/home/lephiziel/.cache/opencode` because the environment's
   `/tmp/opencode` directory is root-owned and not writable by this user.
 
+### CLI acceptance follow-up (2026-12-17)
+
+- Added stderr progress milestones for run start, preflight, selection,
+  no-work, selected-task, and explicit resume. JSON stdout remains machine
+  readable and contains no progress text.
+- Added subprocess CLI acceptance tests. Local onboarding and failure cases
+  cover Unicode/spaced paths, JSON, argument exit 2, missing dependency exit 4,
+  and suppression of credential-marker output. Deterministic external-boundary
+  fixtures exercise quota pause → explicit resume, abrupt parent-process
+  termination → durable checkpoint → explicit recovery, and `stop` against a
+  blocked Codex app-server child. The stop test checks the `cancelled` durable
+  state, `termination_confirmed: true`, and on Linux confirms the child PID is
+  no longer alive. These controlled fixtures do not claim a live Codex turn,
+  real worker container, or live publication.
+- Added `scripts/mvp13_acceptance.sh` to repeat the process suite, selected
+  orchestration regressions, full Go tests, vet, CLI build, and Unicode/spaced
+  path onboarding smoke test. An optional repository argument runs a live
+  no-work check and saves stdout, stderr, and persisted status JSON under the
+  printed evidence directory.
+- Validation on Linux amd64 with Go 1.27.5:
+  `./scripts/mvp13_acceptance.sh` passed, including all process scenarios,
+  `go test ./... -count=1`, `go vet ./...`, CLI build, and onboarding smoke.
+  The race-instrumented crash-recovery and stop/child-termination subprocess
+  cases also passed individually.
+  `GOOS=windows GOARCH=amd64 go test ./internal/cli -run '^$' -exec=true`
+  passed as compile-only evidence; it does not substitute for native Windows
+  test execution. Native Windows CI for the new process tests remains pending.
+- Live no-work command used the built CLI against the user-authorized
+  `SkinyFlash/test` repository with GitHub CLI auth and Codex CLI 0.171.0:
+  Reproducible command:
+  `PATH="$HOME/.local/share/altruforge/codex-0.171.0/node_modules/.bin:$PATH" GH_CONFIG_DIR="$HOME/.config/gh" ./scripts/mvp13_acceptance.sh SkinyFlash/test`.
+  It returned exit 3 for run `run_57b16ebd99344c38aae3451456fc312c`;
+  `status --json` showed that run in durable `no_work` state. Stdout, stderr,
+  and status are saved under
+  `/home/lephiziel/.cache/opencode/mvp13-acceptance.Y3Ku8u`. No credentials
+  were present in the output.
+- Live task-to-Draft-PR remains blocked: `SkinyFlash/test` has two open Draft
+  PRs (#3 and #5), at its configured limit of two, and its two `agent-ready`
+  fixture issues (#1 and #4) are already represented by those PRs. No live
+  publication was attempted. A newly eligible fixture issue and one available
+  PR slot are still required.
+
 ### Dependency handoff
 
 - MVP-14 can rely on the command entry point and local onboarding build, but
