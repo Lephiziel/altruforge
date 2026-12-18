@@ -310,8 +310,13 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   `go vet ./...`, `go mod tidy -diff`, and `git diff --check` passed.
   `./scripts/mvp13_acceptance.sh` passed with a fresh temporary `HOME` and
   `XDG_CACHE_HOME`. `GOOS=windows GOARCH=amd64 go test ./internal/cli
-  -run '^$' -exec=true` passed as compile-only evidence; native Windows
-  execution of the updated process tests remains pending CI.
+  -run '^$' -exec=true` passed as compile-only evidence. Native Windows CI ran
+  the updated process tests on commit `c042fbe` in Go application run
+  [50301516253](https://github.com/Lephiziel/altruforge/actions/runs/50301516253):
+  `application (windows-latest)` passed, along with the Ubuntu and macOS
+  application jobs. The run's `executor-integration-windows` job failed in the
+  pre-existing WSL timeout tracked by Issue #42; that is separate from these
+  CLI process fixtures.
 - The live authenticated task-to-Draft-PR handoff remains unverified for the
   reason recorded above. This follow-up addresses the review findings without
   claiming the remaining acceptance criteria or release evidence are complete.
