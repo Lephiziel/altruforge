@@ -18,8 +18,10 @@
 
 ## Scenario and observation
 
-[CLI package workflow run 50353610330](https://github.com/Lephiziel/altruforge/actions/runs/50353610330)
-passed all five build/package jobs:
+[CLI package workflow runs 50353610330](https://github.com/Lephiziel/altruforge/actions/runs/50353610330)
+and [50355987433](https://github.com/Lephiziel/altruforge/actions/runs/50355987433)
+passed all five build/package jobs. The first run's artifacts were downloaded
+and checksummed below:
 
 | Target | Build result | Extract/install/run smoke |
 | --- | --- | --- |
@@ -36,7 +38,9 @@ only, not evidence that they execute on those architectures.
 
 The separate
 [documentation and contracts run 50353610398](https://github.com/Lephiziel/altruforge/actions/runs/50353610398)
-passed. The publication gate was skipped on the pull-request event as intended.
+and rerun
+[50355987322](https://github.com/Lephiziel/altruforge/actions/runs/50355987322)
+passed. The publication gate was skipped on pull-request events as intended.
 No release was published.
 
 ## Artifact inventory and checksums
@@ -67,8 +71,13 @@ release downloads.
 
 This verifies package build and native CLI installation smoke, not the full
 task-to-Draft-PR scenario on Windows/macOS or the complete runtime release gate.
-The Windows executor integration check in the broader Go application workflow
-is a separate result and is not part of this package matrix. No signing,
+In [Go application run 50353610213](https://github.com/Lephiziel/altruforge/actions/runs/50353610213),
+the native application jobs and Linux/macOS executor integrations passed. The
+separate Windows executor integration failed when its WSL Docker adapter's
+version query timed out after 30 seconds; a bounded direct WSL diagnostic then
+showed the Docker daemon responding. This repeats the condition tracked in
+[Issue #42](https://github.com/Lephiziel/altruforge/issues/42). It is unrelated
+to package creation and is not a Windows package failure. No signing,
 notarization, public release, or arm64 runtime execution is claimed.
 
 ## Review

@@ -66,7 +66,9 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `go run ./scripts/releasepack -binary /tmp/altruforge-mvp14 -output /tmp/altruforge-mvp14-dist -revision a50b33b427220700dcab42c354c96a19335966ed -version 0.1.0-test` | Linux amd64; package extracted and installed in generated Unicode/spaced path | Passed |
 | `sha256sum --check altruforge_0.1.0-test_linux_amd64.zip.sha256` (from `/tmp/altruforge-mvp14-dist`) | Linux amd64 | Passed; checksum verified |
 | [CLI packages hosted matrix](https://github.com/Lephiziel/altruforge/actions/runs/50353610330) | GitHub Actions: Ubuntu, macOS, Windows | Passed all five targets; native packaging/install smoke passed on all three OS families |
+| [CLI packages rerun](https://github.com/Lephiziel/altruforge/actions/runs/50355987433) | GitHub Actions: Ubuntu, macOS, Windows | Passed all five targets on the follow-up revision |
 | [Markdown and draft contracts](https://github.com/Lephiziel/altruforge/actions/runs/50353610398) | GitHub Actions, Ubuntu | Passed |
+| [Go application checks](https://github.com/Lephiziel/altruforge/actions/runs/50353610213) | GitHub Actions: Ubuntu, macOS, Windows | Native application tests passed on all three OS; Linux/macOS executor integrations passed; Windows WSL executor adapter timed out, tracked by [Issue #42](https://github.com/Lephiziel/altruforge/issues/42) |
 | Publication gate | Pull-request event | Correctly skipped; only manual `v*` tag dispatch can publish |
 | Public release publication | Runtime readiness checklist | Deliberately blocked; checklist is not complete and no public package is published |
 
