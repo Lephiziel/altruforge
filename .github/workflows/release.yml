@@ -1,0 +1,142 @@
+name: CLI packages
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: linux-amd64
+            goos: linux
+            goarch: amd64
+            smoke: true
+          - runner: ubuntu-latest
+            target: linux-arm64
+            goos: linux
+            goarch: arm64
+            smoke: false
+          - runner: macos-latest
+            target: macos-arm64
+            goos: darwin
+            goarch: arm64
+            smoke: true
+          - runner: macos-latest
+            target: macos-amd64
+            goos: darwin
+            goarch: amd64
+            smoke: false
+          - runner: windows-latest
+            target: windows-amd64
+            goos: windows
+            goarch: amd64
+            smoke: true
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Require committed dependency metadata
+        shell: bash
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+      - name: Build native CLI
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p dist
+          binary=dist/altruforge
+          if [[ "$GOOS" == windows ]]; then binary+=.exe; fi
+          go build -trimpath -buildvcs=false -o "$binary" ./cmd/altruforge
+      - name: Package, checksum, record provenance, and smoke-test extracted CLI
+        shell: bash
+        env:
+          REVISION: ${{ github.sha }}
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0-dev' }}
+          TARGET_OS: ${{ matrix.goos }}
+          TARGET_ARCH: ${{ matrix.goarch }}
+          SMOKE: ${{ matrix.smoke }}
+        run: |
+          binary=dist/altruforge
+          if [[ "$TARGET_OS" == windows ]]; then binary+=.exe; fi
+          go run ./scripts/releasepack \
+            -binary "$binary" \
+            -output dist \
+            -revision "$REVISION" \
+            -version "$VERSION" \
+            -target-os "$TARGET_OS" \
+            -target-arch "$TARGET_ARCH" \
+            -smoke="$SMOKE"
+      - name: Upload native package
+        uses: actions/upload-artifact@v4
+        with:
+          name: altruforge-${{ matrix.target }}
+          path: dist/altruforge_*
+          if-no-files-found: error
+          retention-days: 30
+
+  runtime-readiness:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Require a version tag and every release-readiness item
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != tag || "$GITHUB_REF_NAME" != v* ]]; then
+            echo "Publication requires dispatching this workflow on a v* tag."
+            exit 1
+          fi
+          if grep -nE '^- \[ \]' docs/release-readiness.md; then
+            echo "Publication blocked: release-readiness.md has unchecked requirements."
+            exit 1
+          fi
+          if ! grep -qE '^- \[x\]' docs/release-readiness.md; then
+            echo "Publication blocked: no release-readiness evidence is recorded."
+            exit 1
+          fi
+
+  publish:
+    needs: [package, runtime-readiness]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: altruforge-*
+          merge-multiple: true
+      - name: Verify package checksums
+        shell: bash
+        run: |
+          cd dist
+          for checksum in *.sha256; do
+            sha256sum --check "$checksum"
+          done
+          test -n "$(find . -maxdepth 1 -name '*.provenance.json' -print -quit)"
+      - name: Publish verified packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes

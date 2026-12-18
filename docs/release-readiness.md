@@ -23,6 +23,13 @@ Publish only actual build artifacts. Do not register a package, publish an insta
 
 MVP-14 owns packaging and release automation. The bootstrap setup does not contain a release workflow or a pretend application build.
 
+The [CLI package workflow](../.github/workflows/release.yml) builds and smoke-tests
+native packages on Ubuntu, macOS, and Windows. It records a SHA-256 checksum and
+unsigned provenance beside each archive. Publication is a separate manual
+dispatch on a `v*` tag; the workflow refuses publication while any item in this
+checklist is unchecked. Passing package CI does not satisfy the runtime evidence
+items above or authorize a maintainer to mark them complete.
+
 ## Evidence format
 
 Use [the evidence index](evidence/README.md). Each record includes revision, OS/architecture, dependency versions, command or scenario, observed result, artifacts, limitations, and reviewer. Redact all credentials and account/session secrets.
