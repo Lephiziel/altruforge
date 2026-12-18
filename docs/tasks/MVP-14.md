@@ -1,6 +1,6 @@
 # MVP-14 Implement cross-platform packaging and release checks
 
-Status: packaging and release automation implemented; acceptance evidence pending.
+Status: acceptance criteria met in packaging CI; Draft PR #50 awaits maintainer review and integration.
 Dependencies: [MVP-02](MVP-02.md), [MVP-13](MVP-13.md)
 
 ## Outcome
@@ -15,8 +15,8 @@ Produce tested runtime artifacts without claiming that cross-compilation proves 
 
 ## Acceptance criteria
 
-- [ ] Build the declared Windows/macOS/Linux binaries using pinned toolchain/dependencies. Workflow configured; hosted matrix results not yet observed.
-- [ ] Execute packaging/installation smoke checks on the target OS families, including spaced/non-ASCII paths. The smoke installs and runs the extracted binary in a simulated per-user directory. Native smoke is configured for Linux amd64, macOS arm64, and Windows amd64; hosted results are pending.
+- [x] Build the declared Windows/macOS/Linux binaries using pinned toolchain/dependencies. Linux amd64/arm64, macOS arm64/amd64, and Windows amd64 package jobs passed in [run 50353610330](https://github.com/Lephiziel/altruforge/actions/runs/50353610330).
+- [x] Execute packaging/installation smoke checks on the target OS families, including spaced/non-ASCII paths. Linux amd64, macOS arm64, and Windows amd64 native smoke jobs passed in [run 50353610330](https://github.com/Lephiziel/altruforge/actions/runs/50353610330).
 - [x] Generate checksums and source revision references; document artifact provenance and actual install steps.
 - [x] Keep release permissions restricted and require the runtime readiness gate before publication.
 - [x] Keep signing/notarization status explicit; packages report unsigned and not notarized.
@@ -51,6 +51,8 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - `docs/releases.md` records target/build/smoke distinctions and actual
   verification and per-user installation steps. Release-readiness links to the
   enforced publication gate.
+- `docs/evidence/MVP-14-packaging.md` records the hosted matrix, artifact
+  inventory, and verified SHA-256 digests.
 
 ### Validation
 
@@ -63,15 +65,22 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `go build -trimpath -buildvcs=false -o /tmp/altruforge-mvp14 ./cmd/altruforge` | Linux amd64, Go 1.27.5 | Passed |
 | `go run ./scripts/releasepack -binary /tmp/altruforge-mvp14 -output /tmp/altruforge-mvp14-dist -revision a50b33b427220700dcab42c354c96a19335966ed -version 0.1.0-test` | Linux amd64; package extracted and installed in generated Unicode/spaced path | Passed |
 | `sha256sum --check altruforge_0.1.0-test_linux_amd64.zip.sha256` (from `/tmp/altruforge-mvp14-dist`) | Linux amd64 | Passed; checksum verified |
-| `.github/workflows/release.yml` hosted matrix and publication gate | GitHub Actions | Not run from this checkout; Windows/macOS and cross-target artifacts remain unverified |
-| Public release publication | Runtime readiness checklist | Blocked; checklist is not complete and no package is published |
+| [CLI packages hosted matrix](https://github.com/Lephiziel/altruforge/actions/runs/50353610330) | GitHub Actions: Ubuntu, macOS, Windows | Passed all five targets; native packaging/install smoke passed on all three OS families |
+| [Markdown and draft contracts](https://github.com/Lephiziel/altruforge/actions/runs/50353610398) | GitHub Actions, Ubuntu | Passed |
+| Publication gate | Pull-request event | Correctly skipped; only manual `v*` tag dispatch can publish |
+| Public release publication | Runtime readiness checklist | Deliberately blocked; checklist is not complete and no public package is published |
 
 ### Boundaries and dependency handoff
 
-The local Linux amd64 package smoke is direct evidence only for that package on
-this host. CI must demonstrate the native Windows and macOS package smoke tests
-before those targets can be marked verified. Linux arm64 and macOS amd64 are
-cross-compiled only; cross-compilation is not execution evidence. No
-signature/notarization was produced. MVP-15 can use the configured artifact
-matrix but remains blocked on actual hosted CI and its own end-to-end evidence.
-MVP-16 remains blocked on MVP-15 and the complete runtime release gate.
+The hosted matrix completed against PR head `05c07ff20aaa7464eed6c3faa9c3a09146a06e09`
+using GitHub's tested merge revision
+`1fb0cd1c07443b01dcc83e237f508c01ab28e9a0`.
+Native Windows amd64, macOS arm64, and Linux amd64 packages were extracted,
+installed to Unicode/spaced paths, and invoked successfully. Linux arm64 and
+macOS amd64 were cross-compiled but not executed; cross-compilation is not
+runtime evidence for those architectures. No signature/notarization was
+produced. The artifacts and checksums are temporary GitHub Actions artifacts,
+not public releases. MVP-15 can rely on the package matrix but remains blocked
+on its separate end-to-end evidence. MVP-16 remains blocked on MVP-15 and the
+complete runtime release gate. The full Go application workflow also has
+separate Windows executor integration work tracked outside MVP-14.

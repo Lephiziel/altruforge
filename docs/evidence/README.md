@@ -25,6 +25,7 @@ Add evidence records when a task actually runs. A document describing a scenario
 | [MVP-07 Windows WSL2 live executor](MVP-07-windows-wsl.md) | Local Windows/WSL2 live executor integration passed at PR revision `04206df`; hosted Windows Server timeout tracked in [issue #42](https://github.com/Lephiziel/altruforge/issues/42); not Docker Desktop evidence |
 | [MVP-13 native Windows CLI](MVP-13-windows-cli.md) | Native Windows/amd64 application tests, vet, and CLI smoke passed at `b10fc6d`; no Codex/GitHub/Docker live contribution |
 | [MVP-13 live Linux handoff](MVP-13-live-linux.md) | Live Linux/amd64 task-to-Draft-PR handoff at `c0c0311` created Draft PR #6 with matching coordinator state; not full cross-platform release evidence |
+| [MVP-14 packaging](MVP-14-packaging.md) | Five target packages built and native installation smoke passed on Ubuntu, macOS, and Windows; temporary CI artifacts, no public release |
 | [MVP-08 GitHub CAS](MVP-08-github-cas.md) | Live concurrent sibling-ref conflict/retry proof and local protocol tests; no target-project workflow activation |
 | [MVP-09 GitHub task selection](MVP-09-selection.md) | Deterministic fixtures, claim-conflict reselection, no-work/event persistence, and live read-only GitHub issue/PR discovery; no live claim |
 
