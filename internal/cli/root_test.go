@@ -2,10 +2,17 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Lephiziel/altruforge/internal/store"
 )
 
 type failingWriter struct {
@@ -74,9 +81,394 @@ func TestRootHelp(t *testing.T) {
 }
 
 func TestUnsupportedCommandsFail(t *testing.T) {
-	for _, arg := range []string{"unknown", "run", "login", "publish", "--unknown"} {
+	for _, arg := range []string{"unknown", "login", "publish", "--unknown"} {
 		if err := Execute([]string{arg}, io.Discard, io.Discard); err == nil {
 			t.Errorf("Execute(%q) succeeded", arg)
 		}
+	}
+}
+
+func TestHelpListsOnlyDocumentedCommands(t *testing.T) {
+	var out bytes.Buffer
+	if err := Execute([]string{"--help"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"doctor", "init", "validate", "auth", "projects", "run", "status", "resume", "stop"} {
+		if !strings.Contains(out.String(), name) {
+			t.Errorf("help omits %q", name)
+		}
+	}
+	if strings.Contains(out.String(), "login") {
+		t.Fatal("help advertises unsupported login command")
+	}
+}
+
+func TestInitCreatesDisabledManifestWithoutOverwriting(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "project with spaces 日本語")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Execute([]string{"init", "--path", dir}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".altruforge", "project.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte("enabled: false")) {
+		t.Fatalf("manifest is not disabled: %s", data)
+	}
+	if _, err = os.Stat(filepath.Join(dir, ".altruforge", "instructions.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err = Execute([]string{"validate", "--path", dir, "--json"}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("validate generated disabled manifest: %v", err)
+	}
+	if err = Execute([]string{"init", "--path", dir}, io.Discard, io.Discard); err == nil {
+		t.Fatal("second init overwrote existing manifest")
+	}
+}
+
+func TestRunPreflightFailsClosedWhenCodexIsMissing(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	var out bytes.Buffer
+	err := Execute([]string{"run", "owner/repo", "--json"}, &out, io.Discard)
+	if err == nil || ExitCode(err) != 4 {
+		t.Fatalf("run error=%v, exit=%d; want missing dependency exit 4", err, ExitCode(err))
+	}
+	var got map[string]any
+	if e := json.Unmarshal(out.Bytes(), &got); e != nil {
+		t.Fatalf("JSON output: %v (%s)", e, out.String())
+	}
+	failure, ok := got["error"].(map[string]any)
+	if !ok || failure["code"] != float64(4) {
+		t.Fatalf("unexpected result: %#v", got)
+	}
+}
+
+func TestInvalidArgumentsUseContractExitCode(t *testing.T) {
+	err := Execute([]string{"projects", "add"}, io.Discard, io.Discard)
+	if err == nil || ExitCode(err) != 2 {
+		t.Fatalf("error=%v, exit=%d; want invalid-arguments exit 2", err, ExitCode(err))
+	}
+}
+
+func TestInvalidArgumentsInJSONModeReturnStructuredError(t *testing.T) {
+	var out bytes.Buffer
+	err := Execute([]string{"run", "--json"}, &out, io.Discard)
+	if err == nil || ExitCode(err) != 2 {
+		t.Fatalf("error=%v exit=%d", err, ExitCode(err))
+	}
+	var got struct {
+		Error struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	if decodeErr := json.Unmarshal(out.Bytes(), &got); decodeErr != nil {
+		t.Fatalf("JSON: %v (%s)", decodeErr, out.String())
+	}
+	if got.Error.Code != 2 {
+		t.Fatalf("JSON error code=%d; want 2", got.Error.Code)
+	}
+}
+
+func TestLogoutLeavesSharedSessionsOwnedByTheirTools(t *testing.T) {
+	for _, backend := range []string{"github", "codex"} {
+		var out bytes.Buffer
+		if err := Execute([]string{"auth", "logout", backend}, &out, io.Discard); err != nil {
+			t.Fatalf("logout %s: %v", backend, err)
+		}
+		if !strings.Contains(out.String(), "user-owned") {
+			t.Fatalf("logout %s did not explain session ownership: %q", backend, out.String())
+		}
+	}
+}
+
+func TestDoctorJSONReportsUnverifiedCapabilitiesAsNotReady(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	var out bytes.Buffer
+	err := Execute([]string{"doctor", "--json"}, &out, io.Discard)
+	if err == nil || ExitCode(err) != 4 {
+		t.Fatalf("doctor error=%v, exit=%d; want capability-not-ready exit 4", err, ExitCode(err))
+	}
+	var got struct {
+		Details struct {
+			Ready  bool `json:"ready"`
+			Checks []struct {
+				Name   string `json:"name"`
+				Detail string `json:"detail"`
+			} `json:"checks"`
+		} `json:"details"`
+		Error struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	if e := json.Unmarshal(out.Bytes(), &got); e != nil {
+		t.Fatalf("JSON output: %v (%s)", e, out.String())
+	}
+	if got.Error.Code != 4 {
+		t.Fatalf("doctor error=%+v", got.Error)
+	}
+	if got.Details.Ready {
+		t.Fatal("doctor claimed readiness without verified capabilities")
+	}
+}
+
+func TestGenericExecutionFailureUsesExitCodeFive(t *testing.T) {
+	if got := ExitCode(errors.New("verification failed")); got != 5 {
+		t.Fatalf("ExitCode = %d; want execution failure 5", got)
+	}
+}
+
+func TestStatusReadsPersistedRunByID(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "altruforge")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(filepath.Join(dir, "runs.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "run_0123456789abcdef0123456789abcdef"
+	if _, err = db.CreateWithLimits(context.Background(), id, 30*60*1e9, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err = Execute([]string{"status", id, "--json"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err = json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	runs, ok := got["runs"].([]any)
+	if !ok || len(runs) != 1 {
+		t.Fatalf("status runs=%#v", got["runs"])
+	}
+	run := runs[0].(map[string]any)
+	if run["run_id"] != id || run["state"] != "created" {
+		t.Fatalf("status=%#v", got)
+	}
+}
+
+func TestStopPersistsRequestAndWaitsForTerminalRun(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	db, err := openRunStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "run_0123456789abcdef0123456789abcdef"
+	if _, err = db.CreateWithLimits(context.Background(), id, time.Minute, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(context.Background(), id, store.Preflighting, "stop-test-preflight", "run.state_changed", json.RawMessage(`{"state":"preflighting"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(context.Background(), id, store.Selecting, "stop-test-selecting", "run.state_changed", json.RawMessage(`{"state":"selecting"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(context.Background(), id, store.Claiming, "stop-test-claiming", "run.state_changed", json.RawMessage(`{"state":"claiming"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(context.Background(), id, store.Preparing, "stop-test-preparing", "run.state_changed", json.RawMessage(`{"state":"preparing"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(context.Background(), id, store.Implementing, "stop-test-implementing", "run.state_changed", json.RawMessage(`{"state":"implementing"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	releaseOwner, owner, err := acquireRuntimeLock(id)
+	if err != nil || releaseOwner == nil || owner != "" {
+		t.Fatalf("acquire test runtime owner: release=%v owner=%q err=%v", releaseOwner != nil, owner, err)
+	}
+	path, err := stopRequestPath(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		defer releaseOwner()
+		ticker := time.NewTicker(5 * time.Millisecond)
+		defer ticker.Stop()
+		for range ticker.C {
+			if _, statErr := os.Stat(path); statErr == nil {
+				_ = os.Remove(path)
+				break
+			}
+		}
+		other, openErr := openRunStore()
+		if openErr == nil {
+			defer other.Close()
+			_, _ = other.Transition(context.Background(), id, store.Cancelled, "stop-test-cancelled", "run.state_changed", json.RawMessage(`{"state":"cancelled"}`))
+		}
+	}()
+	var out bytes.Buffer
+	if err = Execute([]string{"stop", id}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "termination confirmed") {
+		t.Fatalf("stop did not confirm cancellation: %q", out.String())
+	}
+}
+
+func TestStopPausedHandoffDoesNotClaimWorkerTermination(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	db, err := openRunStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "run_3123456789abcdef0123456789abcdef"
+	ctx := context.Background()
+	if _, err = db.CreateWithLimits(ctx, id, time.Minute, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(ctx, id, store.Preflighting, "paused-preflight", "run.state_changed", json.RawMessage(`{"state":"preflighting"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(ctx, id, store.Paused, "paused-handoff", "run.state_changed", json.RawMessage(`{"state":"paused"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	var out bytes.Buffer
+	if err = Execute([]string{"stop", id, "--json"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		TerminationConfirmed bool `json:"termination_confirmed"`
+		Cancelled            bool `json:"cancelled"`
+	}
+	if err = json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if !report.TerminationConfirmed || report.Cancelled {
+		t.Fatalf("quiescent paused run should report no cancellation and confirmed no active worker: %s", out.String())
+	}
+}
+
+func TestStopCancelsLivePausedPublicationContinuation(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	db, err := openRunStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "run_4123456789abcdef0123456789abcdef"
+	ctx := context.Background()
+	if _, err = db.CreateWithLimits(ctx, id, time.Minute, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(ctx, id, store.Preflighting, "live-paused-preflight", "run.state_changed", json.RawMessage(`{"state":"preflighting"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(ctx, id, store.Paused, "live-paused-handoff", "run.state_changed", json.RawMessage(`{"state":"paused"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	ownerRelease, owner, err := acquireRuntimeLock(id)
+	if err != nil || ownerRelease == nil || owner != "" {
+		t.Fatalf("acquire simulated owner lock: release=%v owner=%q err=%v", ownerRelease != nil, owner, err)
+	}
+	ownerCtx, ownerCancel := context.WithCancel(context.Background())
+	defer ownerCancel()
+	go func() {
+		watchStopRequest(ownerCtx, id, ownerCancel)
+		ownerRelease()
+	}()
+	var out bytes.Buffer
+	if err = Execute([]string{"stop", id, "--json"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		State                store.State `json:"state"`
+		Cancelled            bool        `json:"cancelled"`
+		TerminationConfirmed bool        `json:"termination_confirmed"`
+	}
+	if err = json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.State != store.Paused || !report.Cancelled || !report.TerminationConfirmed {
+		t.Fatalf("live publication continuation was not cancelled and awaited: %s", out.String())
+	}
+}
+
+func TestStopPausedRunDoesNotWaitForUnrelatedRuntimeOwner(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	db, err := openRunStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pausedID = "run_8123456789abcdef0123456789abcdef"
+	const activeID = "run_9123456789abcdef0123456789abcdef"
+	ctx := context.Background()
+	if _, err = db.CreateWithLimits(ctx, pausedID, time.Minute, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(ctx, pausedID, store.Preflighting, "other-owner-preflight", "run.state_changed", json.RawMessage(`{"state":"preflighting"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(ctx, pausedID, store.Paused, "other-owner-paused", "run.state_changed", json.RawMessage(`{"state":"paused"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	releaseOwner, owner, err := acquireRuntimeLock(activeID)
+	if err != nil || releaseOwner == nil || owner != "" {
+		t.Fatalf("acquire unrelated runtime owner: release=%v owner=%q err=%v", releaseOwner != nil, owner, err)
+	}
+	defer releaseOwner()
+	var out bytes.Buffer
+	if err = Execute([]string{"stop", pausedID, "--json"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		State                store.State `json:"state"`
+		Cancelled            bool        `json:"cancelled"`
+		TerminationConfirmed bool        `json:"termination_confirmed"`
+	}
+	if err = json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	stopPath, err := stopRequestPath(pausedID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.State != store.Paused || report.Cancelled || !report.TerminationConfirmed {
+		t.Fatalf("stop for an inactive run was confused by unrelated owner %s: %s", activeID, out.String())
+	}
+	if _, err = os.Stat(stopPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stop request was incorrectly sent to inactive run: stat err=%v", err)
+	}
+}
+
+func TestPublishedStatusExposesOnlyHandoffMetadata(t *testing.T) {
+	raw := []byte(`{"publication":{"pull_request":{"url":"https://github.com/o/r/pull/12","number":12,"draft":true,"head_sha":"abc","upstream_checks":"unknown"}},"provider_ref":"private-thread"}`)
+	got := publishedStatus(raw)
+	if got["url"] != "https://github.com/o/r/pull/12" || got["upstream_checks"] != "unknown" {
+		t.Fatalf("published status=%#v", got)
+	}
+	if _, ok := got["provider_ref"]; ok {
+		t.Fatalf("status leaked unrelated checkpoint data: %#v", got)
+	}
+}
+
+func TestProjectsAreStoredLocally(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	if err := Execute([]string{"projects", "add", "owner/repo"}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Execute([]string{"projects", "list", "--json"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"owner/repo"`) {
+		t.Fatalf("project not listed: %s", out.String())
+	}
+	if err := Execute([]string{"projects", "remove", "owner/repo"}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
 	}
 }

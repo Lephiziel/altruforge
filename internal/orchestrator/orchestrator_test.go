@@ -41,6 +41,11 @@ func (f resumeFunc) ValidateResume(ctx context.Context, r store.Run, p Prepared)
 	return f(ctx, r, p)
 }
 
+type testQuotaError struct{}
+
+func (testQuotaError) Error() string      { return "quota exceeded during task ranking" }
+func (testQuotaError) IsQuotaError() bool { return true }
+
 func newHarness(t *testing.T, id string) (*Orchestrator, *store.Store, Config) {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "runs.sqlite"))
@@ -71,6 +76,8 @@ func TestStartCompletesBoundedFlowAndPersistsHandoffCheckpoint(t *testing.T) {
 	ctx := context.Background()
 	const id = "run_0123456789abcdef0123456789abcdef"
 	o, db, cfg := newHarness(t, id)
+	var progress []ProgressEvent
+	cfg.Progress = func(event ProgressEvent) { progress = append(progress, event) }
 	out, err := o.Start(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +87,21 @@ func TestStartCompletesBoundedFlowAndPersistsHandoffCheckpoint(t *testing.T) {
 	}
 	if out.Run.RequestedLimit != time.Minute || out.Run.MaxAttempts != 1 || out.Run.Attempts != 1 {
 		t.Fatalf("effective limits/attempt count wrong: %+v", out.Run)
+	}
+	wantStages := []string{
+		"task.selection.started", "task.selection.selected", "workspace.prepared",
+		"implementation.started", "verification.started", "verification.passed",
+	}
+	if len(progress) != len(wantStages) {
+		t.Fatalf("progress events=%+v, want stages %v", progress, wantStages)
+	}
+	for i, stage := range wantStages {
+		if progress[i].Stage != stage || progress[i].RunID != id {
+			t.Fatalf("progress[%d]=%+v, want stage %q and run %s", i, progress[i], stage, id)
+		}
+	}
+	if progress[1].TaskID != out.Selection.TaskID || progress[1].Title != out.Selection.Title {
+		t.Fatalf("selected-task progress lacks task identity: %+v", progress[1])
 	}
 	var checkpoint map[string]json.RawMessage
 	if err = json.Unmarshal(out.Run.Checkpoint, &checkpoint); err != nil {
@@ -107,11 +129,78 @@ func TestStartCompletesBoundedFlowAndPersistsHandoffCheckpoint(t *testing.T) {
 	}
 }
 
+func TestAgentCheckpointMergePreservesIncrementalCodexThread(t *testing.T) {
+	ctx := context.Background()
+	const id = "run_1123456789abcdef0123456789abcdef"
+	o, db, cfg := newHarness(t, id)
+	o.Agent = agentFunc(func(ctx context.Context, runID string, _ Selection, _ Prepared, _ time.Duration) (AgentResult, error) {
+		run, err := db.Get(ctx, runID)
+		if err != nil {
+			return AgentResult{}, err
+		}
+		var checkpoint map[string]json.RawMessage
+		if err = json.Unmarshal(run.Checkpoint, &checkpoint); err != nil {
+			return AgentResult{}, err
+		}
+		checkpoint["codex_thread_id"] = json.RawMessage(`"thr_implementation_1"`)
+		encoded, err := json.Marshal(checkpoint)
+		if err != nil {
+			return AgentResult{}, err
+		}
+		if err = db.SaveCheckpoint(ctx, runID, encoded, "codex-thread-checkpoint"); err != nil {
+			return AgentResult{}, err
+		}
+		return AgentResult{ProviderID: "thr_implementation_1", Checkpoint: json.RawMessage(`{"turn":"finished"}`)}, nil
+	})
+	out, err := o.Start(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var checkpoint map[string]json.RawMessage
+	if err = json.Unmarshal(out.Run.Checkpoint, &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	if string(checkpoint["codex_thread_id"]) != `"thr_implementation_1"` {
+		t.Fatalf("incremental Codex thread reference was overwritten: %s", out.Run.Checkpoint)
+	}
+}
+
+func TestVerifiedPublicationResumeDoesNotConsumeAnotherImplementationAttempt(t *testing.T) {
+	ctx := context.Background()
+	const id = "run_2123456789abcdef0123456789abcdef"
+	o, _, cfg := newHarness(t, id)
+	initial, err := o.Start(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if initial.Run.Attempts != 1 || initial.Run.State != store.Paused {
+		t.Fatalf("unexpected initial handoff checkpoint: %+v", initial.Run)
+	}
+	implementations := 0
+	o.Agent = agentFunc(func(context.Context, string, Selection, Prepared, time.Duration) (AgentResult, error) {
+		implementations++
+		return AgentResult{}, errors.New("publication retry must not re-run the agent")
+	})
+	o.Validator = resumeFunc(func(context.Context, store.Run, Prepared) error { return nil })
+	cfg.Resume = true
+	cfg.CrashGap = time.Second
+	resumed, err := o.Start(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if implementations != 0 || resumed.Run.State != store.Paused || resumed.Run.Attempts != 1 ||
+		!resumed.Verification.Passed || resumed.Prepared.Workspace != initial.Prepared.Workspace {
+		t.Fatalf("verified resume re-ran implementation or lost handoff data: implementations=%d outcome=%+v", implementations, resumed)
+	}
+}
+
 func TestNoWorkIsDurablyTerminal(t *testing.T) {
 	ctx := context.Background()
 	const id = "run_0123456789abcdef0123456789abcdee"
 	o, _, cfg := newHarness(t, id)
 	o.Selector = selectorFunc(func(context.Context, SelectionRequest) (Selection, error) { return Selection{NoWork: true}, nil })
+	var progress []ProgressEvent
+	cfg.Progress = func(event ProgressEvent) { progress = append(progress, event) }
 	out, e := o.Start(ctx, cfg)
 	if e != nil {
 		t.Fatal(e)
@@ -119,15 +208,142 @@ func TestNoWorkIsDurablyTerminal(t *testing.T) {
 	if out.Run.State != store.NoWork || out.Reason != "no_work" || out.Run.Attempts != 0 {
 		t.Fatalf("invalid no-work outcome: %+v", out)
 	}
+	if len(progress) != 2 || progress[0].Stage != "task.selection.started" || progress[1].Stage != "task.selection.no_work" {
+		t.Fatalf("no-work progress did not expose selection and final result: %+v", progress)
+	}
+}
+
+func TestQuotaDuringSelectionPausesInsteadOfFailingRun(t *testing.T) {
+	ctx := context.Background()
+	const id = "run_4123456789abcdef0123456789abcdef"
+	o, _, cfg := newHarness(t, id)
+	o.Selector = selectorFunc(func(context.Context, SelectionRequest) (Selection, error) {
+		return Selection{}, testQuotaError{}
+	})
+	out, err := o.Start(ctx, cfg)
+	if err == nil || out.Run.State != store.Paused {
+		t.Fatalf("ranking quota should produce paused run: outcome=%+v err=%v", out, err)
+	}
+}
+
+func TestAuthenticationAndCapabilityMarkersBlockRun(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"authentication", testAuthenticationError{}},
+		{"capability", testCapabilityError{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const id = "run_7123456789abcdef0123456789abcdef"
+			o, _, cfg := newHarness(t, id)
+			o.Selector = selectorFunc(func(context.Context, SelectionRequest) (Selection, error) {
+				return Selection{}, tc.err
+			})
+			out, err := o.Start(context.Background(), cfg)
+			if err == nil || out.Run.State != store.Blocked {
+				t.Fatalf("provider %s failure should block the run: outcome=%+v err=%v", tc.name, out, err)
+			}
+		})
+	}
+}
+
+type testAuthenticationError struct{}
+
+func (testAuthenticationError) Error() string               { return "authentication required" }
+func (testAuthenticationError) IsAuthenticationError() bool { return true }
+
+type testCapabilityError struct{}
+
+func (testCapabilityError) Error() string           { return "capability unavailable" }
+func (testCapabilityError) IsCapabilityError() bool { return true }
+
+func TestSelectionQuotaPauseResumesFromTrustedPreselectionCheckpoint(t *testing.T) {
+	ctx := context.Background()
+	const id = "run_5123456789abcdef0123456789abcdef"
+	o, db, cfg := newHarness(t, id)
+	cfg.SelectionInput = json.RawMessage(`{"repository":"org/repo"}`)
+	o.Selector = selectorFunc(func(context.Context, SelectionRequest) (Selection, error) {
+		return Selection{}, testQuotaError{}
+	})
+	first, err := o.Start(ctx, cfg)
+	if err == nil || first.Run.State != store.Paused || first.Run.Attempts != 0 {
+		t.Fatalf("selection quota was not paused before implementation: outcome=%+v err=%v", first, err)
+	}
+	var checkpoint map[string]json.RawMessage
+	if err = json.Unmarshal(first.Run.Checkpoint, &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	if string(checkpoint["selection_input"]) != string(cfg.SelectionInput) ||
+		checkpointPhase(first.Run.Checkpoint) != "selection" {
+		t.Fatalf("trusted selection resume data missing: %s", first.Run.Checkpoint)
+	}
+	o.Selector = selectorFunc(func(ctx context.Context, _ SelectionRequest) (Selection, error) {
+		_, transitionErr := db.Transition(ctx, id, store.Claiming, "selection-resume-claim", "run.state_changed", json.RawMessage(`{"state":"claiming"}`))
+		return Selection{TaskID: "github:org/repo#7", Lease: json.RawMessage(`{"generation":1}`), Scope: json.RawMessage(`{"criteria":["test"]}`)}, transitionErr
+	})
+	cfg.Resume, cfg.CrashGap = true, time.Second
+	resumed, err := o.Start(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.Run.State != store.Paused || resumed.Run.Attempts != 1 || !resumed.Verification.Passed {
+		t.Fatalf("selection-phase resume did not continue into a normal run: %+v", resumed)
+	}
+}
+
+func TestReviewerQuotaResumeRetriesVerificationWithoutImplementation(t *testing.T) {
+	ctx := context.Background()
+	const id = "run_6123456789abcdef0123456789abcdef"
+	o, _, cfg := newHarness(t, id)
+	implementations, verifications := 0, 0
+	o.Agent = agentFunc(func(context.Context, string, Selection, Prepared, time.Duration) (AgentResult, error) {
+		implementations++
+		return AgentResult{ProviderID: "thread-1"}, nil
+	})
+	o.Verifier = verifyFunc(func(context.Context, Prepared, time.Duration) (Verification, error) {
+		verifications++
+		if verifications == 1 {
+			return Verification{}, testQuotaError{}
+		}
+		return Verification{Passed: true, Data: json.RawMessage(`{"checks":[]}`)}, nil
+	})
+	first, err := o.Start(ctx, cfg)
+	if err == nil || first.Run.State != store.Paused || checkpointPhase(first.Run.Checkpoint) != "verification" {
+		t.Fatalf("review quota did not persist a verification resume phase: outcome=%+v err=%v", first, err)
+	}
+	o.Validator = resumeFunc(func(context.Context, store.Run, Prepared) error { return nil })
+	cfg.Resume, cfg.CrashGap = true, time.Second
+	resumed, err := o.Start(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if implementations != 1 || verifications != 2 || resumed.Run.Attempts != 1 ||
+		resumed.Run.State != store.Paused || !resumed.Verification.Passed {
+		t.Fatalf("verification resume repeated implementation or failed: impl=%d verify=%d outcome=%+v",
+			implementations, verifications, resumed)
+	}
 }
 
 func TestResumeKeepsSameTaskAndRevalidatesBeforeImplementation(t *testing.T) {
 	ctx := context.Background()
 	const id = "run_1123456789abcdef0123456789abcdef"
-	o, _, cfg := newHarness(t, id)
+	o, db, cfg := newHarness(t, id)
 	cfg.ProjectTries = 2
 	first, err := o.Start(ctx, cfg)
 	if err != nil {
+		t.Fatal(err)
+	}
+	var checkpoint map[string]json.RawMessage
+	if err = json.Unmarshal(first.Run.Checkpoint, &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	delete(checkpoint, "verification_result")
+	incomplete, err := json.Marshal(checkpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.SaveCheckpoint(ctx, id, incomplete, "remove-verification-for-recovery-test"); err != nil {
 		t.Fatal(err)
 	}
 	selectorCalls := 0
@@ -138,7 +354,7 @@ func TestResumeKeepsSameTaskAndRevalidatesBeforeImplementation(t *testing.T) {
 	validated := false
 	o.Validator = resumeFunc(func(_ context.Context, r store.Run, p Prepared) error {
 		validated = true
-		if r.State != store.Preflighting || p.Base != "abc123" || p.ExecutorID == "" {
+		if r.State != store.Paused || p.Base != "abc123" || p.ExecutorID == "" {
 			t.Fatalf("resume validation got run=%+v prepared=%+v", r, p)
 		}
 		return nil
@@ -236,7 +452,7 @@ func TestCrashRecoveryReopensSameTaskAndContinuesExplicitly(t *testing.T) {
 		return Prepared{}, errors.New("must restore saved preparation")
 	})
 	o.Validator = resumeFunc(func(_ context.Context, run store.Run, got Prepared) error {
-		if run.State != store.Preflighting || got.ExecutorID != prepared.ExecutorID || got.ProviderID != prepared.ProviderID {
+		if run.State != store.Paused || got.ExecutorID != prepared.ExecutorID || got.ProviderID != prepared.ProviderID {
 			t.Fatalf("recovered identities differ: %+v %+v", run, got)
 		}
 		return nil

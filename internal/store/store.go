@@ -210,6 +210,31 @@ func (s *Store) Get(ctx context.Context, id string) (Run, error) {
 	return r, nil
 }
 
+// List returns durable runs in most-recently-updated order.
+func (s *Store) List(ctx context.Context) ([]Run, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,state,attempts,max_attempts,elapsed_ns,requested_limit_ns,checkpoint_json,created_at,updated_at FROM runs ORDER BY updated_at DESC,id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var runs []Run
+	for rows.Next() {
+		var r Run
+		var elapsed, limit int64
+		var checkpoint []byte
+		var created, updated string
+		if err := rows.Scan(&r.ID, &r.State, &r.Attempts, &r.MaxAttempts, &elapsed, &limit, &checkpoint, &created, &updated); err != nil {
+			return nil, err
+		}
+		r.Elapsed, r.RequestedLimit = time.Duration(elapsed), time.Duration(limit)
+		r.Checkpoint = append(json.RawMessage(nil), checkpoint...)
+		r.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+		r.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
+		runs = append(runs, r)
+	}
+	return runs, rows.Err()
+}
+
 func (s *Store) Transition(ctx context.Context, id string, to State, eventID, eventType string, data json.RawMessage) (Run, error) {
 	if !validState(to) {
 		return Run{}, fmt.Errorf("unknown run state %q", to)
@@ -572,7 +597,7 @@ func canTransition(from, to State) bool {
 	case Claiming:
 		return to == Preparing || to == Selecting
 	case Preparing:
-		return to == Implementing
+		return to == Implementing || to == Verifying
 	case Implementing:
 		return to == Verifying
 	case Verifying:

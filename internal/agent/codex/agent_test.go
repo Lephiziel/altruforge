@@ -106,6 +106,33 @@ func testRequest() Request {
 	return Request{RunID: "run_0123456789abcdef0123456789abcdef", WorkDir: "/workspace", Prompt: "do task", Budget: time.Second}
 }
 
+func TestVerifyProfileChecksActiveAppServerProfile(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		profile string
+		wantErr bool
+	}{
+		{name: "required profile active", profile: "workspace-only"},
+		{name: "different profile", profile: "workspace-write", wantErr: true},
+		{name: "profile missing", profile: "", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake()
+			f.profile = tc.profile
+			a := testAgent(f, nil)
+			if err := a.VerifyProfile(context.Background(), "/workspace"); (err != nil) != tc.wantErr {
+				t.Fatalf("VerifyProfile() error = %v, wantErr %t", err, tc.wantErr)
+			}
+			if !reflect.DeepEqual(f.calls, []string{"initialize", "thread/start"}) {
+				t.Fatalf("app-server calls = %#v", f.calls)
+			}
+			if contains(f.calls, "turn/start") {
+				t.Fatal("profile verification unexpectedly started a model turn")
+			}
+		})
+	}
+}
+
 func TestReviewerStartsFreshThreadAndKeepsSeparateCheckpoint(t *testing.T) {
 	ctx := context.Background()
 	s, e := store.Open(":memory:")

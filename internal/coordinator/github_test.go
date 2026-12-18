@@ -10,7 +10,22 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	forgegithub "github.com/Lephiziel/altruforge/internal/forge/github"
 )
+
+func TestGitHubBackendAllowsCredentialDelegationToGHCLI(t *testing.T) {
+	b := &GitHubBackend{Owner: "owner", Repository: "repo"}
+	if err := b.defaults(); err != nil {
+		t.Fatal(err)
+	}
+	if b.Token != "" {
+		t.Fatal("backend unexpectedly loaded a credential")
+	}
+	if _, ok := b.Client.Transport.(forgegithub.APITransport); !ok {
+		t.Fatalf("credential-free backend transport = %T; want gh api transport", b.Client.Transport)
+	}
+}
 
 func TestCompareAndSwapUsesNonForcedRefPatch(t *testing.T) {
 	var force bool
@@ -96,6 +111,24 @@ func TestReadUsesGitHubServerDateAndRejectsMissingDate(t *testing.T) {
 	includeDate = false
 	if _, _, _, err = b.Read(context.Background()); err == nil || !strings.Contains(err.Error(), "server Date") {
 		t.Fatalf("missing trusted server time was accepted: %v", err)
+	}
+}
+
+func TestReadTreatsMissingCoordinatorBranchAsEmptyState(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Date", time.Date(2026, 12, 14, 8, 0, 0, 0, time.UTC).Format(http.TimeFormat))
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"message":"Not Found"}`))
+	}))
+	defer server.Close()
+	backend := &GitHubBackend{Owner: "owner", Repository: "repo", APIURL: server.URL, Client: &http.Client{}}
+	state, revision, now, err := backend.Read(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if revision != "" || now.IsZero() || state.validate() != nil ||
+		len(state.Leases) != 0 || len(state.Published) != 0 {
+		t.Fatalf("unexpected empty coordinator state: revision=%q state=%+v now=%v", revision, state, now)
 	}
 }
 

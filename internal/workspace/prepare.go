@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	gh "github.com/Lephiziel/altruforge/internal/forge/github"
+	"github.com/Lephiziel/altruforge/internal/manifest"
 	"gopkg.in/yaml.v3"
 )
 
@@ -34,6 +35,81 @@ type OptIn struct {
 type Result struct {
 	Path, BaseCommit, Branch, Fork string
 	ExistingFork                   bool
+}
+
+// TrustedProject is loaded from an immutable trusted default-branch commit.
+// Inspect has no GitHub write side effects and is suitable for preflight before
+// task selection.
+type TrustedProject struct {
+	Repository gh.Repository
+	Account    string
+	Effective  *manifest.Effective
+}
+
+func (p Preparer) Inspect(ctx context.Context, slug string, limits manifest.ContributorLimits) (TrustedProject, error) {
+	if p.Git == nil {
+		p.Git = gh.ExecRunner{}
+	}
+	account, err := p.GitHub.Account(ctx)
+	if err != nil {
+		return TrustedProject{}, err
+	}
+	repo, err := p.GitHub.PublicRepository(ctx, slug)
+	if err != nil {
+		return TrustedProject{}, err
+	}
+	if !strings.EqualFold(repo.FullName, slug) {
+		return TrustedProject{}, errors.New("GitHub repository identity mismatch")
+	}
+	cloneURL, err := url.Parse(repo.CloneURL)
+	if err != nil || cloneURL.Scheme != "https" || !strings.EqualFold(cloneURL.Host, "github.com") || !validBranch(repo.DefaultBranch) {
+		return TrustedProject{}, errors.New("GitHub returned an unsupported repository identity")
+	}
+	root, err := os.MkdirTemp("", "altruforge-preflight-")
+	if err != nil {
+		return TrustedProject{}, fmt.Errorf("create trusted preflight directory: %w", err)
+	}
+	defer os.RemoveAll(root)
+	checkout := filepath.Join(root, "source")
+	if _, err = p.Git.Run(ctx, "git", "clone", "--branch", repo.DefaultBranch, "--single-branch", "--", repo.CloneURL, checkout); err != nil {
+		return TrustedProject{}, fmt.Errorf("clone public repository for preflight: %w", err)
+	}
+	base, err := p.Git.Run(ctx, "git", "-C", checkout, "rev-parse", "refs/remotes/origin/"+repo.DefaultBranch+"^{commit}")
+	if err != nil {
+		return TrustedProject{}, errors.New("cannot resolve trusted default-branch commit")
+	}
+	commit := strings.TrimSpace(string(base))
+	if len(commit) != 40 {
+		return TrustedProject{}, errors.New("Git returned an invalid base commit")
+	}
+	if _, err = p.Git.Run(ctx, "git", "-C", checkout, "checkout", "--detach", commit); err != nil {
+		return TrustedProject{}, errors.New("cannot pin preflight checkout to trusted base")
+	}
+	manifestPath := ".altruforge/project.yaml"
+	entry, err := p.Git.Run(ctx, "git", "-C", checkout, "ls-tree", "-z", commit, "--", manifestPath)
+	if err != nil || !regularBlob(entry, manifestPath) {
+		return TrustedProject{}, errors.New("public target has no regular project opt-in manifest at the trusted base")
+	}
+	data, err := p.Git.Run(ctx, "git", "-C", checkout, "cat-file", "blob", commit+":"+manifestPath)
+	if err != nil {
+		return TrustedProject{}, errors.New("cannot read project opt-in from trusted base")
+	}
+	var opt OptIn
+	var document yaml.Node
+	if err = yaml.Unmarshal(data, &document); err != nil || hasDuplicateKeys(&document) || document.Decode(&opt) != nil {
+		return TrustedProject{}, errors.New("public target opt-in manifest is invalid")
+	}
+	if !opt.Enabled || !strings.EqualFold(opt.Project.Repository, repo.FullName) {
+		return TrustedProject{}, errors.New("project has not opted in for this repository")
+	}
+	effective, err := manifest.Load(strings.NewReader(string(data)), checkout, commit, limits)
+	if err != nil {
+		return TrustedProject{}, fmt.Errorf("load trusted project policy: %w", err)
+	}
+	if !strings.EqualFold(effective.Manifest.Project.Repository, repo.FullName) {
+		return TrustedProject{}, errors.New("trusted policy repository identity mismatch")
+	}
+	return TrustedProject{Repository: repo, Account: account, Effective: effective}, nil
 }
 
 // Prepare reads only a public repository, validates its base-revision opt-in,

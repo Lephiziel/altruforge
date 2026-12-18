@@ -114,6 +114,10 @@ func emptyState() State {
 	return State{SchemaVersion: SchemaVersion, Generation: map[string]uint64{}, Leases: map[string]Lease{}, Requests: map[string]RequestRecord{}, Revoked: map[int64]bool{}, Reservations: map[string]Lease{}, Published: map[int]PullRequest{}, ClosedPullRequests: map[int]ClosedPullRequest{}}
 }
 
+// EmptyState returns an initialized coordinator state for an opted-in
+// repository whose coordinator branch has not yet been created.
+func EmptyState() State { return emptyState() }
+
 func fingerprint(r Request) string {
 	b := []byte(r.RequestID + "\x00" + r.Action + "\x00" + r.TaskID + "\x00" + r.RunID + "\x00" + r.Holder.GitHubLogin + "\x00" + fmt.Sprint(r.Holder.GitHubUserID) + "\x00" + r.BaseSHA + "\x00" + r.BaseRef + "\x00" + r.Policy + "\x00" + r.LeaseID + "\x00" + fmt.Sprint(r.Generation) + "\x00" + fmt.Sprint(r.DurationSeconds) + "\x00" + fmt.Sprint(r.PullRequestNumber) + "\x00" + r.ResultCommit)
 	return fingerprintValue(string(b))

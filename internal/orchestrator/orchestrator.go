@@ -3,6 +3,7 @@
 package orchestrator
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -44,7 +45,10 @@ type Selector interface {
 	Select(context.Context, SelectionRequest) (Selection, error)
 }
 
-type SelectionRequest struct{ RunID string }
+type SelectionRequest struct {
+	RunID string
+	Input json.RawMessage
+}
 type Selection struct {
 	NoWork bool
 	TaskID string
@@ -96,17 +100,38 @@ type Config struct {
 	UserTime     time.Duration
 	ProjectTries int
 	UserTries    int
+	Progress     func(ProgressEvent)
 	Resume       bool
 	// CrashGap is a conservative allowance for the interval lost on process
 	// death. It is charged on explicit resume because monotonic time cannot be
 	// reconstructed portably across processes.
 	CrashGap time.Duration
+	// SelectionInput carries trusted, read-only preflight data to the selector.
+	// It is not authoritative checkpoint data; the selector must independently
+	// validate the task, actor, policy, and immutable base it uses.
+	SelectionInput json.RawMessage
+}
+
+// ProgressEvent reports a non-authoritative user-facing run milestone.
+type ProgressEvent struct {
+	Stage  string
+	RunID  string
+	TaskID string
+	Title  string
+}
+
+func reportProgress(cfg Config, event ProgressEvent) {
+	if cfg.Progress != nil {
+		event.RunID = cfg.RunID
+		cfg.Progress(event)
+	}
 }
 
 type Outcome struct {
 	Run          store.Run
 	Selection    Selection
 	Verification Verification
+	Prepared     Prepared
 	Reason       string
 }
 
@@ -163,17 +188,27 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 			return Outcome{}, fmt.Errorf("persist effective run limits before work: %w", err)
 		}
 	}
+	if !cfg.Resume && len(cfg.SelectionInput) != 0 {
+		if _, err = saveCheckpointPhase(ctx, o.Journal, run.ID, cfg.SelectionInput, "selection", "selection-input"); err != nil {
+			return Outcome{}, fmt.Errorf("persist trusted selection input before task discovery: %w", err)
+		}
+		run, err = o.Journal.Get(ctx, run.ID)
+		if err != nil {
+			return Outcome{}, err
+		}
+	}
 	var resumedSelection Selection
 	var resumedPrepared Prepared
 	var selected Selection
 	var prepared Prepared
 	var checkpoint json.RawMessage
+	resumePhase := checkpointPhase(run.Checkpoint)
+	resumeSelecting := cfg.Resume && resumePhase == "selection"
+	resumeVerification := cfg.Resume && resumePhase == "verification"
 	if cfg.Resume {
+		reportProgress(cfg, ProgressEvent{Stage: "run.recovery.started"})
 		if run.State != store.Paused {
 			return Outcome{}, fmt.Errorf("resume requires paused run, got %s", run.State)
-		}
-		if o.Validator == nil {
-			return Outcome{}, errors.New("resume validator is required")
 		}
 		if cfg.CrashGap <= 0 {
 			return Outcome{}, errors.New("resume requires a positive conservative crash-gap allowance")
@@ -208,13 +243,10 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 	ctx, cancel := context.WithTimeout(ctx, run.RequestedLimit-run.Elapsed)
 	defer cancel()
 
-	if run.State == store.Created || run.State == store.Paused {
-		run, err = o.move(ctx, run.ID, store.Preflighting, "run.preflight", "run.state_changed", `{"state":"preflighting"}`)
-		if err != nil {
-			return Outcome{}, err
+	if cfg.Resume && !resumeSelecting {
+		if o.Validator == nil {
+			return Outcome{}, errors.New("resume validator is required")
 		}
-	}
-	if cfg.Resume {
 		resumedSelection, resumedPrepared, err = decodeResume(run.Checkpoint)
 		if err != nil {
 			return o.stop(ctx, run, store.Blocked, "resume_checkpoint_invalid", err)
@@ -222,6 +254,45 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		if err = o.Validator.ValidateResume(ctx, run, resumedPrepared); err != nil {
 			return o.stop(ctx, run, store.Blocked, "resume_identity_changed", fmt.Errorf("%w: %v", ErrStaleResume, err))
 		}
+		verification, verified, verifyErr := decodeVerifiedCheckpoint(run.Checkpoint)
+		if verifyErr != nil {
+			return o.stop(ctx, run, store.Blocked, "verification_checkpoint_invalid", verifyErr)
+		}
+		if verified {
+			if err = stopInterval(); err != nil {
+				return Outcome{}, fmt.Errorf("persist elapsed run time before publication retry: %w", err)
+			}
+			latest, getErr := o.Journal.Get(ctx, run.ID)
+			if getErr != nil {
+				return Outcome{}, getErr
+			}
+			return Outcome{
+				Run: latest, Selection: resumedSelection, Prepared: resumedPrepared,
+				Verification: verification, Reason: "verification_complete_publication_pending",
+			}, nil
+		}
+	}
+	if resumeSelecting {
+		var savedInput json.RawMessage
+		var saved struct {
+			SelectionInput json.RawMessage `json:"selection_input"`
+		}
+		if err = json.Unmarshal(run.Checkpoint, &saved); err != nil || len(saved.SelectionInput) == 0 {
+			return o.stop(ctx, run, store.Blocked, "selection_resume_checkpoint_invalid", errors.New("selection resume lacks trusted project input"))
+		}
+		savedInput = saved.SelectionInput
+		if !sameJSON(savedInput, cfg.SelectionInput) {
+			return o.stop(ctx, run, store.Blocked, "selection_resume_identity_changed", ErrStaleResume)
+		}
+	}
+
+	if run.State == store.Created || run.State == store.Paused {
+		run, err = o.move(ctx, run.ID, store.Preflighting, "run.preflight", "run.state_changed", `{"state":"preflighting"}`)
+		if err != nil {
+			return Outcome{}, err
+		}
+	}
+	if cfg.Resume && !resumeSelecting {
 		run, err = o.move(ctx, run.ID, store.Selecting, "run.select", "run.state_changed", `{"state":"selecting","resume":true}`)
 		if err != nil {
 			return Outcome{}, err
@@ -238,26 +309,35 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		prepared = resumedPrepared
 		checkpoint = append(json.RawMessage(nil), run.Checkpoint...)
 	} else {
+		reportProgress(cfg, ProgressEvent{Stage: "task.selection.started"})
 		if run.State == store.Preflighting {
 			run, err = o.move(ctx, run.ID, store.Selecting, "run.select", "run.state_changed", `{"state":"selecting"}`)
 			if err != nil {
 				return Outcome{}, err
 			}
 		}
-		selected, err = o.Selector.Select(ctx, SelectionRequest{RunID: run.ID})
+		selected, err = o.Selector.Select(ctx, SelectionRequest{RunID: run.ID, Input: append(json.RawMessage(nil), cfg.SelectionInput...)})
 		if err != nil {
 			return o.classify(ctx, run, "selection_failed", err)
 		}
 		if selected.NoWork {
-			noWorkRun, transitionErr := o.move(ctx, run.ID, store.NoWork, "run.no_work", "run.state_changed", `{"state":"no_work"}`)
-			if transitionErr != nil {
-				return Outcome{}, transitionErr
+			reportProgress(cfg, ProgressEvent{Stage: "task.selection.no_work"})
+			noWorkRun, getErr := o.Journal.Get(ctx, run.ID)
+			if getErr != nil {
+				return Outcome{}, getErr
+			}
+			if noWorkRun.State != store.NoWork {
+				noWorkRun, err = o.move(ctx, run.ID, store.NoWork, "run.no_work", "run.state_changed", `{"state":"no_work"}`)
+				if err != nil {
+					return Outcome{}, err
+				}
 			}
 			return Outcome{Run: noWorkRun, Reason: "no_work"}, nil
 		}
 		if selected.TaskID == "" || !json.Valid(selected.Lease) || !json.Valid(selected.Scope) {
 			return o.stop(ctx, run, store.Blocked, "selection_invalid", errors.New("selector returned incomplete task, lease, or scope"))
 		}
+		reportProgress(cfg, ProgressEvent{Stage: "task.selection.selected", TaskID: selected.TaskID, Title: selected.Title})
 		if err = ctx.Err(); err != nil {
 			return o.cancel(ctx, run, err)
 		}
@@ -269,6 +349,10 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 			TaskID    string    `json:"task_id"`
 			Selection Selection `json:"selection"`
 		}{selected.TaskID, selected})
+		selectionCheckpoint, err = mergeCheckpointMetadata(ctx, o.Journal, run.ID, selectionCheckpoint, "implementation")
+		if err != nil {
+			return Outcome{}, fmt.Errorf("preserve trusted selection input: %w", err)
+		}
 		if err = o.Journal.SaveCheckpoint(ctx, run.ID, selectionCheckpoint, eventID("selection-checkpoint")); err != nil {
 			return Outcome{}, fmt.Errorf("persist selected task before preparation: %w", err)
 		}
@@ -278,6 +362,10 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 				return errors.New("prepared workspace must pin base, policy, and executor identity")
 			}
 			data, encodeErr := encodePrepared(selected, p)
+			if encodeErr != nil {
+				return encodeErr
+			}
+			data, encodeErr = mergeCheckpointMetadata(ctx, o.Journal, run.ID, data, "implementation")
 			if encodeErr != nil {
 				return encodeErr
 			}
@@ -294,6 +382,7 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		if !persistedIdentity {
 			return o.stop(ctx, run, store.Blocked, "preparation_checkpoint_missing", errors.New("preparer did not durably checkpoint executor identity before running commands"))
 		}
+		reportProgress(cfg, ProgressEvent{Stage: "workspace.prepared", TaskID: selected.TaskID, Title: selected.Title})
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return o.classify(ctx, run, "preparation_interrupted", ctxErr)
 		}
@@ -308,45 +397,53 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 			}
 		}
 	}
-	run, err = o.move(ctx, run.ID, store.Implementing, "run.implementing", "run.state_changed", `{"state":"implementing"}`)
-	if err != nil {
-		return Outcome{}, err
-	}
-	remaining := run.RequestedLimit - run.Elapsed - time.Since(interval)
-	result, err := o.Agent.Implement(ctx, run.ID, selected, prepared, remaining)
-	agentErr := err
-	if result.ProviderID != "" {
-		prepared.ProviderID = result.ProviderID
-	}
-	if len(result.Checkpoint) > 0 || result.ProviderID != "" {
-		updatedCheckpoint, persistErr := persistAgentResult(ctx, o.Journal, run.ID, checkpoint, result)
-		if persistErr != nil {
-			outcome, stopErr := o.classify(ctx, run, "agent_checkpoint_failed", persistErr)
+	var remaining time.Duration
+	if !resumeVerification {
+		reportProgress(cfg, ProgressEvent{Stage: "implementation.started", TaskID: selected.TaskID, Title: selected.Title})
+		run, err = o.move(ctx, run.ID, store.Implementing, "run.implementing", "run.state_changed", `{"state":"implementing"}`)
+		if err != nil {
+			return Outcome{}, err
+		}
+		remaining = run.RequestedLimit - run.Elapsed - time.Since(interval)
+		result, agentErr := o.Agent.Implement(ctx, run.ID, selected, prepared, remaining)
+		if result.ProviderID != "" {
+			prepared.ProviderID = result.ProviderID
+		}
+		if len(result.Checkpoint) > 0 || result.ProviderID != "" {
+			updatedCheckpoint, persistErr := persistAgentResult(ctx, o.Journal, run.ID, checkpoint, result)
+			if persistErr != nil {
+				outcome, stopErr := o.classify(ctx, run, "agent_checkpoint_failed", persistErr)
+				outcome.Selection = selected
+				return outcome, stopErr
+			}
+			checkpoint = updatedCheckpoint
+		}
+		if agentErr != nil {
+			outcome, stopErr := o.classify(ctx, run, "implementation_failed", agentErr)
 			outcome.Selection = selected
 			return outcome, stopErr
 		}
-		checkpoint = updatedCheckpoint
-	}
-	if agentErr != nil {
-		outcome, stopErr := o.classify(ctx, run, "implementation_failed", agentErr)
-		outcome.Selection = selected
-		return outcome, stopErr
-	}
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		outcome, stopErr := o.classify(ctx, run, "implementation_interrupted", ctxErr)
-		outcome.Selection = selected
-		return outcome, stopErr
-	}
-	run, err = o.Journal.Get(ctx, run.ID)
-	if err != nil {
-		return Outcome{}, err
-	}
-	if err = ctx.Err(); err != nil {
-		return o.classify(ctx, run, "execution_interrupted", err)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			outcome, stopErr := o.classify(ctx, run, "implementation_interrupted", ctxErr)
+			outcome.Selection = selected
+			return outcome, stopErr
+		}
+		run, err = o.Journal.Get(ctx, run.ID)
+		if err != nil {
+			return Outcome{}, err
+		}
+		if err = ctx.Err(); err != nil {
+			return o.classify(ctx, run, "execution_interrupted", err)
+		}
 	}
 	run, err = o.move(ctx, run.ID, store.Verifying, "run.verifying", "run.state_changed", `{"state":"verifying"}`)
 	if err != nil {
 		return Outcome{}, err
+	}
+	reportProgress(cfg, ProgressEvent{Stage: "verification.started", TaskID: selected.TaskID, Title: selected.Title})
+	checkpoint, err = saveCheckpointPhase(ctx, o.Journal, run.ID, nil, "verification", "verification-phase")
+	if err != nil {
+		return Outcome{}, fmt.Errorf("persist verification recovery phase: %w", err)
 	}
 	remaining = run.RequestedLimit - run.Elapsed - time.Since(interval)
 	if remaining <= 0 {
@@ -373,6 +470,7 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		outcome.Selection, outcome.Verification = selected, verification
 		return outcome, stopErr
 	}
+	reportProgress(cfg, ProgressEvent{Stage: "verification.passed", TaskID: selected.TaskID, Title: selected.Title})
 	// MVP-12 owns publication. Keep the durable run resumable at this handoff
 	// boundary rather than claiming a PR or leaving active work running.
 	if err = stopInterval(); err != nil {
@@ -383,8 +481,30 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		return Outcome{}, err
 	}
 	out, err = o.stop(ctx, run, store.Paused, "verification_complete_publication_pending", nil)
-	out.Selection, out.Verification = selected, verification
+	out.Selection, out.Verification, out.Prepared = selected, verification, prepared
 	return out, err
+}
+
+func decodeVerifiedCheckpoint(raw json.RawMessage) (Verification, bool, error) {
+	var checkpoint struct {
+		Result *struct {
+			Passed bool            `json:"passed"`
+			Data   json.RawMessage `json:"data"`
+		} `json:"verification_result"`
+	}
+	if err := json.Unmarshal(raw, &checkpoint); err != nil {
+		return Verification{}, false, err
+	}
+	if checkpoint.Result == nil {
+		return Verification{}, false, nil
+	}
+	if !json.Valid(checkpoint.Result.Data) {
+		return Verification{}, false, errors.New("saved verification result data is invalid")
+	}
+	if !checkpoint.Result.Passed {
+		return Verification{}, false, nil
+	}
+	return Verification{Passed: true, Data: checkpoint.Result.Data}, true, nil
 }
 
 func (o *Orchestrator) move(ctx context.Context, id string, state store.State, suffix, typ string, data string) (store.Run, error) {
@@ -412,7 +532,10 @@ func (o *Orchestrator) cancel(ctx context.Context, run store.Run, cause error) (
 }
 func (o *Orchestrator) classify(ctx context.Context, run store.Run, reason string, err error) (Outcome, error) {
 	var state store.State = store.Failed
-	if errors.Is(err, ErrAuthentication) || errors.Is(err, ErrQuota) || errors.Is(err, ErrCapability) {
+	if errors.Is(err, ErrQuota) || hasQuotaMarker(err) {
+		state = store.Paused
+	} else if errors.Is(err, ErrAuthentication) || hasProviderMarker(err, "authentication") ||
+		errors.Is(err, ErrCapability) || hasProviderMarker(err, "capability") {
 		state = store.Blocked
 	}
 	if errors.Is(err, context.Canceled) {
@@ -427,10 +550,54 @@ func (o *Orchestrator) classify(ctx context.Context, run store.Run, reason strin
 	return o.stop(ctx, run, state, reason, err)
 }
 
+type quotaMarker interface {
+	IsQuotaError() bool
+}
+
+type authenticationMarker interface {
+	IsAuthenticationError() bool
+}
+
+type capabilityMarker interface {
+	IsCapabilityError() bool
+}
+
+func hasQuotaMarker(err error) bool {
+	var marked quotaMarker
+	return errors.As(err, &marked) && marked.IsQuotaError()
+}
+
+func hasProviderMarker(err error, kind string) bool {
+	switch kind {
+	case "authentication":
+		var marked authenticationMarker
+		return errors.As(err, &marked) && marked.IsAuthenticationError()
+	case "capability":
+		var marked capabilityMarker
+		return errors.As(err, &marked) && marked.IsCapabilityError()
+	default:
+		return false
+	}
+}
+
 func persistAgentResult(ctx context.Context, journal Journal, runID string, checkpoint json.RawMessage, result AgentResult) (json.RawMessage, error) {
 	var data map[string]json.RawMessage
 	if err := json.Unmarshal(checkpoint, &data); err != nil || data == nil {
 		return nil, errors.New("prepared checkpoint is invalid")
+	}
+	// Provider adapters checkpoint progress incrementally. Merge the final
+	// result into the latest durable value rather than replacing those fields
+	// with the stale pre-agent checkpoint held by the orchestrator.
+	latest, err := journal.Get(ctx, runID)
+	if err != nil {
+		return nil, fmt.Errorf("load latest agent checkpoint: %w", err)
+	}
+	var durable map[string]json.RawMessage
+	if err = json.Unmarshal(latest.Checkpoint, &durable); err != nil || durable == nil {
+		return nil, errors.New("latest durable agent checkpoint is invalid")
+	}
+	for key, value := range durable {
+		data[key] = value
 	}
 	if result.ProviderID != "" {
 		data["provider_ref"], _ = json.Marshal(result.ProviderID)
@@ -459,6 +626,17 @@ func persistVerification(ctx context.Context, journal Journal, runID string, che
 	if err := json.Unmarshal(checkpoint, &data); err != nil || data == nil {
 		return errors.New("prepared checkpoint is invalid")
 	}
+	latest, err := journal.Get(ctx, runID)
+	if err != nil {
+		return fmt.Errorf("load latest verification checkpoint: %w", err)
+	}
+	var durable map[string]json.RawMessage
+	if err = json.Unmarshal(latest.Checkpoint, &durable); err != nil || durable == nil {
+		return errors.New("latest durable verification checkpoint is invalid")
+	}
+	for key, value := range durable {
+		data[key] = value
+	}
 	if len(verification.Data) == 0 {
 		verification.Data = json.RawMessage(`null`)
 	} else if !json.Valid(verification.Data) {
@@ -472,6 +650,11 @@ func persistVerification(ctx context.Context, journal Journal, runID string, che
 		return fmt.Errorf("encode verification result: %w", err)
 	}
 	data["verification_result"] = value
+	phase := "verification"
+	if verification.Passed {
+		phase = "publication"
+	}
+	data["resume_phase"], _ = json.Marshal(phase)
 	encoded, err := json.Marshal(data)
 	if err != nil {
 		return fmt.Errorf("encode verified run checkpoint: %w", err)
@@ -482,6 +665,75 @@ func persistVerification(ctx context.Context, journal Journal, runID string, che
 		return fmt.Errorf("persist verification result: %w", err)
 	}
 	return nil
+}
+
+func checkpointPhase(raw json.RawMessage) string {
+	var checkpoint struct {
+		Phase string `json:"resume_phase"`
+	}
+	if json.Unmarshal(raw, &checkpoint) != nil {
+		return ""
+	}
+	return checkpoint.Phase
+}
+
+func saveCheckpointPhase(ctx context.Context, journal Journal, runID string, selectionInput json.RawMessage, phase, eventPrefix string) (json.RawMessage, error) {
+	run, err := journal.Get(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	data := map[string]json.RawMessage{}
+	if len(run.Checkpoint) != 0 {
+		if err = json.Unmarshal(run.Checkpoint, &data); err != nil || data == nil {
+			return nil, errors.New("run checkpoint is malformed")
+		}
+	}
+	if len(selectionInput) != 0 {
+		data["selection_input"] = append(json.RawMessage(nil), selectionInput...)
+	}
+	data["resume_phase"], _ = json.Marshal(phase)
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
+	}
+	if err = journal.SaveCheckpoint(ctx, runID, encoded, eventID(eventPrefix)); err != nil {
+		return nil, err
+	}
+	return encoded, nil
+}
+
+func mergeCheckpointMetadata(ctx context.Context, journal Journal, runID string, checkpoint json.RawMessage, phase string) (json.RawMessage, error) {
+	var data map[string]json.RawMessage
+	if err := json.Unmarshal(checkpoint, &data); err != nil || data == nil {
+		return nil, errors.New("checkpoint to merge is malformed")
+	}
+	run, err := journal.Get(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	var durable map[string]json.RawMessage
+	if len(run.Checkpoint) != 0 {
+		if err = json.Unmarshal(run.Checkpoint, &durable); err != nil || durable == nil {
+			return nil, errors.New("latest durable checkpoint is malformed")
+		}
+	}
+	for _, key := range []string{"selection_input", "ranker_threads", "selected_candidate"} {
+		if value, ok := durable[key]; ok {
+			data[key] = value
+		}
+	}
+	data["resume_phase"], _ = json.Marshal(phase)
+	return json.Marshal(data)
+}
+
+func sameJSON(left, right json.RawMessage) bool {
+	var a, b any
+	if json.Unmarshal(left, &a) != nil || json.Unmarshal(right, &b) != nil {
+		return false
+	}
+	encodedA, errA := json.Marshal(a)
+	encodedB, errB := json.Marshal(b)
+	return errA == nil && errB == nil && bytes.Equal(encodedA, encodedB)
 }
 
 func eventID(prefix string) string {

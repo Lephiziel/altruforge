@@ -18,29 +18,24 @@ import (
 	forgegithub "github.com/Lephiziel/altruforge/internal/forge/github"
 )
 
-// GitHubAuthority reads the public coordinator state and submits the existing
-// trusted issue-comment publish command. The privileged coordinator token
-// remains inside the project's GitHub Actions workflow.
+// GitHubAuthority reads public coordinator state and submits the existing
+// trusted issue-comment publish command through gh api. GitHub CLI owns
+// authentication; this adapter never extracts its credential.
 type GitHubAuthority struct {
-	Runner       forgegithub.Runner
+	Runner       forgegithub.InputRunner
 	Client       *http.Client
 	APIURL       string
 	PollInterval time.Duration
 	WaitTimeout  time.Duration
 }
 
-func (a GitHubAuthority) runner() forgegithub.Runner {
-	if a.Runner != nil {
-		return a.Runner
-	}
-	return forgegithub.ExecRunner{}
-}
-
 func (a GitHubAuthority) httpClient() *http.Client {
 	if a.Client != nil {
 		return a.Client
 	}
-	return &http.Client{Timeout: 20 * time.Second}
+	client := forgegithub.APIClient(a.Runner)
+	client.Timeout = 20 * time.Second
+	return client
 }
 
 func (a GitHubAuthority) apiURL() string {
@@ -50,22 +45,7 @@ func (a GitHubAuthority) apiURL() string {
 	return "https://api.github.com"
 }
 
-// token uses GitHub CLI's supported credential store. The value is kept only
-// in process memory for an API call and is never placed in arguments, reports,
-// checkpoints, workspaces, or error strings.
-func (a GitHubAuthority) token(ctx context.Context) (string, error) {
-	raw, err := a.runner().Run(ctx, "gh", "auth", "token", "--hostname", "github.com")
-	if err != nil {
-		return "", errors.New("GitHub CLI authentication is unavailable")
-	}
-	token := strings.TrimSpace(string(raw))
-	if token == "" || strings.ContainsAny(token, "\r\n") {
-		return "", errors.New("GitHub CLI returned an invalid authentication token")
-	}
-	return token, nil
-}
-
-func (a GitHubAuthority) request(ctx context.Context, token, method, target string, body any) (*http.Response, error) {
+func (a GitHubAuthority) request(ctx context.Context, method, target string, body any) (*http.Response, error) {
 	var reader io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -80,7 +60,6 @@ func (a GitHubAuthority) request(ctx context.Context, token, method, target stri
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("Authorization", "Bearer "+token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -108,9 +87,9 @@ func decodeAPI(resp *http.Response, into any) error {
 	return nil
 }
 
-func (a GitHubAuthority) readState(ctx context.Context, token, repo string) (coordinator.State, time.Time, error) {
+func (a GitHubAuthority) readState(ctx context.Context, repo string) (coordinator.State, time.Time, error) {
 	refPath := "/git/ref/heads/" + url.PathEscape(coordinator.StateBranch)
-	resp, err := a.request(ctx, token, http.MethodGet, a.endpoint(repo, refPath), nil)
+	resp, err := a.request(ctx, http.MethodGet, a.endpoint(repo, refPath), nil)
 	if err != nil {
 		return coordinator.State{}, time.Time{}, errors.New("cannot read authoritative coordinator ref")
 	}
@@ -129,7 +108,7 @@ func (a GitHubAuthority) readState(ctx context.Context, token, repo string) (coo
 	}
 	query := url.Values{"ref": {ref.Object.SHA}}
 	target := a.endpoint(repo, "/contents/"+url.PathEscape(coordinator.StatePath)) + "?" + query.Encode()
-	resp, err = a.request(ctx, token, http.MethodGet, target, nil)
+	resp, err = a.request(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return coordinator.State{}, time.Time{}, errors.New("cannot read authoritative coordinator state")
 	}
@@ -154,17 +133,13 @@ func (a GitHubAuthority) readState(ctx context.Context, token, repo string) (coo
 }
 
 func (a GitHubAuthority) Authorize(ctx context.Context, e Evidence) error {
-	token, err := a.token(ctx)
-	if err != nil {
+	if err := a.verifyActor(ctx, e); err != nil {
 		return err
 	}
-	if err = a.verifyActor(ctx, token, e); err != nil {
+	if err := a.verifyFork(ctx, e); err != nil {
 		return err
 	}
-	if err = a.verifyFork(ctx, token, e); err != nil {
-		return err
-	}
-	state, now, err := a.readState(ctx, token, e.Repository)
+	state, now, err := a.readState(ctx, e.Repository)
 	if err != nil {
 		return err
 	}
@@ -187,17 +162,13 @@ func (a GitHubAuthority) RecordPublished(ctx context.Context, e Evidence, pr Pul
 	if err := checkPR(pr, e); err != nil {
 		return err
 	}
-	token, err := a.token(ctx)
-	if err != nil {
+	if err := a.verifyActor(ctx, e); err != nil {
 		return err
 	}
-	if err = a.verifyActor(ctx, token, e); err != nil {
+	if err := a.verifyFork(ctx, e); err != nil {
 		return err
 	}
-	if err = a.verifyFork(ctx, token, e); err != nil {
-		return err
-	}
-	state, now, err := a.readState(ctx, token, e.Repository)
+	state, now, err := a.readState(ctx, e.Repository)
 	if err != nil {
 		return err
 	}
@@ -219,15 +190,15 @@ func (a GitHubAuthority) RecordPublished(ctx context.Context, e Evidence, pr Pul
 		return err
 	}
 	command := fmt.Sprintf("/altruforge publish %s %d %d %s", e.LeaseID, e.Generation, pr.Number, e.ResultSHA)
-	comment, err := a.findOrCreateCommand(ctx, token, e.Repository, issue, e.ActorLogin, command)
+	comment, err := a.findOrCreateCommand(ctx, e.Repository, issue, e.ActorLogin, command)
 	if err != nil {
 		return err
 	}
-	return a.waitForRegistration(ctx, token, e, pr, issue, comment.ID)
+	return a.waitForRegistration(ctx, e, pr, issue, comment.ID)
 }
 
-func (a GitHubAuthority) verifyActor(ctx context.Context, token string, e Evidence) error {
-	resp, err := a.request(ctx, token, http.MethodGet, a.apiURL()+"/user", nil)
+func (a GitHubAuthority) verifyActor(ctx context.Context, e Evidence) error {
+	resp, err := a.request(ctx, http.MethodGet, a.apiURL()+"/user", nil)
 	if err != nil {
 		return errors.New("cannot verify active GitHub CLI account")
 	}
@@ -241,8 +212,8 @@ func (a GitHubAuthority) verifyActor(ctx context.Context, token string, e Eviden
 	return nil
 }
 
-func (a GitHubAuthority) verifyFork(ctx context.Context, token string, e Evidence) error {
-	resp, err := a.request(ctx, token, http.MethodGet, a.endpoint(e.Fork, ""), nil)
+func (a GitHubAuthority) verifyFork(ctx context.Context, e Evidence) error {
+	resp, err := a.request(ctx, http.MethodGet, a.endpoint(e.Fork, ""), nil)
 	if err != nil {
 		return errors.New("cannot verify contributor fork identity")
 	}
@@ -314,11 +285,11 @@ type issueComment struct {
 	} `json:"user"`
 }
 
-func (a GitHubAuthority) issueComments(ctx context.Context, token, repo string, issue int) ([]issueComment, error) {
+func (a GitHubAuthority) issueComments(ctx context.Context, repo string, issue int) ([]issueComment, error) {
 	var found []issueComment
 	for page := 1; page <= 10; page++ {
 		query := url.Values{"per_page": {"100"}, "page": {strconv.Itoa(page)}}
-		resp, err := a.request(ctx, token, http.MethodGet,
+		resp, err := a.request(ctx, http.MethodGet,
 			a.endpoint(repo, "/issues/"+strconv.Itoa(issue)+"/comments")+"?"+query.Encode(), nil)
 		if err != nil {
 			return nil, errors.New("cannot inspect issue comments for publication request")
@@ -335,9 +306,9 @@ func (a GitHubAuthority) issueComments(ctx context.Context, token, repo string, 
 	return nil, errors.New("issue-comment reconciliation exceeded the 1000-comment safety limit")
 }
 
-func (a GitHubAuthority) findOrCreateCommand(ctx context.Context, token, repo string, issue int, actor, command string) (issueComment, error) {
+func (a GitHubAuthority) findOrCreateCommand(ctx context.Context, repo string, issue int, actor, command string) (issueComment, error) {
 	find := func() (issueComment, bool, error) {
-		comments, err := a.issueComments(ctx, token, repo, issue)
+		comments, err := a.issueComments(ctx, repo, issue)
 		if err != nil {
 			return issueComment{}, false, err
 		}
@@ -361,7 +332,7 @@ func (a GitHubAuthority) findOrCreateCommand(ctx context.Context, token, repo st
 		return prior, nil
 	}
 	target := a.endpoint(repo, "/issues/"+strconv.Itoa(issue)+"/comments")
-	resp, postErr := a.request(ctx, token, http.MethodPost, target, map[string]string{"body": command})
+	resp, postErr := a.request(ctx, http.MethodPost, target, map[string]string{"body": command})
 	if postErr == nil {
 		var created issueComment
 		if decodeAPI(resp, &created) == nil && created.ID > 0 {
@@ -378,7 +349,7 @@ func (a GitHubAuthority) findOrCreateCommand(ctx context.Context, token, repo st
 	return issueComment{}, errors.New("publish coordinator request outcome is ambiguous; retry the same run to reconcile")
 }
 
-func (a GitHubAuthority) waitForRegistration(ctx context.Context, token string, e Evidence, pr PullRequest, issue int, commentID int64) error {
+func (a GitHubAuthority) waitForRegistration(ctx context.Context, e Evidence, pr PullRequest, issue int, commentID int64) error {
 	timeout := a.WaitTimeout
 	if timeout <= 0 {
 		timeout = 90 * time.Second
@@ -393,7 +364,7 @@ func (a GitHubAuthority) waitForRegistration(ctx context.Context, token string, 
 	defer ticker.Stop()
 	marker := fmt.Sprintf("<!-- altruforge-request:comment-%d -->", commentID)
 	for {
-		state, _, err := a.readState(waitCtx, token, e.Repository)
+		state, _, err := a.readState(waitCtx, e.Repository)
 		if err == nil {
 			if record, ok := state.Published[pr.Number]; ok {
 				if publishedMatches(record, e, pr) {
@@ -408,7 +379,7 @@ func (a GitHubAuthority) waitForRegistration(ctx context.Context, token string, 
 				return errors.New("coordinator lease generation changed during publication")
 			}
 		}
-		comments, commentErr := a.issueComments(waitCtx, token, e.Repository, issue)
+		comments, commentErr := a.issueComments(waitCtx, e.Repository, issue)
 		if commentErr == nil {
 			for _, comment := range comments {
 				if comment.User.Type == "Bot" && strings.HasPrefix(comment.Body, marker+"\n") {

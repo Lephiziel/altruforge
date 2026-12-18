@@ -50,6 +50,17 @@ func TestAccountRedactsFailureOutput(t *testing.T) {
 	}
 }
 
+func TestAuthenticatedUserReturnsOnlyPublicIdentity(t *testing.T) {
+	f := &fakeRunner{results: [][]byte{[]byte("authenticated\n"), []byte(`{"login":"contributor","id":123}`)}}
+	login, id, err := (Client{Runner: f}).AuthenticatedUser(context.Background())
+	if err != nil || login != "contributor" || id != 123 {
+		t.Fatalf("AuthenticatedUser() = %q, %d, %v", login, id, err)
+	}
+	if strings.Contains(strings.Join(f.calls[1].args, " "), "token") {
+		t.Fatalf("identity query attempted credential access: %#v", f.calls)
+	}
+}
+
 func TestPublicRepositoryRejectsPrivateTarget(t *testing.T) {
 	f := &fakeRunner{results: [][]byte{[]byte(`{"full_name":"team/private","visibility":"private","clone_url":"https://github.com/team/private.git","default_branch":"main"}`)}}
 	_, err := (Client{Runner: f}).PublicRepository(context.Background(), "team/private")

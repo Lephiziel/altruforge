@@ -21,16 +21,23 @@ type Runner interface {
 type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return (ExecRunner{}).RunInput(ctx, name, nil, args...)
+}
+
+func (ExecRunner) RunInput(ctx context.Context, name string, input []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return nil, &Error{Class: classifyText(stderr.String()), Err: fmt.Errorf("%s failed (exit %d)", name, exit.ExitCode())}
+			return out, &Error{Class: classifyText(stderr.String()), Err: fmt.Errorf("%s failed (exit %d)", name, exit.ExitCode())}
 		}
-		return nil, fmt.Errorf("cannot run %s: %w", name, err)
+		return out, fmt.Errorf("cannot run %s: %w", name, err)
 	}
 	return out, nil
 }
@@ -81,6 +88,27 @@ func (c Client) Account(ctx context.Context) (string, error) {
 		return "", errors.New("GitHub returned an invalid account login")
 	}
 	return login, nil
+}
+
+// AuthenticatedUser verifies the active gh account and returns only its public
+// login and numeric user ID. No credential material is read from the CLI.
+func (c Client) AuthenticatedUser(ctx context.Context) (string, int64, error) {
+	r := c.runner()
+	if _, err := r.Run(ctx, "gh", "auth", "status", "--hostname", "github.com"); err != nil {
+		return "", 0, classify(err, true)
+	}
+	out, err := r.Run(ctx, "gh", "api", "user", "--jq", "{login: .login, id: .id}")
+	if err != nil {
+		return "", 0, classify(err, false)
+	}
+	var user struct {
+		Login string `json:"login"`
+		ID    int64  `json:"id"`
+	}
+	if json.Unmarshal(out, &user) != nil || user.Login == "" || strings.ContainsAny(user.Login, "\r\n") || user.ID < 1 {
+		return "", 0, errors.New("GitHub returned an invalid authenticated account identity")
+	}
+	return user.Login, user.ID, nil
 }
 
 // Repository describes only the public repository fields needed by workspace setup.

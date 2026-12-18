@@ -65,6 +65,49 @@ type Agent struct {
 	StartServer  func(context.Context, string, string) (client, func(), error)
 }
 
+// VerifyProfile checks the permission profile reported by a real app-server
+// thread/start without starting a model turn.
+func (a *Agent) VerifyProfile(ctx context.Context, workDir string) error {
+	if workDir == "" {
+		return errors.New("working directory is required to verify the Codex permission profile")
+	}
+	bin := a.Binary
+	if bin == "" {
+		bin = "codex"
+	}
+	check := a.VersionCheck
+	if check == nil {
+		check = codexVersion
+	}
+	version, err := check(ctx, bin)
+	if err != nil {
+		return fmt.Errorf("check Codex version: %w", err)
+	}
+	if version != SupportedCLIVersion {
+		return fmt.Errorf("%w: got %q, require %q", ErrUnsupported, version, SupportedCLIVersion)
+	}
+	starter := a.StartServer
+	if starter == nil {
+		starter = startServer
+	}
+	w, closeServer, err := starter(ctx, bin, workDir)
+	if err != nil {
+		return err
+	}
+	defer closeServer()
+	if _, err = w.call(ctx, "initialize", map[string]any{"clientInfo": map[string]string{"name": "altruforge-doctor", "title": "Altruforge doctor", "version": "0.1.0"}}); err != nil {
+		return err
+	}
+	if err = w.send(map[string]any{"method": "initialized", "params": map[string]any{}}); err != nil {
+		return err
+	}
+	profile, err := w.call(ctx, "thread/start", map[string]any{"cwd": workDir, "approvalPolicy": "never"})
+	if err != nil {
+		return err
+	}
+	return requireProfile(profile)
+}
+
 // Run starts/resumes one Codex turn. The provider thread ID is checkpointed
 // before starting a turn; provider authentication remains in Codex-owned storage.
 func (a *Agent) Run(ctx context.Context, req Request, emit func(Event)) (Session, error) {

@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	forgegithub "github.com/Lephiziel/altruforge/internal/forge/github"
 )
 
 const StateBranch = "altruforge/leases"
@@ -44,8 +46,8 @@ type contentResponse struct {
 }
 
 func (b *GitHubBackend) defaults() error {
-	if b.Owner == "" || b.Repository == "" || b.Token == "" {
-		return errors.New("GitHub owner, repository, and token are required")
+	if b.Owner == "" || b.Repository == "" {
+		return errors.New("GitHub owner and repository are required")
 	}
 	if b.APIURL == "" {
 		b.APIURL = "https://api.github.com"
@@ -54,7 +56,12 @@ func (b *GitHubBackend) defaults() error {
 		b.Branch = StateBranch
 	}
 	if b.Client == nil {
-		b.Client = &http.Client{Timeout: 20 * time.Second}
+		if b.Token == "" {
+			b.Client = forgegithub.APIClient(nil)
+			b.Client.Timeout = 20 * time.Second
+		} else {
+			b.Client = &http.Client{Timeout: 20 * time.Second}
+		}
 	}
 	return nil
 }
@@ -83,7 +90,9 @@ func (b *GitHubBackend) request(ctx context.Context, method, target string, body
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("Authorization", "Bearer "+b.Token)
+	if b.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+b.Token)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -120,6 +129,10 @@ func (b *GitHubBackend) Read(ctx context.Context) (State, string, time.Time, err
 	if err != nil {
 		resp.Body.Close()
 		return State{}, "", time.Time{}, errors.New("GitHub response omitted a valid server Date; refusing local-clock lease authority")
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		resp.Body.Close()
+		return emptyState(), "", date.UTC(), nil
 	}
 	var ref refResponse
 	if err = decodeResponse(resp, &ref); err != nil {

@@ -1,23 +1,31 @@
-# Planned CLI contract
+# CLI contract
 
-These commands are the interface to implement. They are not currently executable.
+The commands below are the public interface. Implemented behavior is identified
+explicitly; a command that is listed but not implemented must fail closed with
+an explanation and must not imply that work was performed.
 
 | Command | Result |
 | --- | --- |
-| `altruforge doctor [--json]` | Report installed dependencies and supported capabilities |
-| `altruforge init [--path PATH]` | Generate a disabled project manifest and local instructions |
-| `altruforge validate [--path PATH] [--json]` | Validate project configuration without running project code |
-| `altruforge auth github` | Connect the contributor's GitHub account |
-| `altruforge auth codex` | Use the provider-supported Codex account flow |
-| `altruforge auth status [--json]` | Report connection status without credential values |
-| `altruforge auth logout <backend>` | Remove only the connection/session owned by this tool |
-| `altruforge projects add <owner/repo>` | Register a selected project locally |
-| `altruforge projects list [--json]` | List locally selected projects |
-| `altruforge projects remove <owner/repo>` | Remove a local selection without altering upstream |
-| `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Start one bounded contribution run |
-| `altruforge status [run-id] [--json]` | Read persisted state and result |
-| `altruforge resume <run-id> [--json]` | Explicitly revalidate and resume a recoverable run |
-| `altruforge stop <run-id>` | Stop the full job and record cancellation |
+| `altruforge doctor [--json]` | Implemented: check Git, GitHub CLI/auth, exact Codex CLI version/auth, Docker Engine resource controls, and the active `workspace-only` profile reported by Codex app-server; this does not certify host isolation on every supported OS |
+| `altruforge init [--path PATH]` | Implemented: generate a disabled manifest and local instructions, without overwriting an existing manifest |
+| `altruforge validate [--path PATH] [--json]` | Implemented: validate manifest and referenced instructions without running project code |
+| `altruforge auth github` | Implemented: invoke GitHub CLI's supported browser flow |
+| `altruforge auth codex` | Implemented: invoke Codex's supported sign-in flow |
+| `altruforge auth status [--json]` | Implemented: query supported GitHub CLI and Codex login status without printing credentials |
+| `altruforge auth logout <backend>` | Implemented: explain that shared user-owned sessions require explicit logout through their owning tool |
+| `altruforge projects add <owner/repo>` | Implemented: register a selection in local user configuration |
+| `altruforge projects list [--json]` | Implemented: list locally selected projects |
+| `altruforge projects remove <owner/repo>` | Implemented: remove a local selection without altering upstream |
+| `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Implemented and covered by process fixtures and a recorded Linux live handoff: preflights dependencies, selects/leases a permitted task, prepares a pinned workspace, runs Codex and isolated checks, then attempts idempotent Draft PR handoff |
+| `altruforge status [run-id] [--json]` | Implemented: read local durable run state and persisted Draft PR handoff metadata |
+| `altruforge resume <run-id> [--json]` | Implemented and covered by process recovery fixtures: revalidates the saved run and resumes only a paused run |
+| `altruforge stop <run-id> [--json]` | Implemented and covered by process termination fixtures: requests cancellation from a live owner and waits for its lock release; a paused publication remains resumable for ambiguous-effect reconciliation |
+
+These runtime commands are not fully release-certified. Linux live
+task-to-Draft-PR handoff and deterministic process-tree/recovery fixtures are
+recorded, while complete cross-platform release validation remains pending. A
+capability failure must fail closed; `doctor` is not evidence that a
+contribution run is ready unless every required check is explicitly available.
 
 ## Interaction
 

@@ -34,11 +34,7 @@ func TestGitHubPublicationIntegration(t *testing.T) {
 	defer cancel()
 
 	authority := GitHubAuthority{WaitTimeout: 4 * time.Minute, PollInterval: 2 * time.Second}
-	token, err := authority.token(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	state, _, err := authority.readState(ctx, token, repository)
+	state, _, err := authority.readState(ctx, repository)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +90,7 @@ func TestGitHubPublicationIntegration(t *testing.T) {
 			"Upstream CI and human review have not yet been observed.",
 		},
 	}
-	if err = authority.verifyActor(ctx, token, evidence); err != nil {
+	if err = authority.verifyActor(ctx, evidence); err != nil {
 		t.Fatal(err)
 	}
 
