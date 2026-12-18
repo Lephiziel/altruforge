@@ -4,7 +4,10 @@ set -euo pipefail
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
-evidence_root=$(mktemp -d "${HOME}/.cache/opencode/mvp13-acceptance.XXXXXX")
+evidence_parent="${XDG_CACHE_HOME:-${HOME}/.cache}/altruforge/acceptance"
+mkdir -p "$evidence_parent"
+chmod 700 "$evidence_parent"
+evidence_root=$(mktemp -d "$evidence_parent/mvp13.XXXXXX")
 echo "Acceptance artifacts: $evidence_root"
 
 go test ./internal/cli -run '^TestProcessAcceptance' -count=1 -v

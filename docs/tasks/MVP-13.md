@@ -279,6 +279,43 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   publication was attempted. A newly eligible fixture issue and one available
   PR slot are still required.
 
+### PR #49 review follow-up (2026-12-18)
+
+- Kept the fixture stubs first on `PATH` while preserving the host `PATH`
+  after them for stub-enabled child processes. This lets Git for Windows find
+  its shell and helper runtime when the fixture delegates to the absolute Git
+  executable, while `gh`, `codex`, `docker`, and `git` still resolve to the
+  deterministic boundary stubs. The missing-dependency case still uses an
+  intentionally empty `PATH`.
+- Strengthened `TestProcessAcceptanceStopConfirmsChildTermination` to require
+  the documented cancellation exit code `130` and to verify child termination
+  on both Unix and Windows. Unix uses a signal-0 liveness check; Windows uses
+  `OpenProcess(SYNCHRONIZE)` with a zero-timeout `WaitForSingleObject`. The
+  Windows helper is cross-compiled only until native Windows CI runs it.
+- Added `TestProcessAcceptanceCrashRecoveryPreservesSelectedTaskAndClaim`.
+  It kills the production CLI after task selection, durable `github_task_lease`
+  intent, and claim comment submission while the authoritative grant is still
+  pending. An explicit CLI `resume` against seeded authoritative lease state
+  preserves the run, task, candidate digest, base commit, policy digest, and
+  holder; completes the single claim effect without resubmitting the comment,
+  recording another `task.selected` event, or persisting publication intent.
+  This is a controlled external-boundary fixture, not a live GitHub or Codex
+  claim.
+- Fixed `scripts/mvp13_acceptance.sh` to create a private parent directory
+  under `${XDG_CACHE_HOME:-${HOME}/.cache}/altruforge/acceptance` before
+  `mktemp`, so a clean host without an existing cache directory works.
+- Validation on Linux amd64 with Go 1.27.5:
+  `go test ./internal/cli -run '^TestProcessAcceptance' -count=1 -v`,
+  `go test ./... -count=1`, `go test -race ./... -count=1`,
+  `go vet ./...`, `go mod tidy -diff`, and `git diff --check` passed.
+  `./scripts/mvp13_acceptance.sh` passed with a fresh temporary `HOME` and
+  `XDG_CACHE_HOME`. `GOOS=windows GOARCH=amd64 go test ./internal/cli
+  -run '^$' -exec=true` passed as compile-only evidence; native Windows
+  execution of the updated process tests remains pending CI.
+- The live authenticated task-to-Draft-PR handoff remains unverified for the
+  reason recorded above. This follow-up addresses the review findings without
+  claiming the remaining acceptance criteria or release evidence are complete.
+
 ### Dependency handoff
 
 - MVP-14 can rely on the command entry point and local onboarding build, but
