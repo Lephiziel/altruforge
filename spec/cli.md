@@ -16,16 +16,16 @@ an explanation and must not imply that work was performed.
 | `altruforge projects add <owner/repo>` | Implemented: register a selection in local user configuration |
 | `altruforge projects list [--json]` | Implemented: list locally selected projects |
 | `altruforge projects remove <owner/repo>` | Implemented: remove a local selection without altering upstream |
-| `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Runtime composition is implemented but release acceptance is pending: preflights dependencies, selects/leases a permitted task, prepares a pinned workspace, runs Codex and isolated checks, then attempts idempotent Draft PR handoff |
+| `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Implemented and covered by process fixtures and a recorded Linux live handoff: preflights dependencies, selects/leases a permitted task, prepares a pinned workspace, runs Codex and isolated checks, then attempts idempotent Draft PR handoff |
 | `altruforge status [run-id] [--json]` | Implemented: read local durable run state and persisted Draft PR handoff metadata |
-| `altruforge resume <run-id> [--json]` | Runtime composition is implemented but recovery acceptance is pending: revalidates the saved run and resumes only a paused run |
-| `altruforge stop <run-id> [--json]` | Runtime composition is implemented but full-job termination acceptance is pending: requests cancellation from a live owner and waits for its lock release; a paused publication remains resumable for ambiguous-effect reconciliation |
+| `altruforge resume <run-id> [--json]` | Implemented and covered by process recovery fixtures: revalidates the saved run and resumes only a paused run |
+| `altruforge stop <run-id> [--json]` | Implemented and covered by process termination fixtures: requests cancellation from a live owner and waits for its lock release; a paused publication remains resumable for ambiguous-effect reconciliation |
 
-These runtime commands are not release-certified. Required lifecycle scenarios,
-native Windows/macOS execution, and complete process-tree/recovery evidence
-remain pending. A capability failure must fail closed; `doctor` is not evidence
-that a contribution run is ready unless every required check is explicitly
-available.
+These runtime commands are not fully release-certified. Linux live
+task-to-Draft-PR handoff and deterministic process-tree/recovery fixtures are
+recorded, while complete cross-platform release validation remains pending. A
+capability failure must fail closed; `doctor` is not evidence that a
+contribution run is ready unless every required check is explicitly available.
 
 ## Interaction
 

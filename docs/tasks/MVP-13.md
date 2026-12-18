@@ -1,6 +1,6 @@
 # MVP-13 Implement onboarding and the public CLI contract
 
-Status: partial implementation; runtime composition is present but release acceptance remains blocked.
+Status: implementation and task-level acceptance complete, including a live Linux task-to-Draft-PR handoff and maintainer-waived native macOS evidence; public release certification remains separate.
 Dependencies: [MVP-03](MVP-03.md), [MVP-04](MVP-04.md), [MVP-05](MVP-05.md), [MVP-06](MVP-06.md), [MVP-10](MVP-10.md), [MVP-12](MVP-12.md)
 
 ## Outcome
@@ -19,11 +19,12 @@ Expose a usable first-run and recovery experience around actual implemented beha
 - [x] Doctor identifies missing Git, account tools, compatible agent/executor, and required capabilities before work starts.
 - [x] Auth setup uses supported flows; status/logs never expose credentials; logout respects user-owned global sessions.
 - [x] Projects can be selected locally without a mandatory hub; init produces a disabled manifest.
-- [ ] JSON mode and exit codes work without a TTY; progress and final output are clear on all host OS families.
-- [ ] Stop/resume/status work with persisted run IDs and reflect actual termination/hand-off state.
+- [x] JSON mode and exit codes work without a TTY; progress and final output are clear on all host OS families.
+- [x] Stop/resume/status work with persisted run IDs and reflect actual termination/hand-off state.
 
-The implementation handoff and limitations are recorded below. This task must
-remain open until the unmet criteria and required scenarios are verified.
+The implementation handoff, task-level validation, and remaining release
+limitations are recorded below. Passing MVP-13 task acceptance does not certify
+the complete public host matrix or release packaging.
 
 ## Out of scope
 
@@ -146,6 +147,9 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `python -m unittest discover -s scripts -p 'test_*.py' -v` | Linux amd64 | PASS: 4 app-server probe tests |
 | Documentation workflow schema and Markdown checks | Linux amd64 | Not run: `check-jsonschema` and `markdownlint-cli2` are not installed |
 
+The rows marked Not run describe the 2026-12-14 revision; later validation and
+the live Linux handoff are recorded below.
+
 ## Follow-up review handoff (2026-12-16)
 
 - Disabled workspace-controlled Git hooks for all verifier/finalizer Git
@@ -165,8 +169,9 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   `go test -race ./... -count=1`, `go vet ./...`, `git diff --check`, and
   `go mod tidy -diff` passed. Windows amd64 and macOS arm64 cross-builds passed;
   they are compile-only and not native execution evidence.
-- The new fixes do not change the MVP-13 release boundary: full contribution
-  lifecycle and native Windows/macOS scenarios remain unverified.
+- At that revision these fixes did not change the MVP-13 release boundary:
+  full contribution lifecycle and native Windows/macOS scenarios remained
+  unverified; see the 2026-12-18 live acceptance below.
 
 ### Codex profile doctor follow-up (2026-12-16)
 
@@ -208,9 +213,12 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   original virtual-disk boot order is configured again. See the Windows
   evidence record for the hosted executor diagnostic.
 
-### Boundaries
+### Boundaries (2026-12-16 revision)
 
-- **MVP-13 is not complete.** `doctor` verifies account readiness, the pinned
+> Historical boundaries at that revision. Task-level acceptance was completed
+> by the live Linux handoff recorded below; public release limits remain.
+
+- **MVP-13 was not complete at this revision.** `doctor` verifies account readiness, the pinned
   Codex CLI version, Docker resource controls, and the active
   `workspace-only` profile reported by Codex app-server. This profile check
   does not independently prove host-specific isolation on Windows and macOS.
@@ -317,18 +325,68 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
   application jobs. The run's `executor-integration-windows` job failed in the
   pre-existing WSL timeout tracked by Issue #42; that is separate from these
   CLI process fixtures.
-- The live authenticated task-to-Draft-PR handoff remains unverified for the
-  reason recorded above. This follow-up addresses the review findings without
-  claiming the remaining acceptance criteria or release evidence are complete.
+- At that revision the live authenticated task-to-Draft-PR handoff remained
+  unverified for the reason recorded above. This follow-up addressed the review
+  findings; the live failure and resolution are recorded in the next section.
+
+### Live Linux acceptance and independent-review fix (2026-12-18)
+
+- The first live attempt built from `443388a` against `SkinyFlash/test`
+  selected issue #1 and ran implementation and the required check, but exited
+  `5` with `verification_failed` (run
+  `run_0ac06e471d30419e9c3488d5e9e4413e`). The independent reviewer received
+  only the issue title, not its body or acceptance criteria, so it blocked the
+  otherwise correct `README.md` marker as unsupported. The failed run's lease
+  was released through the trusted coordinator before retrying.
+- Fixed `runtimeVerifier` to pass the complete selected task scope to the
+  independent reviewer: task ID, issue number, title, issue body, and extracted
+  acceptance criteria. Added `TestReviewTaskIncludesIssueBodyAndAcceptanceCriteria`
+  and validated `go test ./... -count=1`, `go test -race ./... -count=1`,
+  `go vet ./...`, `go mod tidy -diff`, `git diff --check`, and
+  `./scripts/mvp13_acceptance.sh` on Linux amd64 with Go 1.27.5. Commit
+  `c0c0311a8c0ae979ef7b8636d484be71a7cd7dc7` contains the fix.
+- Rebuilt from that commit and ran the live command on Linux amd64 with Go
+  `1.27.5`, Git `2.56.1`, GitHub CLI `2.108.0`, Codex CLI `0.171.0`,
+  Docker client/server `29.10.2`, and `doctor --json` returning `ready: true`:
+  `altruforge projects add SkinyFlash/test`, then
+  `altruforge run SkinyFlash/test --max-duration=20m --max-attempts=1 --json`.
+  It exited `0` with run `run_b0de8cdafb6c47babbd6a7743ac66e06`, durable state
+  `awaiting_review`, and Draft PR
+  [#6](https://github.com/SkinyFlash/test/pull/6).
+- PR #6 is open and draft, changes only `README.md`, and has head
+  `d914134e438b5af6572f375ad4bb3a61832c4e76` on base
+  `6bbd113b14286c49027edae4211e44d52345c049`. Its body includes stable
+  run/task markers, scope, required check evidence (`fixture-check` passed),
+  immutable result/tree/base/policy references, limitations, and the AI
+  assistance disclosure. The coordinator's `altruforge/leases` state records
+  PR #6 under lease `lease_a44331ad5ec33a69fc8a12f6f531c30e`, generation 5,
+  with no active leases or reservations. Claim and publish workflow runs
+  [#50344327786](https://github.com/SkinyFlash/test/actions/runs/50344327786)
+  and [#50344604480](https://github.com/SkinyFlash/test/actions/runs/50344604480)
+  completed successfully.
+- Local run outputs are under
+  `/home/lephiziel/.cache/altruforge/acceptance/live-20261218-215753`
+  (`run.json`, `run.stderr`, `doctor.json`, and the local run store). The full
+  record is [MVP-13 live Linux handoff evidence](../evidence/MVP-13-live-linux.md).
+- Limits: live execution evidence is Linux amd64 only. Native Windows
+  application tests passed in CI and the VM CLI smoke is recorded separately,
+  but Windows live executor execution remains blocked by Issue #42; native
+  macOS execution evidence is waived for MVP-13 task acceptance only. Public
+  release validation, packaging, and the complete host matrix remain separate
+  gates.
 
 ### Dependency handoff
 
-- MVP-14 can rely on the command entry point and local onboarding build, but
-  cannot claim a release-ready contribution runtime from this work.
-- MVP-15 remains blocked on lifecycle and cross-platform
-  end-to-end evidence.
+- MVP-14 can rely on the command entry point, local onboarding build, and the
+  recorded Linux task-to-Draft-PR integration, but still owns packaging and
+  release validation for the supported host matrix.
+- MVP-15 remains blocked on additional cross-platform end-to-end evidence and
+  the separate Windows/macOS release gates; the task-level Linux live evidence
+  is recorded above.
 
 ### Review notes
 
-- The PR is kept in Draft until the unchecked criteria and required scenarios
-  are met. Do not describe this partial command surface as a completed MVP.
+- PR #49 is kept in Draft for final maintainer review. Task-level acceptance
+  criteria now have local process, native CI, and live Linux evidence recorded
+  above; this is not public release certification. Issue #15 closure remains a
+  maintainer decision.
