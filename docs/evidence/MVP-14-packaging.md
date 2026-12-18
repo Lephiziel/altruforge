@@ -5,7 +5,7 @@
 - Task: MVP-14, Issue [#16](https://github.com/Lephiziel/altruforge/issues/16)
 - PR head revision: `05c07ff20aaa7464eed6c3faa9c3a09146a06e09`
 - CI checkout revision (GitHub pull-request merge commit): `1fb0cd1c07443b01dcc83e237f508c01ab28e9a0`
-- Pull request: [#50](https://github.com/Lephiziel/altruforge/pull/50), Draft
+- Pull request: [#50](https://github.com/Lephiziel/altruforge/pull/50), ready for review
 
 ## Environment and dependencies
 
@@ -83,4 +83,4 @@ notarization, public release, or arm64 runtime execution is claimed.
 ## Review
 
 - Recorded by the implementation agent, 2026-12-18.
-- Draft PR review and maintainer acceptance remain pending.
+- Maintainer review and acceptance remain pending.

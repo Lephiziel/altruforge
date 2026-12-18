@@ -1,6 +1,6 @@
 # MVP-14 Implement cross-platform packaging and release checks
 
-Status: acceptance criteria met in packaging CI; Draft PR #50 awaits maintainer review and integration.
+Status: acceptance criteria met in packaging CI; PR #50 awaits maintainer review and integration.
 Dependencies: [MVP-02](MVP-02.md), [MVP-13](MVP-13.md)
 
 ## Outcome
