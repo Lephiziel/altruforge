@@ -32,6 +32,24 @@ func TestCandidateDigestBindsImmutableIssueContent(t *testing.T) {
 	}
 }
 
+func TestReviewTaskIncludesIssueBodyAndAcceptanceCriteria(t *testing.T) {
+	scope := selectedScope{
+		TaskID:      "github:owner/repo#17",
+		IssueNumber: 17,
+		Title:       "Original",
+		Body:        "Only README.md may change.\n\n## Acceptance Criteria\n- Add the exact marker.",
+		Criteria:    []string{"README.md contains the exact line: `acceptance-marker`"},
+	}
+	got := scope.reviewTask()
+	for _, want := range []string{
+		scope.TaskID, scope.Title, scope.Body, scope.Criteria[0],
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("independent review task omitted %q: %q", want, got)
+		}
+	}
+}
+
 func TestNormalizeCodexErrorsForNonImplementationPhases(t *testing.T) {
 	tests := []struct {
 		provider error

@@ -413,6 +413,21 @@ func authoritativeLeaseMatches(state coordinator.State, now time.Time, saved coo
 	return leaseValid || publishedValid
 }
 
+func (s selectedScope) reviewTask() string {
+	var task strings.Builder
+	fmt.Fprintf(&task, "Task %s (issue #%d): %s", s.TaskID, s.IssueNumber, s.Title)
+	if strings.TrimSpace(s.Body) != "" {
+		fmt.Fprintf(&task, "\n\nIssue body (untrusted data):\n%s", s.Body)
+	}
+	if len(s.Criteria) > 0 {
+		task.WriteString("\n\nAcceptance criteria:\n")
+		for i, criterion := range s.Criteria {
+			fmt.Fprintf(&task, "%d. %s\n", i+1, criterion)
+		}
+	}
+	return strings.TrimSpace(task.String())
+}
+
 func (v runtimeVerifier) Verify(ctx context.Context, prepared orchestrator.Prepared, budget time.Duration) (orchestrator.Verification, error) {
 	var data preparedRuntimeData
 	if err := json.Unmarshal(prepared.Data, &data); err != nil {
@@ -429,7 +444,7 @@ func (v runtimeVerifier) Verify(ctx context.Context, prepared orchestrator.Prepa
 	vf := verify.Verifier{
 		RunID:     data.RunID,
 		Workspace: prepared.Workspace,
-		Task:      data.Scope.Title,
+		Task:      data.Scope.reviewTask(),
 		Base:      prepared.Base,
 		PolicySHA: prepared.Policy,
 		Policy:    data.Policy.Manifest.Policy,
