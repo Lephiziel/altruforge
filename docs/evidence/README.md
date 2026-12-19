@@ -7,6 +7,8 @@ release evidence. Consult each record's limitations before relying on it.
 
 Add evidence records when a task actually runs. A document describing a scenario is not a record that it passed.
 
+[ADR 0005](../adr/0005-linux-amd64-first-release.md) sets Linux amd64 as the first release target. Historical records retain their then-current three-OS gates and task-specific waivers; those statements do not reinstate Windows/macOS live-host blockers for the Linux release. Unverified targets remain experimental, and all outstanding Linux quality/safety gates remain open.
+
 | Field | Required content |
 | --- | --- |
 | Task and revision | MVP ID and immutable tested commit |

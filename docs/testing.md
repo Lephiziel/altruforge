@@ -14,13 +14,15 @@ Tests must demonstrate the behavior promised by the selected task and the draft 
 | Verification | Required check failure, timeout, missing evidence, scope violations, and independent review findings |
 | Publication | Lost response, duplicate request, existing PR reconciliation, stale lease, changed base, and immutable result references |
 | CLI | Stable exit codes, JSON mode, no secret leakage, budget notification, and clean interruption |
-| Platforms | Actual Windows/macOS/Linux execution, spaced/Unicode paths, and non-interactive operation |
+| Platforms | Actual execution, spaced/Unicode paths, and non-interactive operation on each supported release route; initially Linux amd64 under ADR 0005 |
 
 ## Layers
 
 Unit tests cover rules and state. Adapter contract tests check capability behavior. Integration tests use real Git, SQLite, subprocesses, and the executor. End-to-end tests use a dedicated repository and account, never an unsuspecting upstream project.
 
-Live provider tests are opt-in and budgeted. Record the provider/runtime versions and actual environment. No live evidence is claimed in this bootstrap repository.
+Live provider tests are opt-in and budgeted. Record the provider/runtime versions and actual environment. The [evidence index](evidence/README.md) records accepted Linux live and controlled process results with their limits; reuse them where applicable rather than treating an old bootstrap disclaimer as current status.
+
+The [first-release scope](adr/0005-linux-amd64-first-release.md) does not require unavailable Windows/macOS live hosts for Linux MVP-15 acceptance. Keep native application/package CI for those targets and retain historical evidence, without counting it as a complete contribution run. Apply the same runtime qualification requirements before promoting any experimental target later.
 
 ## Evaluating contribution quality
 
@@ -30,4 +32,4 @@ For a bug fix, a regression should fail against the original behavior and pass w
 
 ## Required CI evolution
 
-The current workflow checks documents, schemas, and examples only. MVP-02 adds real Go checks on all required OS families. Executor and live-provider evidence remain separate jobs or recorded release checks; they must not be represented by an unrelated green badge.
+The workflows check documents/contracts, native Go application tests on three OS families, executor integrations, and the declared package matrix. Preserve configured required checks. Executor and live-provider evidence remain separate jobs or recorded release checks; they must not be represented by an unrelated green badge or treated as full contribution evidence on experimental hosts.

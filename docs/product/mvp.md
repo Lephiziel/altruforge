@@ -2,7 +2,9 @@
 
 ## Required end-to-end result
 
-A contributor on Windows, macOS, or Linux can connect GitHub and the first supported coding agent, choose an opted-in GitHub project, and start a bounded run. The tool selects one eligible issue, obtains a valid task lease, announces its plan, implements and checks a patch, and creates at most one Draft PR for that run.
+A contributor on the documented Linux amd64 route can connect GitHub and the first supported coding agent, choose an opted-in GitHub project, and start a bounded run. The tool selects one eligible issue, obtains a valid task lease, announces its plan, implements and checks a patch, and creates at most one Draft PR for that run.
+
+[ADR 0005](../adr/0005-linux-amd64-first-release.md) sequences the first public MVP around the available Linux host. Windows, macOS, and Linux arm64 remain experimental future runtime targets. Their package builds and native CI evidence are retained, but do not establish full runtime support and are not live-host prerequisites for the first Linux release.
 
 The contributor receives the PR link, local verification results, upstream CI status if known, and any limitations. The run ends after handoff. The maintainer decides what to merge.
 
@@ -11,7 +13,7 @@ The contributor receives the PR link, local verification results, upstream CI st
 - GitHub public repositories and contributor-owned forks.
 - Codex as the first completely tested agent adapter.
 - Local contributor execution with an explicit execution boundary.
-- Linux-compatible build/test projects, hosted from all three required operating systems.
+- Linux-compatible build/test projects, hosted from the documented Linux amd64 environment for the first release.
 - YAML project configuration, schema validation, JSON reports, and JSONL events.
 - Persistent checkpoints, explicit resume, cancellation, time limits, retry limits, and bounded concurrent work.
 - Project-controlled coordination and independent upstream checking.
@@ -32,6 +34,6 @@ A global marketplace, GUI, multi-provider parity, native Xcode/Windows build env
 
 ## Acceptance
 
-Every requirement in [release readiness](../release-readiness.md) needs recorded evidence. The first public release requires a complete scenario on Windows, macOS, and Linux; a successful cross-build is insufficient.
+Every requirement in [release readiness](../release-readiness.md) needs recorded evidence for the first supported Linux amd64 route. The first public release requires a complete Linux amd64 scenario and the contribution-quality evaluation in MVP-15. Windows/macOS live runs and Linux arm64 execution qualify those experimental targets separately when hosts become available; they do not block this release. A successful cross-build is insufficient to promote a target to supported.
 
 The public README must distinguish specification, implemented behavior, and verified platforms. No planned installer, package, integration, or test result may be presented as available.

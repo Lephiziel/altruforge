@@ -21,11 +21,14 @@ an explanation and must not imply that work was performed.
 | `altruforge resume <run-id> [--json]` | Implemented and covered by process recovery fixtures: revalidates the saved run and resumes only a paused run |
 | `altruforge stop <run-id> [--json]` | Implemented and covered by process termination fixtures: requests cancellation from a live owner and waits for its lock release; a paused publication remains resumable for ambiguous-effect reconciliation |
 
+The first release targets Linux amd64 under [ADR 0005](../docs/adr/0005-linux-amd64-first-release.md). Windows/macOS and Linux arm64 remain experimental; unavailable live hosts for those targets do not block Linux MVP-15 acceptance.
+
 These runtime commands are not fully release-certified. Linux live
 task-to-Draft-PR handoff and deterministic process-tree/recovery fixtures are
-recorded, while complete cross-platform release validation remains pending. A
-capability failure must fail closed; `doctor` is not evidence that a
-contribution run is ready unless every required check is explicitly available.
+recorded; contribution-quality and remaining Linux release gates are pending.
+Experimental-host qualification is separate. A capability failure must fail
+closed; `doctor` is not evidence that a contribution run is ready unless every
+required check is explicitly available.
 
 ## Interaction
 

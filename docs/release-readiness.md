@@ -1,12 +1,12 @@
 # First public MVP release gate
 
-A release is a maintainer decision supported by evidence. None of the runtime requirements below is currently marked complete.
+A release is a maintainer decision supported by evidence. The first release targets the documented Linux amd64 route under [ADR 0005](adr/0005-linux-amd64-first-release.md). The requirements below remain unchecked until their evidence is accepted. Windows, macOS, and Linux arm64 are experimental; their unavailable live hosts do not block the first Linux release or imply that they have passed runtime qualification.
 
 ## Required evidence
 
-- [ ] MVP-01 records a supported authentication/execution route and provider version matrix.
-- [ ] Required Go, contract, and integration checks pass.
-- [ ] A full task-to-Draft-PR scenario passes on Windows, macOS, and Linux.
+- [ ] MVP-01 records the supported Linux amd64 authentication/execution route and provider version matrix.
+- [ ] Required repository Go/contract CI checks and Linux amd64 release-route integration checks pass.
+- [ ] A full task-to-Draft-PR scenario passes on the documented Linux amd64 route, with accepted evidence reusable from MVP-13.
 - [ ] Cancellation terminates the full job; crash/restart does not duplicate publication.
 - [ ] Concurrent claims and stale lease generations cannot both publish as authorized work.
 - [ ] Required checks are controlled outside agent self-assessment.
@@ -21,7 +21,7 @@ A release is a maintainer decision supported by evidence. None of the runtime re
 
 Publish only actual build artifacts. Do not register a package, publish an installer, or advertise a download that has not been built and tested. Documentation must state the verified host and build-target matrix.
 
-MVP-14 owns packaging and release automation. The bootstrap setup does not contain a release workflow or a pretend application build.
+MVP-14 owns packaging and release automation. Existing Windows/macOS application and packaging CI remains in place. Experimental artifacts must be identified as such; they do not certify supported runtime routes. Experimental-host integration gaps such as Issue #42 remain tracked separately from Linux release acceptance.
 
 The [CLI package workflow](../.github/workflows/release.yml) builds and smoke-tests
 native packages on Ubuntu, macOS, and Windows. It records a SHA-256 checksum and

@@ -2,6 +2,12 @@
 
 ## Artifact status
 
+The first runtime release target is the documented Linux amd64 route under
+[ADR 0005](adr/0005-linux-amd64-first-release.md). Windows, macOS, and Linux
+arm64 packages remain experimental. The build matrix below is preserved; an
+archive or successful packaging smoke is not a full runtime-support claim.
+Release documentation and any experimental downloads must state that status.
+
 The [CLI package workflow](../.github/workflows/release.yml) is the source of
 release packages. It builds these Go targets with CGO disabled and the Go version
 in `go.mod`:

@@ -55,6 +55,6 @@ Hooks initially consume events for notifications. They cannot override a require
 
 ## Boundary that must be proven
 
-[ADR 0003](adr/0003-execution-and-authentication.md) accepts a documented Codex-native research route on tested Linux and Windows environments; it does not claim a production integration. A container by itself does not prove credential separation or cross-platform agent isolation. The Windows/macOS release matrix and production adapter/supervisor still require implementation and evidence.
+[ADR 0003](adr/0003-execution-and-authentication.md) accepts a documented Codex-native research route on tested Linux and Windows environments; it does not by itself certify production integration. A container alone does not prove credential separation or agent isolation. [ADR 0005](adr/0005-linux-amd64-first-release.md) targets Linux amd64 for the first release. Windows/macOS need their own complete runtime evidence before promotion from experimental; their unavailable live hosts do not block Linux acceptance.
 
 See [run lifecycle](../spec/run-lifecycle.md), [coordination](../spec/coordination.md), and [authentication](security/authentication.md).

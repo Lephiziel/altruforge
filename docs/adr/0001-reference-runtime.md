@@ -3,6 +3,8 @@
 Status: accepted.
 Date: 2026-11-13.
 
+Platform release sequencing is amended by [ADR 0005](0005-linux-amd64-first-release.md): Linux amd64 is the first release target; other hosts/architectures are experimental. The original context below is historical. The Go/runtime decision remains accepted.
+
 ## Context
 
 The product is a local harness that supervises long-running external agents, maintains checkpoints, controls execution, and publishes contributions. Windows, macOS, and Linux are public MVP requirements. The specification must remain language-independent.

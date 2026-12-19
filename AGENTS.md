@@ -53,7 +53,7 @@ No runtime tests can run before the Go module exists. Do not report missing test
 
 ## Platform and publication rules
 
-Windows, macOS, and Linux are public MVP requirements. Cross-compilation is not a substitute for execution evidence. Test Unicode/spaced paths, process-tree termination, interruption, and recovery.
+The first public MVP targets Linux amd64 under [ADR 0005](docs/adr/0005-linux-amd64-first-release.md). Windows, macOS, and Linux arm64 remain experimental pending their own runtime qualification. Their unavailable live hosts do not block Linux MVP-15 acceptance or the first Linux release. Preserve existing cross-platform application/package CI and evidence, without claiming that it certifies a complete contribution lifecycle. Cross-compilation is not a substitute for execution evidence. Test Unicode/spaced paths, process-tree termination, interruption, and recovery on the supported release route.
 
 A local report is not a trusted upstream attestation. Publication is a separate operation tied to an immutable result commit and a valid task lease. Retrying a request must not create a second PR for the same run.
 
