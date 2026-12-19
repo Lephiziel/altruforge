@@ -91,9 +91,9 @@ roots and Docker Desktop are outside this stand's qualified route.
    runs native application/process tests and vet, and runs the real Docker
    executor integration with Unicode/spaced temporary paths. Regression
    fixtures remain identified as fixtures, not real provider or forge outcomes.
-4. With authenticated accounts and the strict `workspace-only` profile ready,
+4. With the strict `workspace-only` profile configured,
    local Codex sandbox probes verify a successful workspace command, blocked
-   direct/child access to a synthetic host canary, and blocked WSL access to
+   direct/child access to a synthetic host canary, and blocked WSL/Docker delegation access to
    that canary. A positive unsandboxed WSL control first proves the synthetic
    file is present and readable. No credential file is probed, no model turn
    is used, and unclassified failures do not count as isolation success.
@@ -167,3 +167,59 @@ only one second. The follow-up gives this non-deadline fixture a bounded ten
 seconds for repeated native Git startup; all content, immutable candidate,
 report binding, and rejection assertions are retained. This CI observation is
 separate from stand execution and does not qualify a live scenario.
+
+## Observed stand attempt 2
+
+- Source: `6245001e874200751e9e9bb940c155ba2a1b238a` (PR #53 squash).
+- Actions run: [50448292884](https://github.com/Lephiziel/altruforge/actions/runs/50448292884).
+- Original public [report](windows/stand-preflight-02.json), preserved byte for
+  byte from artifact `17293667268`. ZIP SHA-256:
+  `ab55e29cf291a5901c707e523ce28716cfcde970dc31037b5897492829f82776`;
+  report SHA-256:
+  `5b331adff537b3c937de9adcb710d360b2eddebac267c3854d33b1fa96ff7281`.
+- Observed Windows `10.0.26300.9974`, Go `1.27.3 windows/amd64`,
+  Git `2.56.1.windows.1`, GitHub CLI `2.108.0`, Codex CLI `0.171.0`,
+  WSL `3.0.5.0`, Linux kernel `6.18.58.1-1`, and Docker client/server `29.1.3`.
+  The WSL version command emits UTF-16LE; the original report retains those
+  raw captured bytes in its JSON string rather than altering the evidence.
+- The process-scoped PowerShell setting, immutable checkout, verified tool
+  downloads, and all three native executable builds passed on `WINDOWS`.
+- Four native Go-captured Docker version calls returned exit 0. The first
+  cold call took approximately 15 seconds; subsequent calls were below one
+  second. This proves basic local transport, not the full executor lifecycle.
+- The native application suite failed in the deterministic crash-recovery
+  fixture while cloning its local source repository. The CLI returned redacted
+  `preparation_failed` / `network_failure`; no real forge/provider request was
+  made by that fixture. Other packages, including the LF/CRLF regression,
+  passed. The old supervisor then stopped before vet, live Docker executor
+  integration, account/profile checks, and sandbox boundary probes.
+- The supervisor itself nested every test below its already deep private
+  controller directory. The long crash-recovery test name plus the run workspace
+  and Git object suffix can exceed Windows' default 260-character path limit.
+  The final fix uses a short, uniquely owned OS-temp root containing Unicode
+  and a space; all original tests and assertions are retained.
+- An unmerged diagnostic branch reproduced `Filename too long` with real
+  Windows Git and showed that local/per-command Git configuration alone did
+  not make all object operations work in that extreme layout. That unfinished
+  runtime change and its added long-path gate are excluded from this task.
+  Paths above Git for Windows' default limits remain unqualified; this is not
+  evidence of general long-path support.
+- The follow-up supervisor records independent failed checks and continues
+  vet, executor, authentication and local boundary observations. Any blocker
+  still prevents a live model turn and makes the overall acceptance job fail.
+- Local sandbox probes are independent of sign-in. Direct/child/WSL and Docker
+  delegation probes use only a synthetic single host file, with positive host
+  controls. Docker containers have no network, a read-only root, dropped
+  capabilities and bounded resources; cleanup verifies their unique ownership.
+  Actual account files are never mounted or opened by a probe.
+
+No Windows release gate was closed in this attempt. Task-to-Draft-PR did not
+run; no test contribution or provider model turn occurred.
+
+The diagnostic PR revisions `68a7bf07d9c05a17a5a50852b3bd92a273900212`,
+`ef6c243b17d1d68791ed2ebf192503518bcedc66`, and
+`eda76a215e62923a332cb24a4aa7d7d1b15d8554` remain in its history. They
+record controlled long-path failures on hosted Windows, not completed stand
+qualification. The final implementation restores the existing runtime Git
+behavior and bounds the test harness path depth instead. Windows path-space
+and non-ASCII acceptance assertions are preserved.

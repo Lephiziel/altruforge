@@ -1,0 +1,194 @@
+{
+  "schema_version": "0.1",
+  "request": {
+    "id": "windows-wsl-preflight-20261219-02",
+    "phase": "preflight",
+    "repository": "SkinyFlash/test",
+    "max_duration_seconds": 1200,
+    "max_attempts": 1,
+    "expected_issue": 0
+  },
+  "source_sha": "6245001e874200751e9e9bb940c155ba2a1b238a",
+  "workflow_run": "https://github.com/Lephiziel/altruforge/actions/runs/50448292884",
+  "runner": "WINDOWS",
+  "host": "windows/amd64",
+  "started_at": "2026-12-19T05:21:43.6368855Z",
+  "finished_at": "2026-12-19T05:22:36.0024035Z",
+  "checks": [
+    {
+      "name": "go version",
+      "argv": [
+        "go",
+        "version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 26,
+      "timed_out": false,
+      "stdout_sha256": "8a7482001971a0707b9cb457418796cfa6dcb3cdfcc3ff560a2f1d87635285c4",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "go version go1.27.3 windows/amd64\n"
+    },
+    {
+      "name": "git version",
+      "argv": [
+        "git",
+        "--version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 51,
+      "timed_out": false,
+      "stdout_sha256": "5be4d6dbff5662667c583145c2a3faaae4fd521cb6a24b4c629b7e053f02e54f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "git version 2.56.1.windows.1\n"
+    },
+    {
+      "name": "gh version",
+      "argv": [
+        "gh",
+        "--version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 744,
+      "timed_out": false,
+      "stdout_sha256": "070d18668fc5ea19b04c12ea92911ae90a2c832088bc6b5d0fb15f3f53ef6374",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "gh version 2.108.0 (2026-12-16)\nhttps://github.com/cli/cli/releases/tag/v2.108.0\n"
+    },
+    {
+      "name": "codex version",
+      "argv": [
+        "codex",
+        "--version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 5596,
+      "timed_out": false,
+      "stdout_sha256": "6c6519d679ed72f92aa1bf49fcba7998064d683b8e58007cfe01d1763da2a956",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "codex-cli 0.171.0\n"
+    },
+    {
+      "name": "Windows OS version",
+      "argv": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "ver"
+      ],
+      "exit_code": 0,
+      "duration_ms": 40,
+      "timed_out": false,
+      "stdout_sha256": "d434a016e1e2027711c6b57f9f9c3d6155c61d80c4ad43414ae2b4536ecf552b",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "\r\nMicrosoft Windows [Version 10.0.26300.9974]\r\n"
+    },
+    {
+      "name": "WSL version",
+      "argv": [
+        "wsl.exe",
+        "--version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 68,
+      "timed_out": false,
+      "stdout_sha256": "d5e3b5a6496973ede5b25909974182a355e9a8e27532dd424c28c28555a8634f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "W\u0000S\u0000L\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00003\u0000.\u00000\u0000.\u00005\u0000.\u00000\u0000\r\u0000\n\u0000K\u0000e\u0000r\u0000n\u0000e\u0000l\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00006\u0000.\u00001\u00008\u0000.\u00005\u00008\u0000.\u00001\u0000-\u00001\u0000\r\u0000\n\u0000W\u0000S\u0000L\u0000g\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u0000.\u00000\u0000.\u00007\u00009\u0000\r\u0000\n\u0000M\u0000S\u0000R\u0000D\u0000C\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u0000.\u00002\u0000.\u00007\u00003\u00009\u00001\u0000\r\u0000\n\u0000D\u0000i\u0000r\u0000e\u0000c\u0000t\u00003\u0000D\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u0000.\u00006\u00001\u00001\u0000.\u00001\u0000-\u00008\u00001\u00005\u00002\u00008\u00005\u00001\u00001\u0000\r\u0000\n\u0000D\u0000X\u0000C\u0000o\u0000r\u0000e\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u00000\u0000.\u00000\u0000.\u00002\u00006\u00001\u00000\u00000\u0000.\u00001\u0000-\u00002\u00004\u00000\u00003\u00003\u00001\u0000-\u00001\u00004\u00003\u00005\u0000.\u0000g\u0000e\u0000-\u0000r\u0000e\u0000l\u0000e\u0000a\u0000s\u0000e\u0000\r\u0000\n\u0000W\u0000i\u0000n\u0000d\u0000o\u0000w\u0000s\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u00000\u0000.\u00000\u0000.\u00002\u00006\u00003\u00000\u00000\u0000.\u00009\u00009\u00007\u00004\u0000\r\u0000\n\u0000"
+    },
+    {
+      "name": "Codex sandbox CLI contract",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--help"
+      ],
+      "exit_code": 0,
+      "duration_ms": 38,
+      "timed_out": false,
+      "stdout_sha256": "5cecb04dfd61099d4e4ca16da16ec979bf057734a85656f298bf2e7b87077947",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "Run commands within a Codex-provided sandbox\n\nUsage: codex sandbox [OPTIONS] [COMMAND]... [COMMAND]\n\nCommands:\n  uninstall  Remove the legacy Windows sandbox's machine-wide accounts and network rules\n  help       Print this message or the help of the given subcommand(s)\n\nArguments:\n  [COMMAND]...\n          Full command args to run under Windows restricted token sandbox\n\nOptions:\n  -c, --config \u003ckey=value\u003e\n          Override a configuration value that would otherwise be loaded from `~/.codex/config.toml`.\n          Use a dotted path (`foo.bar.baz`) to override nested values. The `value` portion is parsed\n          as TOML. If it fails to parse as TOML, the raw string is used as a literal.\n          \n          Examples: - `-c model=\"o3\"` - `-c 'sandbox_permissions=[\"di[REDACTED]\"]'` - `-c\n          shell_environment_policy.inherit=all`\n\n      --sandbox-state-json \u003cJSON\u003e\n          Opaque JSON value from `codex/sandbox-state` to apply directly\n\n      --enable \u003cFEATURE\u003e\n          Enable a feature (repeatable). Equivalent to `-c features.\u003cname\u003e=true`\n\n      --sandbox-state-readable-root \u003cSANDBOX_STATE_READABLE_ROOT\u003e\n          Add a readable root to the supplied sandbox state. Repeat for multiple roots\n\n      --disable \u003cFEATURE\u003e\n          Disable a feature (repeatable). Equivalent to `-c features.\u003cname\u003e=false`\n\n      --sandbox-state-disable-network\n          Disable direct network access in the supplied sandbox state\n\n  -P, --permission-profile \u003cNAME\u003e\n          Named permissions profile to apply from the active configuration stack\n\n  -p, --profile \u003cCONFIG_PROFILE\u003e\n          Layer $CODEX_HOME/\u003cname\u003e.config.toml on top of the base user config\n\n  -C, --cd \u003cDIR\u003e\n          Working directory used for profile resolution and command execution\n\n      --include-managed-config\n          Include managed requirements while resolving an explicit permissions profile\n\n  -h, --help\n          Print help (see a summary with '-h')\n"
+    },
+    {
+      "name": "captured Docker version 1",
+      "argv": [
+        "docker",
+        "version",
+        "--format",
+        "{{.Client.Version}}|{{.Server.Version}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 14931,
+      "timed_out": false,
+      "stdout_sha256": "4f382507bc65df881101eb6875e445bbddba9af74ab827127d0d8d54f5ecc91d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4",
+      "public_output": "29.1.3|29.1.3\ndockerwsl: starting WSL Docker CLI\ndockerwsl: started WSL Docker CLI process\ndockerwsl: assigned WSL Docker CLI process to cleanup job\ndockerwsl: WSL Docker CLI exited successfully\n"
+    },
+    {
+      "name": "captured Docker version 2",
+      "argv": [
+        "docker",
+        "version",
+        "--format",
+        "{{.Client.Version}}|{{.Server.Version}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 189,
+      "timed_out": false,
+      "stdout_sha256": "4f382507bc65df881101eb6875e445bbddba9af74ab827127d0d8d54f5ecc91d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4",
+      "public_output": "29.1.3|29.1.3\ndockerwsl: starting WSL Docker CLI\ndockerwsl: started WSL Docker CLI process\ndockerwsl: assigned WSL Docker CLI process to cleanup job\ndockerwsl: WSL Docker CLI exited successfully\n"
+    },
+    {
+      "name": "captured Docker version 3",
+      "argv": [
+        "docker",
+        "version",
+        "--format",
+        "{{.Client.Version}}|{{.Server.Version}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 183,
+      "timed_out": false,
+      "stdout_sha256": "4f382507bc65df881101eb6875e445bbddba9af74ab827127d0d8d54f5ecc91d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4",
+      "public_output": "29.1.3|29.1.3\ndockerwsl: starting WSL Docker CLI\ndockerwsl: started WSL Docker CLI process\ndockerwsl: assigned WSL Docker CLI process to cleanup job\ndockerwsl: WSL Docker CLI exited successfully\n"
+    },
+    {
+      "name": "captured Docker version 4",
+      "argv": [
+        "docker",
+        "version",
+        "--format",
+        "{{.Client.Version}}|{{.Server.Version}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 203,
+      "timed_out": false,
+      "stdout_sha256": "4f382507bc65df881101eb6875e445bbddba9af74ab827127d0d8d54f5ecc91d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4",
+      "public_output": "29.1.3|29.1.3\ndockerwsl: starting WSL Docker CLI\ndockerwsl: started WSL Docker CLI process\ndockerwsl: assigned WSL Docker CLI process to cleanup job\ndockerwsl: WSL Docker CLI exited successfully\n"
+    },
+    {
+      "name": "native application and process tests",
+      "argv": [
+        "go",
+        "test",
+        "./...",
+        "-count=1",
+        "-timeout=12m"
+      ],
+      "exit_code": 1,
+      "duration_ms": 30270,
+      "timed_out": false,
+      "stdout_sha256": "c2d45f770b058cb2ac6ae27572a1658f59972728cea755579bf78b0708de9bee",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "?   \tgithub.com/Lephiziel/altruforge/cmd/altruforge\t[no test files]\n?   \tgithub.com/Lephiziel/altruforge/cmd/altruforge-docker-wsl\t[no test files]\nok  \tgithub.com/Lephiziel/altruforge/internal/agent/codex\t1.991s\n--- FAIL: TestProcessAcceptanceCrashRecoveryPreservesSelectedTaskAndClaim (4.29s)\n    acceptance_process_test.go:926: resumed pending-claim crash exit=5, want quota pause 6; stdout=\"{\\\"details\\\":{\\\"reason\\\":\\\"preparation_failed\\\",\\\"run_id\\\":\\\"run_e158b8c0698144f299bf7264c65b9bcc\\\",\\\"state\\\":\\\"failed\\\"},\\\"error\\\":{\\\"code\\\":5,\\\"message\\\":\\\"clone public repository: network_failure\\\"},\\\"schema_version\\\":\\\"0.1\\\"}\\n\" stderr=\"Progress: Run started.\\nProgress: Checking project policy, account identity, and Docker capabilities.\\nProgress: Revalidating saved run before explicit resume.\\nProgress: Looking for eligible work.\\nProgress: Selected task github:acceptance/test#9: \\\"Deterministic quota fixture\\\".\\nclone public repository: network_failure\\n\"\nFAIL\nFAIL\tgithub.com/Lephiziel/altruforge/internal/cli\t22.133s\nok  \tgithub.com/Lephiziel/altruforge/internal/coordinator\t2.008s\nok  \tgithub.com/Lephiziel/altruforge/internal/dockerwsl\t1.093s\nok  \tgithub.com/Lephiziel/altruforge/internal/executor\t1.830s\nok  \tgithub.com/Lephiziel/altruforge/internal/forge/github\t1.838s\nok  \tgithub.com/Lephiziel/altruforge/internal/manifest\t1.076s\nok  \tgithub.com/Lephiziel/altruforge/internal/orchestrator\t9.299s\nok  \tgithub.com/Lephiziel/altruforge/internal/publish\t3.748s\nok  \tgithub.com/Lephiziel/altruforge/internal/store\t2.790s\nok  \tgithub.com/Lephiziel/altruforge/internal/task\t1.738s\nok  \tgithub.com/Lephiziel/altruforge/internal/verify\t20.871s\nok  \tgithub.com/Lephiziel/altruforge/internal/workspace\t6.263s\nok  \tgithub.com/Lephiziel/altruforge/scripts/releasepack\t1.006s\nok  \tgithub.com/Lephiziel/altruforge/scripts/windowsacceptance\t0.756s\nFAIL\n"
+    }
+  ],
+  "doctor_capabilities": {},
+  "blockers": [
+    "native application tests failed"
+  ],
+  "live_result": "not_run"
+}

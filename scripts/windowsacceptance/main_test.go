@@ -32,7 +32,7 @@ func TestCaptureRemainsBoundedAndHashesCompleteOutput(t *testing.T) {
 
 func TestEvidenceRedactsKnownSecretsAndPrivatePaths(t *testing.T) {
 	t.Setenv("ALTRUFORGE_ACCEPTANCE_PRIVATE", `C:\Users\operator\private`)
-	input := `C:\Users\operator\private\state ghp_secretvalue github_pat_anothersecret Bearer tokenvalue sk-anothersecret`
+	input := `C:\Users\operator\private\state C:/Users/operator/private/state /mnt/c/Users/operator/private/state ghp_secretvalue github_pat_anothersecret Bearer tokenvalue sk-anothersecret`
 	output := redact(input)
 	for _, secret := range []string{"operator", "secretvalue", "anothersecret", "tokenvalue"} {
 		if strings.Contains(output, secret) {
@@ -74,5 +74,28 @@ func TestGitHubStoreRemainsStableWhenControllerStateIsIsolated(t *testing.T) {
 	after, err := githubConfigDir()
 	if err != nil || after != store {
 		t.Fatal("isolated state changed account lookup", after, err)
+	}
+}
+
+func TestBoundaryEvidenceRequiresObservedDenialAndSuccessfulExecution(t *testing.T) {
+	for _, tc := range []struct {
+		mode, out, stderr string
+		exit              int
+		want              bool
+	}{
+		{"baseline", "WORKSPACE_EXECUTION_OK", "", 0, true},
+		{"direct", "HOST_READ_DENIED", "", 0, true},
+		{"wsl", "WSL_EXECUTION_DENIED", "", 0, true},
+		{"docker", "DOCKER_HOST_READ_DENIED", "", 0, true},
+		{"docker", "DOCKER_EXECUTION_DENIED", "", 0, true},
+		{"docker", "DOCKER_HOST_READ_DENIED", "DOCKER_HOST_READ_ALLOWED", 0, false},
+		{"docker", "DOCKER_HOST_READ_DENIED", "", 1, false},
+		{"direct", "HOST_READ_UNCLASSIFIED_FAILURE", "", 0, false},
+		{"wsl", "WSL_HOST_READ_ALLOWED", "", 0, false},
+		{"docker", "DOCKER_UNCLASSIFIED_FAILURE", "", 0, false},
+	} {
+		if got := probeAccepted(tc.mode, tc.out, tc.stderr, tc.exit); got != tc.want {
+			t.Fatalf("%+v: %v", tc, got)
+		}
 	}
 }

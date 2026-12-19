@@ -90,6 +90,11 @@ func redact(s string) string {
 	for _, key := range []string{"ALTRUFORGE_ACCEPTANCE_PRIVATE", "GITHUB_WORKSPACE", "RUNNER_TEMP", "USERPROFILE"} {
 		if value := os.Getenv(key); value != "" {
 			s = strings.ReplaceAll(s, value, "["+key+"]")
+			s = strings.ReplaceAll(s, strings.ReplaceAll(value, `\`, "/"), "["+key+"]")
+			if len(value) >= 3 && value[1] == ':' && (value[2] == '\\' || value[2] == '/') {
+				mapped := "/mnt/" + strings.ToLower(value[:1]) + strings.ReplaceAll(value[2:], `\`, "/")
+				s = strings.ReplaceAll(s, mapped, "["+key+":WSL]")
+			}
 		}
 	}
 	return s
@@ -213,22 +218,25 @@ func acceptance(r *report, private string) {
 			return
 		}
 	}
-	temp := filepath.Join(private, "Тест пути")
-	if err := os.MkdirAll(temp, 0700); err != nil {
+	// Use a short OS-temp root. Nesting the entire suite below the private
+	// controller directory made its Git loose-object paths exceed MAX_PATH.
+	temp, err := os.MkdirTemp(os.TempDir(), "Ю п-")
+	if err != nil {
 		r.Blockers = append(r.Blockers, "Unicode test directory unavailable")
 		return
 	}
+	defer os.RemoveAll(temp)
+
 	_ = os.Setenv("TEMP", temp)
 	_ = os.Setenv("TMP", temp)
+
 	_, _, code := execute(r, "native application and process tests", 15*time.Minute, true, "go", "test", "./...", "-count=1", "-timeout=12m")
 	if code != 0 {
 		r.Blockers = append(r.Blockers, "native application tests failed")
-		return
 	}
 	_, _, code = execute(r, "native vet", 10*time.Minute, true, "go", "vet", "./...")
 	if code != 0 {
 		r.Blockers = append(r.Blockers, "native vet failed")
-		return
 	}
 	_ = os.Setenv("ALTRUFORGE_DOCKER_INTEGRATION", "1")
 	docker, _ := exec.LookPath("docker")
@@ -236,7 +244,6 @@ func acceptance(r *report, private string) {
 	_, _, code = execute(r, "native controller WSL executor integration", 22*time.Minute, true, "go", "test", "./internal/executor", "-run", "^TestDockerIntegrationRunAndCancellation$", "-count=1", "-v", "-timeout=21m")
 	if code != 0 {
 		r.Blockers = append(r.Blockers, "WSL executor integration failed")
-		return
 	}
 	authOut, authErr, authCode := execute(r, "Codex subscriber authentication", 30*time.Second, false, "codex", "login", "status")
 	r.Capabilities["codex_chatgpt_sign_in"] = authCode == 0 && strings.Contains(strings.ToLower(authOut+authErr), "chatgpt")
@@ -285,9 +292,8 @@ func acceptance(r *report, private string) {
 	} else {
 		r.ForkApproval = "all_external_contributors"
 	}
-	if doctorCode == 0 {
-		boundary(r, private)
-	}
+	// Local sandbox probes start no model turn and require no account sign-in.
+	boundary(r, private)
 	if r.Request.Phase == "preflight" {
 		return
 	}

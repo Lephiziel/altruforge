@@ -354,8 +354,15 @@ func runAcceptanceGitStub(args []string) int {
 		}
 	}
 	cmd := exec.Command(realGit, args...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd.Stdin, cmd.Stdout = os.Stdin, os.Stdout
+	var diagnostic strings.Builder
+	cmd.Stderr = io.MultiWriter(os.Stderr, &diagnostic)
 	if err := cmd.Run(); err != nil {
+		// This stub rewrites the fixed public fixture URL to an owned local repo.
+		// Preserve only its controlled Git failure for the parent regression test.
+		if directory := os.Getenv("ALTRUFORGE_ACCEPTANCE_GITHUB_DIR"); directory != "" {
+			_ = os.WriteFile(filepath.Join(directory, "git-fixture-error.txt"), []byte(diagnostic.String()), 0600)
+		}
 		if exit, ok := err.(*exec.ExitError); ok {
 			return exit.ExitCode()
 		}
@@ -923,7 +930,8 @@ func TestProcessAcceptanceCrashRecoveryPreservesSelectedTaskAndClaim(t *testing.
 
 	resumed := runAcceptanceCLIWithEnv(t, testExe, config, binDir, []string{"resume", runID, "--json"}, fixtureEnv)
 	if resumed.code != 6 {
-		t.Fatalf("resumed pending-claim crash exit=%d, want quota pause 6; stdout=%q stderr=%q", resumed.code, resumed.stdout, resumed.stderr)
+		diagnostic, _ := os.ReadFile(filepath.Join(githubDir, "git-fixture-error.txt"))
+		t.Fatalf("resumed pending-claim crash exit=%d, want quota pause 6; stdout=%q stderr=%q; controlled Git fixture: %s", resumed.code, resumed.stdout, resumed.stderr, diagnostic)
 	}
 	assertErrorJSONCode(t, resumed.stdout, 6)
 	if !strings.Contains(resumed.stderr, "Progress: Revalidating saved run before explicit resume.") ||
