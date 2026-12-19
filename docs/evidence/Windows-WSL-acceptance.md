@@ -313,3 +313,57 @@ synthetic GitHub/API-key/environment sentinels must still be excluded. This
 fix does not explain the direct CLI sandbox startup failure above, whose
 parent already had the full stand environment. An authenticated tool turn
 through the production adapter is still required.
+
+## Observed stand attempt 5
+
+- Source: `cee0e6211d6915f84537b12e0c5709beb76e8c52` (PR #56 squash).
+- Actions run: [50456798711](https://github.com/Lephiziel/altruforge/actions/runs/50456798711).
+- Original public [report](windows/stand-preflight-05.json), preserved byte for
+  byte from artifact `17297411622`. ZIP SHA-256:
+  `59a987c6b04ea1fce2ba9c1cd077540f8b23fb95908138d79e8392d6d9dca84a`;
+  report SHA-256:
+  `f59b368adabba2be063cf84e3f9f5d5ff9b8d77f275ce5c2023786579cd5c1f2`.
+- All three native executable builds, the complete native Go suite and vet
+  passed. The new production-provider environment regression passed natively.
+- Four captured Docker version calls passed; the real executor integration
+  passed again (`TestDockerIntegrationRunAndCancellation`, 85.10 seconds).
+- The measured runner context is `session_id: 0`, `user_interactive: false`.
+  Host PowerShell and sandboxed cmd passed. Both sandboxed PowerShell launches
+  (normal `-File` and absolute executable with an inline constant command)
+  exited `0xC0000142` with no output. An executable-name lookup failure alone
+  cannot explain both observations.
+- The observed session and workload split match the reported upstream
+  noninteractive launch limitation linked above. This stand has not yet run
+  the controlled interactive-session comparison, so the exact cause and its
+  resolution are not claimed as independently proven.
+- GitHub and Codex remained unsigned in. Repository-wide external workflow
+  approval, the authenticated profile, filesystem/WSL/Docker boundary probes,
+  and task-to-Draft-PR remain blocked. No model turn or contribution was made.
+
+### Required operator step before the next comparison
+
+The operator must use the Windows desktop session under `zahar`, not an SSH
+shell, for the next launch-context comparison. Wait until runner `WINDOWS`
+is idle, stop only its existing listener/service, and start its existing
+`run.cmd` from the runner directory in that desktop session. Do not unregister
+the runner, alter desktop ACLs, change sandbox permissions, enable VM features
+or reboot. Starting a CLI through a desktop session does not give the CLI a
+TTY: the acceptance supervisor still captures its standard streams as pipes.
+
+Complete the two supported account sign-ins under that same Windows user:
+
+```powershell
+$afTools = Join-Path $env:LOCALAPPDATA 'Altruforge\acceptance\50456798711-1'
+$afGh = (Get-ChildItem "$afTools\gh" -Recurse -Filter gh.exe | Select-Object -First 1).FullName
+& $afGh auth login --hostname github.com --git-protocol https --web
+& "$afTools\codex\bin\codex.exe" login --device-auth
+```
+
+Use the contributor's GitHub account `Lephiziel` and supported Codex ChatGPT
+sign-in. Confirm the login in the user's browser; never paste credentials or
+device codes into issues, reports or chat. No account files need to be copied.
+The next protected-main preflight will verify the actual account capabilities,
+tighten and verify external workflow approval through the authenticated owner
+CLI, and repeat the sandbox baseline/denial probes. Only actual passing checks
+can authorize a later separately bounded live request. An interactive launch
+is a proposed comparison, not a recorded successful workaround on this stand.
