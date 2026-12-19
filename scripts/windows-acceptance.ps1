@@ -37,7 +37,7 @@ if (!$codexHome) { $codexHome = Join-Path $env:USERPROFILE '.codex' }
 New-Item -ItemType Directory -Force $codexHome | Out-Null
 $config = Join-Path $codexHome 'config.toml'
 if (!(Test-Path $config)) {
-    $profile = @'
+    $strictConfig = @'
 default_permissions = "workspace-only"
 [permissions.workspace-only]
 extends = ":workspace"
@@ -53,7 +53,7 @@ ignore_default_excludes = false
 sandbox = "mxc"
 '@
     $stream = [System.IO.File]::Open($config, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
-    try { $bytes = [System.Text.Encoding]::UTF8.GetBytes($profile); $stream.Write($bytes, 0, $bytes.Length); $stream.Flush() } finally { $stream.Dispose() }
+    try { $bytes = [System.Text.Encoding]::UTF8.GetBytes($strictConfig); $stream.Write($bytes, 0, $bytes.Length); $stream.Flush() } finally { $stream.Dispose() }
 }
 # Keep all packaged sandbox companions beside Codex; do not copy just codex.exe.
 $env:PATH = $bin + ';' + $gh.Directory.FullName + ';' + $codex.Directory.FullName + ';' + $env:PATH

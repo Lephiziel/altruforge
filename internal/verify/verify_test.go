@@ -342,7 +342,9 @@ func TestConvertedCheckoutKeepsReportDigestBoundToCandidateTree(t *testing.T) {
 		v := testVerifier()
 		v.Base = base
 		v.Source = gitWorkspace
-		result, verifyErr := v.Verify(context.Background(), time.Second)
+		// This tests checkout content, not deadlines. Allow bounded room for
+		// repeated native Git startup on loaded Windows runners.
+		result, verifyErr := v.Verify(context.Background(), 10*time.Second)
 		if verifyErr != nil || !result.Passed {
 			t.Fatalf("verification failed: result=%+v err=%v", result, verifyErr)
 		}

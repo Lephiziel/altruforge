@@ -47,7 +47,7 @@ jobs:
     timeout-minutes: 90
     defaults:
       run:
-        shell: powershell
+        shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -Command ". '{0}'"
     steps:
       - name: Require the designated runner before checkout
         run: |

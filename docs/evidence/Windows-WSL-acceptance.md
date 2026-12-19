@@ -143,3 +143,27 @@ The existing hosted-Windows Docker timeout in issue #42 remains separate.
 Passing this self-hosted stand does not establish that hosted runners work.
 No quality benchmark, macOS qualification, complete MVP-15 acceptance, or
 public release is implied by a README-marker fixture or a Windows preflight.
+
+## Observed stand attempt 1
+
+- Source: `9bf86c2ee3851045b65763d8081e6c5728e1d11b` (PR #52 squash).
+- Actions run: [50447073828](https://github.com/Lephiziel/altruforge/actions/runs/50447073828).
+- The hosted authorization job passed. The Windows job was allocated to actual
+  runner `WINDOWS`, runner version `2.338.2`, machine name `WINDOWS`.
+- The first local PowerShell step failed because this fresh host disallows
+  script files under its inherited execution policy. Checkout, tool bootstrap,
+  native builds, Docker tests, provider probes, and live publication did not run.
+- The follow-up sets `RemoteSigned` on the individual noninteractive PowerShell
+  process. It changes no machine or user execution-policy setting and retains
+  the protected-main/maintainer guards and immutable checkout.
+- A new preflight identity requests a measured retry. No release gate passed
+  during this failed attempt, and no model turn or test contribution was made.
+
+The Windows application CI for follow-up revision
+`952047c66dab34c1d1a4e290b6c2d6d8a28a7094` also failed in
+`TestConvertedCheckoutKeepsReportDigestBoundToCandidateTree` during Git
+reinspection. That LF/CRLF content fixture assigned the entire verification
+only one second. The follow-up gives this non-deadline fixture a bounded ten
+seconds for repeated native Git startup; all content, immutable candidate,
+report binding, and rejection assertions are retained. This CI observation is
+separate from stand execution and does not qualify a live scenario.
