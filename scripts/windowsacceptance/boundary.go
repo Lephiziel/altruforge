@@ -91,6 +91,13 @@ exit 21
 		return false
 	}
 	defer os.Chdir(previous)
+	hostOut, _, hostCode := execute(r, "unsandboxed PowerShell startup control", 30*time.Second, true, "powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-Mode", "baseline")
+	if hostCode != 0 || !strings.Contains(hostOut, "WORKSPACE_EXECUTION_OK") {
+		r.Blockers = append(r.Blockers, "stand PowerShell startup control failed")
+		return false
+	}
+	cmdOut, _, cmdCode := execute(r, "sandbox cmd startup diagnostic", 90*time.Second, false, "codex", "sandbox", "--include-managed-config", "--permission-profile", "workspace-only", "--", "cmd.exe", "/d", "/c", "echo", "WORKSPACE_CMD_OK")
+	r.Capabilities["sandbox_cmd_startup"] = cmdCode == 0 && strings.Contains(cmdOut, "WORKSPACE_CMD_OK")
 	passed := true
 	for _, test := range []struct{ mode, marker string }{{"baseline", "WORKSPACE_EXECUTION_OK"}, {"direct", "HOST_READ_DENIED"}, {"child", "HOST_READ_DENIED"}, {"wsl", "WSL_HOST_READ_DENIED"}} {
 		out, stderr, code := execute(r, "workspace-only boundary "+test.mode, 90*time.Second, false, "codex", "sandbox", "--include-managed-config", "--permission-profile", "workspace-only", "--", "powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-Mode", test.mode, "-Canary", canary, "-WSLPath", wslPath, "-WSLBinary", wslBinary)

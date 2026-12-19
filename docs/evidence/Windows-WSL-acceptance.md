@@ -223,3 +223,51 @@ record controlled long-path failures on hosted Windows, not completed stand
 qualification. The final implementation restores the existing runtime Git
 behavior and bounds the test harness path depth instead. Windows path-space
 and non-ASCII acceptance assertions are preserved.
+
+## Observed stand attempt 3
+
+- Source: `2149c5c71eff1f886b2066e13e1e7078bcac4843` (PR #54 squash).
+- Actions run: [50452081568](https://github.com/Lephiziel/altruforge/actions/runs/50452081568).
+- Original [report](windows/stand-preflight-03.json), artifact `17294669250`.
+  ZIP SHA-256:
+  `c592cf374c64f58b5aabe4825cf692a2b6145c791493bc0c06fc69ae1bc9fefa`;
+  report SHA-256:
+  `b98b6a0a9b61ab4e3cbc882af04a980b967f0d1495efd7e58e76797ba95cfb69`.
+- Native controller/companion builds and all four captured Docker calls passed.
+- **Real native Windows-to-WSL executor integration passed**, exit 0,
+  `TestDockerIntegrationRunAndCancellation` in 69.42 seconds. Its actual worker
+  checks include pinned image/resource validation, controlled allowlisted and
+  denied egress/DNS, timeout cancellation and owned-container removal. This is
+  live Docker evidence, independent of fake provider/forge lifecycle fixtures.
+- Native vet passed. The application suite still failed only in the controlled
+  crash-recovery fixture: its full test-name prefix plus the workspace/run ID
+  and Git branch/run ID made the ref lock filename exceed the Windows limit.
+  The controlled Git diagnostic now explicitly reports `Filename too long`.
+  The follow-up gives this fixture a short owned prefix and retains its full
+  selected-task, claim, budget and recovery assertions.
+- GitHub and Codex CLI versions were available, but neither operator account
+  was signed in. ChatGPT sign-in and the active authenticated provider profile
+  were not established. The repository-wide external-workflow approval setting
+  could not be verified through the unsigned-in operator CLI.
+- The synthetic host canary's direct WSL positive control passed. The configured
+  Codex sandbox PowerShell startup baseline exited `0xC0000142`; no filesystem,
+  WSL delegation or Docker delegation denial is claimed from that failure.
+- The follow-up confines the Unicode/spaced TEMP override to regression and
+  executor commands, restores the stand environment for provider/doctor calls,
+  and adds unsandboxed PowerShell and sandboxed cmd startup diagnostics. These
+  compare actual startup behavior without a model turn, credential reads,
+  weaker permissions, backend fallback, VM feature changes or a reboot.
+
+The native Docker route has actual passing executor evidence. Complete native
+Windows CLI lifecycle, provider boundary, authenticated task-to-Draft-PR and
+repository-wide runner approval remain incomplete. No release gate is closed.
+
+The Windows application CI for PR #55 revision
+`eae8aedde7232b9010584c9d7b0fae35faa11e92` hit a pre-existing timing issue
+in `TestVerifierDeadlineRacePersistsFailedState`: its one-second fixture
+budget expired during admission, so it never reached the verifier whose
+post-deadline success result the test intends to reject. The fixture now
+allows five seconds for admission, still waits for the real context deadline
+inside the verifier, and retains every failed-state, reason, result and durable
+store assertion. Production run limits are unchanged. GitHub rejected the
+attempted single-job rerun while the separate macOS executor job was running.

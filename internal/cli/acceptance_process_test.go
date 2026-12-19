@@ -754,7 +754,17 @@ func TestProcessAcceptanceCrashRecoveryPreservesSelectedTaskAndClaim(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := t.TempDir()
+	// This fixture nests a full run ID both in the workspace path and the Git
+	// branch lock path. Avoid repeating its long test name in the temp prefix.
+	root, err := os.MkdirTemp("", "af-recovery-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cleanupErr := os.RemoveAll(root); cleanupErr != nil {
+			t.Errorf("remove owned recovery fixture: %v", cleanupErr)
+		}
+	})
 	repository := "acceptance/test"
 	source := createAcceptanceRepository(t, filepath.Join(root, "source"), repository, realGit)
 	config := filepath.Join(root, "config")

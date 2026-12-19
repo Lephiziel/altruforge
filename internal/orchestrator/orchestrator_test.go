@@ -547,7 +547,10 @@ func TestVerifierCancellationRacePersistsCancelledState(t *testing.T) {
 func TestVerifierDeadlineRacePersistsFailedState(t *testing.T) {
 	const id = "run_9123456789abcdef0123456789abcdef"
 	o, db, cfg := newHarness(t, id)
-	cfg.ProjectTime, cfg.UserTime = time.Second, time.Second
+	// Admission persists several SQLite transitions before verification. A
+	// one-second budget can expire before this test reaches its intended race
+	// on a loaded Windows race build. Still await the real deadline in Verify.
+	cfg.ProjectTime, cfg.UserTime = 5*time.Second, 5*time.Second
 	o.Verifier = verifyFunc(func(ctx context.Context, _ Prepared, _ time.Duration) (Verification, error) {
 		<-ctx.Done()
 		return Verification{Passed: true, Data: json.RawMessage(`{"diagnostic":"finished-after-deadline"}`)}, nil
