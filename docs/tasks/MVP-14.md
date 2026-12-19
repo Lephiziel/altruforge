@@ -47,7 +47,12 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 - Workflow artifacts are temporary. A separate manual publication job has
   `contents: write` permission and requires a `v*` tag plus every
   `docs/release-readiness.md` checkbox checked. Build jobs have read-only
-  contents permission.
+  contents permission. Publication passes `--repo "$GITHUB_REPOSITORY"` and
+  downloads the tested publisher helper, so the publish runner does not rely on
+  a Git checkout to resolve its repository.
+- `scripts/test-release-publish.sh` invokes the exact publisher helper from a
+  temporary directory outside a Git worktree with a stub `gh`; it verifies the
+  tag, repository, assets, and safety flags without network publication.
 - `docs/releases.md` records target/build/smoke distinctions and actual
   verification and per-user installation steps. Release-readiness links to the
   enforced publication gate.
@@ -62,6 +67,7 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 | `go test ./...` | Linux amd64, Go 1.27.5 | Passed |
 | `go test -race ./...` | Linux amd64, Go 1.27.5 | Passed |
 | `go vet ./...` | Linux amd64, Go 1.27.5 | Passed |
+| `bash scripts/test-release-publish.sh` | Linux amd64; temp directory outside a Git worktree; stub `gh` | Passed; exact args verified, no network call |
 | `go build -trimpath -buildvcs=false -o /tmp/altruforge-mvp14 ./cmd/altruforge` | Linux amd64, Go 1.27.5 | Passed |
 | `go run ./scripts/releasepack -binary /tmp/altruforge-mvp14 -output /tmp/altruforge-mvp14-dist -revision a50b33b427220700dcab42c354c96a19335966ed -version 0.1.0-test` | Linux amd64; package extracted and installed in generated Unicode/spaced path | Passed |
 | `sha256sum --check altruforge_0.1.0-test_linux_amd64.zip.sha256` (from `/tmp/altruforge-mvp14-dist`) | Linux amd64 | Passed; checksum verified |

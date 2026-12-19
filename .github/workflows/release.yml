@@ -11,6 +11,22 @@ permissions:
   contents: read
 
 jobs:
+  publication-command-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test release command without a Git checkout or network publication
+        run: bash scripts/test-release-publish.sh
+      - name: Upload the tested publisher for the checkout-free publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-publisher
+          path: scripts/release-publish.sh
+          if-no-files-found: error
+          retention-days: 1
+
   package:
     strategy:
       fail-fast: false
@@ -117,7 +133,7 @@ jobs:
           fi
 
   publish:
-    needs: [package, runtime-readiness]
+    needs: [package, runtime-readiness, publication-command-check]
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
@@ -128,6 +144,10 @@ jobs:
           path: dist
           pattern: altruforge-*
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-publisher
+          path: tools
       - name: Verify package checksums
         shell: bash
         run: |
@@ -139,4 +159,4 @@ jobs:
       - name: Publish verified packages
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+        run: bash tools/release-publish.sh dist/*

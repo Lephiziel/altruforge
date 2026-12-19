@@ -67,6 +67,17 @@ target OS/architecture, Go version `go1.27.3`, `signed: false`, and
 `05c07ff20aaa7464eed6c3faa9c3a09146a06e09`. These CI artifacts are not public
 release downloads.
 
+## Publication command regression check
+
+The review-blocking failure in the original publish command was that GitHub CLI
+could not identify a repository from a fresh runner without a checkout. The
+publisher now passes `--repo "$GITHUB_REPOSITORY"` explicitly. The
+`publication-command-check` job runs `scripts/test-release-publish.sh`, which
+invokes the same helper used by the checkout-free publish job from a temporary
+directory outside any Git worktree. A stub `gh` captures and checks the exact
+arguments; no network call or release occurs. Local command:
+`bash scripts/test-release-publish.sh` — **PASS**.
+
 ## Limitations
 
 This verifies package build and native CLI installation smoke, not the full
