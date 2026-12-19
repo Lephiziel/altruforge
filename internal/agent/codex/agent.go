@@ -342,7 +342,9 @@ func codexVersion(ctx context.Context, bin string) (string, error) {
 }
 
 func filteredEnvironment() []string {
-	allowed := map[string]bool{"PATH": true, "HOME": true, "USERPROFILE": true, "APPDATA": true, "LOCALAPPDATA": true, "SYSTEMROOT": true, "WINDIR": true, "TEMP": true, "TMP": true, "TMPDIR": true, "LANG": true, "LC_ALL": true, "CODEX_HOME": true}
+	// MXC requires nonempty host SystemDrive and LOCALAPPDATA, even when the
+	// tool's shell environment uses the strict core inheritance policy.
+	allowed := map[string]bool{"PATH": true, "HOME": true, "USERPROFILE": true, "APPDATA": true, "LOCALAPPDATA": true, "SYSTEMDRIVE": true, "SYSTEMROOT": true, "WINDIR": true, "TEMP": true, "TMP": true, "TMPDIR": true, "LANG": true, "LC_ALL": true, "CODEX_HOME": true}
 	var out []string
 	for _, entry := range os.Environ() {
 		key, _, ok := strings.Cut(entry, "=")
