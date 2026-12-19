@@ -158,3 +158,12 @@ public release is implied by a README-marker fixture or a Windows preflight.
   the protected-main/maintainer guards and immutable checkout.
 - A new preflight identity requests a measured retry. No release gate passed
   during this failed attempt, and no model turn or test contribution was made.
+
+The Windows application CI for follow-up revision
+`952047c66dab34c1d1a4e290b6c2d6d8a28a7094` also failed in
+`TestConvertedCheckoutKeepsReportDigestBoundToCandidateTree` during Git
+reinspection. That LF/CRLF content fixture assigned the entire verification
+only one second. The follow-up gives this non-deadline fixture a bounded ten
+seconds for repeated native Git startup; all content, immutable candidate,
+report binding, and rejection assertions are retained. This CI observation is
+separate from stand execution and does not qualify a live scenario.
