@@ -1,0 +1,8 @@
+{
+  "id": "windows-wsl-preflight-20261219-01",
+  "phase": "preflight",
+  "repository": "SkinyFlash/test",
+  "max_duration_seconds": 1200,
+  "max_attempts": 1,
+  "expected_issue": 0
+}

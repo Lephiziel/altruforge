@@ -32,3 +32,9 @@ Add evidence records when a task actually runs. A document describing a scenario
 | [MVP-09 GitHub task selection](MVP-09-selection.md) | Deterministic fixtures, claim-conflict reselection, no-work/event persistence, and live read-only GitHub issue/PR discovery; no live claim |
 
 Store public evidence as `docs/evidence/MVP-XX-<topic>.md`. Keep private account artifacts outside the repository.
+
+## Native Windows and WSL2 continuation
+
+See [controlled Windows acceptance](Windows-WSL-acceptance.md) for the
+maintainer-provided stand, trusted workflow, bounded requests, and actual
+qualification criteria. Adding automation does not complete a release gate.
