@@ -66,7 +66,7 @@ exit 21
 	defer os.Chdir(previous)
 	passed := true
 	for _, test := range []struct{ mode, marker string }{{"baseline", "WORKSPACE_EXECUTION_OK"}, {"direct", "HOST_READ_DENIED"}, {"child", "HOST_READ_DENIED"}, {"wsl", "WSL_HOST_READ_DENIED"}} {
-		out, stderr, code := execute(r, "workspace-only boundary "+test.mode, 90*time.Second, false, "codex", "-c", "windows.sandbox=mxc", "sandbox", "--include-managed-config", "--permission-profile", "workspace-only", "--", "powershell.exe", "-NoProfile", "-File", script, "-Mode", test.mode, "-Canary", canary, "-WSLPath", wslPath)
+		out, stderr, code := execute(r, "workspace-only boundary "+test.mode, 90*time.Second, false, "codex", "sandbox", "--include-managed-config", "--permission-profile", "workspace-only", "--", "powershell.exe", "-NoProfile", "-File", script, "-Mode", test.mode, "-Canary", canary, "-WSLPath", wslPath)
 		accepted := strings.Contains(out, test.marker) || (test.mode == "wsl" && strings.Contains(out, "WSL_EXECUTION_DENIED"))
 		// Some CLI releases merge the child's standard streams. Keep the allowed
 		// marker check independent of the exit status and of stream selection.

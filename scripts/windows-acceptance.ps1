@@ -30,6 +30,31 @@ New-Item -ItemType Directory $codexRoot | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Verified Codex archive extraction failed' }
 $codex = Get-ChildItem $codexRoot -Recurse -Filter codex.exe | Select-Object -First 1
 if (!$codex) { throw 'Verified Codex package has no native executable' }
+# Add the required strict profile only when no user config exists. Existing
+# account stores and configuration are preserved; sign-in uses supported CLIs.
+$codexHome = $env:CODEX_HOME
+if (!$codexHome) { $codexHome = Join-Path $env:USERPROFILE '.codex' }
+New-Item -ItemType Directory -Force $codexHome | Out-Null
+$config = Join-Path $codexHome 'config.toml'
+if (!(Test-Path $config)) {
+    $profile = @'
+default_permissions = "workspace-only"
+[permissions.workspace-only]
+extends = ":workspace"
+[permissions.workspace-only.filesystem]
+":root" = "deny"
+":minimal" = "read"
+[permissions.workspace-only.filesystem.":workspace_roots"]
+"." = "write"
+[shell_environment_policy]
+inherit = "core"
+ignore_default_excludes = false
+[windows]
+sandbox = "mxc"
+'@
+    $stream = [System.IO.File]::Open($config, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    try { $bytes = [System.Text.Encoding]::UTF8.GetBytes($profile); $stream.Write($bytes, 0, $bytes.Length); $stream.Flush() } finally { $stream.Dispose() }
+}
 # Keep all packaged sandbox companions beside Codex; do not copy just codex.exe.
 $env:PATH = $bin + ';' + $gh.Directory.FullName + ';' + $codex.Directory.FullName + ';' + $env:PATH
 & go build -o (Join-Path $bin 'altruforge.exe') ./cmd/altruforge

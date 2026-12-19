@@ -43,6 +43,9 @@ count. Existing Linux-first release scope and macOS deferral remain in effect.
   downloaded with fixed SHA-256 values in `scripts/windows-acceptance.ps1`.
   The complete Codex package layout and sandbox companions are preserved.
   Existing account stores and provider configuration are not overwritten.
+  If no Codex configuration exists, bootstrap creates the documented strict
+  `workspace-only` profile with MXC. Sandbox probes use the same configured
+  Windows mode as the actual app-server, without a test-only mode override.
 
 The repository-wide approval API is documented in
 [GitHub Actions permissions](https://docs.github.com/en/rest/actions/permissions#get-fork-pr-contributor-approval-permissions-for-a-repository).
