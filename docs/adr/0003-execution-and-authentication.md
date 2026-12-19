@@ -3,6 +3,8 @@
 Status: accepted for the MVP-01 Codex research route on Linux and Windows; production integration and macOS release readiness remain evidence-gated.
 Date: 2026-11-13.
 
+The simultaneous three-OS first-release requirement below is superseded by [ADR 0005](0005-linux-amd64-first-release.md). Linux amd64 is the first release target; Windows/macOS remain experimental pending their own qualification. The authentication/isolation decisions and historical research evidence are unchanged.
+
 ## Context
 
 A contributor uses their own supported AI account and GitHub identity. Project-controlled code must not gain access to credentials, unrelated personal files, or publication authority. The workflow must operate from Windows, macOS, and Linux.

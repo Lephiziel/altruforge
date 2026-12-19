@@ -1,11 +1,11 @@
 # MVP-15 Record real end-to-end and contribution-quality evidence
 
-Status: not implemented.
+Status: partial evidence available; Linux amd64 contribution-quality evaluation and remaining evidence mapping are open.
 Dependencies: [MVP-11](MVP-11.md), [MVP-12](MVP-12.md), [MVP-13](MVP-13.md), [MVP-14](MVP-14.md)
 
 ## Outcome
 
-Demonstrate the public MVP and measure whether the harness creates reviewable useful work.
+Demonstrate the first Linux amd64 MVP and measure whether the harness creates reviewable useful work. [ADR 0005](../adr/0005-linux-amd64-first-release.md) defers Windows/macOS and Linux arm64 runtime qualification; unavailable hosts for those targets are not blockers for this task.
 
 ## Read first
 
@@ -15,7 +15,7 @@ Demonstrate the public MVP and measure whether the harness creates reviewable us
 
 ## Acceptance criteria
 
-- [ ] Run a complete task-to-Draft-PR scenario on Windows, macOS, and Linux using a designated repository/account and explicit budgets.
+- [x] Run a complete task-to-Draft-PR scenario on the documented Linux amd64 route using a designated repository/account and explicit budgets. Accepted [MVP-13 live evidence](../evidence/MVP-13-live-linux.md) records run `run_b0de8cdafb6c47babbd6a7743ac66e06`, exit 0, and Draft PR `SkinyFlash/test#6`.
 - [ ] Record versions, immutable revisions, configuration, observed results, limitations, and redacted artifacts.
 - [ ] Exercise cancellation/recovery, quota/auth failure, lease conflict/expiry, and a lost publication response.
 - [ ] Evaluate a preselected set of bounded tasks with acceptance criteria; include failures, setup/review time, manual fixes, and later regressions.
@@ -31,3 +31,13 @@ Using unsuspecting upstream projects as test targets and fabricated benchmark/de
 Reviewed public evidence records, honest task outcomes, and a release-gate assessment.
 
 Use [the handoff template](../agents/HANDOFF.md). All changes and reports must be in English.
+
+## Bounded continuation
+
+- Map each unchecked criterion to existing evidence and the exact missing observation. Reuse accepted MVP-12 lost-publication-response and MVP-13 Linux/process evidence where applicable; do not repeat it solely because a dependency was squash-merged.
+- Prepare and freeze the bounded task set, acceptance checks, comparison method, and per-run/series budgets before evaluating it. Record unsuccessful attempts and manual intervention. Do not infer patch quality from a README-marker fixture or a `go version` check.
+- Retain the remaining cancellation/recovery, quota/auth, lease, publication, credential-boundary, and maintainer-review requirements. Identify controlled failure fixtures explicitly; never relabel them as live platform evidence.
+- Continue preparation and the authorized Linux work without requiring Windows/macOS machines, account provisioning on unavailable hosts, VM repair, or hardware purchases. The platform scope change does not authorize new spending, API billing, or unlimited runs.
+- Windows/macOS and Linux arm64 must pass their own full runtime qualification before being promoted from experimental. Keep those gaps visible without adding them back as Linux task blockers.
+
+This scope decision does not complete MVP-15 or authorize a public release. The quality evaluation, actual PR review, and remaining Linux release gates stay open.

@@ -2,15 +2,15 @@
 
 ## Host versus build target
 
-Altruforge's first public MVP must run on Windows, macOS, and Linux. The initial execution profile builds and tests Linux-compatible projects. A macOS host does not imply that the Linux executor can build an Xcode-only project.
+The first public MVP targets the documented Linux amd64 route under [ADR 0005](adr/0005-linux-amd64-first-release.md). Windows, macOS, and Linux arm64 remain experimental until individually qualified. Their unavailable live hosts do not block Linux MVP-15 or the first release. Existing cross-platform application/package CI remains enabled and is credited only for what it exercises. The execution profile builds and tests Linux-compatible projects; a macOS host does not imply an Xcode build environment.
 
 | Host target | CLI release target | Codex command sandbox route | Verification status |
 | --- | --- | --- | --- |
-| Windows 11 | amd64 | Codex native Windows sandbox with a least-privilege permission profile when using PowerShell; WSL2 uses the Linux sandbox. Docker Desktop Linux containers are the executor route. | Windows MXC Codex boundary research passed for MVP-01. PR #41's Windows Server 2025/WSL2 Linux Engine integration attempt currently fails at Ubuntu rootfs checksum verification, before executor tests; Windows live executor evidence remains unverified. |
-| macOS supported by the selected Codex release | arm64 and amd64 | Codex native Seatbelt sandbox with a least-privilege permission profile. Docker Desktop Linux containers are the normal executor route; Colima/QEMU is exercised in CI. | Live Linux executor integration passed on a macOS-hosted arm64 runner with Colima/QEMU in [PR workflow run 46244595631](https://github.com/Lephiziel/altruforge/actions/runs/46244595631); this does not certify Docker Desktop itself. MVP-01 issue closure waiver does not certify macOS. |
-| Linux | amd64 and arm64 | Codex native bubblewrap/seccomp sandbox with a least-privilege permission profile; Docker Engine CLI runs verification containers. | Codex boundary research and Docker executor integration observed on Arch Linux x86_64 only; no Ubuntu 24.04 reference-host run or end-to-end Altruforge runtime. |
+| Windows 11 | Experimental amd64 | Codex native Windows sandbox with a least-privilege permission profile when using PowerShell; WSL2 uses the Linux sandbox. Docker Desktop Linux containers are a target executor route. | MVP-01 boundary research, application tests, and package smoke exist. A full authenticated task-to-Draft-PR run remains unverified; hosted WSL Docker timeout is tracked in Issue #42. |
+| macOS supported by the selected Codex release | Experimental arm64 and amd64 | Codex native Seatbelt sandbox with a least-privilege permission profile. Docker Desktop Linux containers are a target route; Colima/QEMU is exercised in CI. | Application/package smoke and Colima/QEMU executor evidence exist; a complete authenticated contribution run and Docker Desktop qualification remain unverified. |
+| Linux | amd64 first release; experimental arm64 | Codex native bubblewrap/seccomp sandbox with a least-privilege permission profile; Docker Engine CLI runs verification containers. | [MVP-13](evidence/MVP-13-live-linux.md) records a real Arch Linux x86_64 CLI-to-Draft-PR handoff. Boundary/executor evidence exists; contribution-quality and other Linux release gates remain open. Linux arm64 is cross-built only. |
 
-Ubuntu 24.04 amd64 is the initial Linux reference environment. Other distributions and architectures require declared evidence before being described as verified. Windows arm64 is a later target unless the complete dependency chain is demonstrated.
+Full-lifecycle evidence currently covers the recorded Arch Linux x86_64 versions and configuration. Ubuntu application CI does not establish that same authenticated runtime route. Declare supported versions and limits from evidence before release; do not generalize to every Linux distribution or architecture. Windows arm64 is a later target unless its complete dependency chain is demonstrated.
 
 ## Compatibility policy
 
@@ -18,7 +18,9 @@ Minimum OS and provider versions are the intersection of the pinned Go toolchain
 
 Resolve a container image to an immutable digest and platform before execution. Save both in the checkpoint/report. Resume cannot silently change the image. Native Codex agent sandboxing and Docker-based verification are separate boundaries; passing one does not prove the other.
 
-## MVP-01 observed boundary status
+## MVP-01 observed boundary status (historical)
+
+This section preserves the research outcome and then-current issue/release scope. ADR 0005 supersedes its simultaneous first-release platform requirement; it does not change any observation, waiver, or unsupported-platform result below.
 
 [MVP-01 evidence](evidence/MVP-01-boundary.md) records Codex CLI `0.171.0` on Arch Linux rolling (kernel `7.3.5-arch1-1`, x86_64), with a `workspace-only` permissions profile and bubblewrap `0.13.1`. Host-home canaries and a custom environment sentinel were denied to command and child processes under that profile. Default `workspace-write` did not deny them. A temporary JSON-RPC v2 app-server probe invoked the canary, interrupted a long-running tool job, and resumed its external test checkpoint and thread from a fresh app-server process. The production Altruforge adapter/run state machine remains unimplemented. The profile is documented as beta.
 
@@ -33,6 +35,6 @@ The documented Windows routes are Windows-native PowerShell sandboxes (MXC, elev
 - Termination of the entire job, not only its parent process.
 - Restart and explicit resume after interruption.
 - Credentials and unrelated personal files inaccessible to worker code.
-- One full task-to-Draft-PR scenario on each host OS.
+- One full task-to-Draft-PR scenario on each supported release route: Linux amd64 for the first release, and each experimental host/architecture before its later promotion.
 
 Cross-compilation alone does not satisfy any execution claim. Evidence is indexed in [docs/evidence](evidence/README.md).

@@ -14,7 +14,7 @@
   <a href="https://github.com/Lephiziel/altruforge/actions/workflows/documentation.yml"><img alt="Documentation checks" src="https://img.shields.io/github/actions/workflow/status/Lephiziel/altruforge/documentation.yml?branch=main&amp;label=docs&amp;style=flat-square"></a>
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-18181B?style=flat-square"></a>
   <a href="docs/tasks/MVP-02.md"><img alt="Stage: bootstrap PR validated" src="https://img.shields.io/badge/stage-bootstrap_PR_validated-3F3F46?style=flat-square"></a>
-  <a href="docs/platforms.md"><img alt="Target platforms: Windows, macOS, Linux" src="https://img.shields.io/badge/targets-Windows_%C2%B7_macOS_%C2%B7_Linux-3F3F46?style=flat-square"></a>
+  <a href="docs/platforms.md"><img alt="First release target: Linux amd64" src="https://img.shields.io/badge/first_release-Linux_amd64-3F3F46?style=flat-square"></a>
   <a href="spec/README.md"><img alt="Specification: draft 0.1" src="https://img.shields.io/badge/spec-draft_0.1-3F3F46?style=flat-square"></a>
 </p>
 
@@ -32,7 +32,7 @@ People already pay for capable coding agents. Open-source maintainers already kn
 
 A contributor supplies their supported AI tool and GitHub account. The maintainer defines eligible work, change boundaries, and acceptance checks. Altruforge selects a task, explains what it will do, carries out the work, and hands the result to the maintainer.
 
-**Current status:** MVP implementation is in progress and is not a released contributor harness. The repository includes durable run storage, task/workspace/agent/executor/verification/orchestration/publication libraries, onboarding commands, and composed `run`/`resume`/`stop` commands. A live Linux task-to-Draft-PR handoff and deterministic lifecycle process fixtures are recorded in [MVP-13 handoff](docs/tasks/MVP-13.md); complete cross-platform release validation remains pending. Package automation is present, but no release download is available until the readiness gate passes; see [package and installation status](docs/releases.md). `doctor` does not certify the complete isolation or host capability boundary. See [the CLI contract](spec/cli.md), [MVP-13 handoff](docs/tasks/MVP-13.md), and [platform evidence](docs/platforms.md).
+**Current status:** MVP implementation is in progress and is not a released contributor harness. The repository includes durable run storage, task/workspace/agent/executor/verification/orchestration/publication libraries, onboarding commands, and composed `run`/`resume`/`stop` commands. A live Linux task-to-Draft-PR handoff and deterministic lifecycle process fixtures are recorded in [MVP-13 handoff](docs/tasks/MVP-13.md); the first runtime release targets documented Linux amd64 under [ADR 0005](docs/adr/0005-linux-amd64-first-release.md). Windows, macOS, and Linux arm64 remain experimental; their unavailable live hosts do not block Linux MVP-15 acceptance. Linux contribution-quality and remaining release validation are still required. Package automation is present, but no release download is available until the readiness gate passes; see [package and installation status](docs/releases.md). `doctor` does not certify the complete isolation or host capability boundary. See [the CLI contract](spec/cli.md), [MVP-13 handoff](docs/tasks/MVP-13.md), and [platform evidence](docs/platforms.md).
 
 ### Try the bootstrap
 
@@ -79,12 +79,12 @@ Start with [the agent entry point](AGENTS.md), then [the implementation guide](d
 
 | Milestone | Deliverable |
 | --- | --- |
-| **M0 — prove the boundary** | Supported Codex sign-in, isolation, cancellation, and recovery evidence on all three target operating systems. |
+| **M0 — prove the boundary** | Supported Codex sign-in, isolation, cancellation, and recovery evidence on the first Linux amd64 release route; qualify experimental targets separately. |
 | **M1 — make a reliable local run** | Project validation, persistent state, GitHub workspaces, a Codex adapter, and an executor. |
 | **M2 — coordinate and contribute** | Task leases, bounded orchestration, independent verification, and an idempotent Draft PR handoff. |
-| **M3 — validate the public MVP** | Cross-platform end-to-end evidence, usable onboarding, and honest release artifacts. |
+| **M3 — validate the public MVP** | Linux amd64 end-to-end and contribution-quality evidence, usable onboarding, and honest release artifacts. |
 
-**MVP scope:** GitHub, one fully supported Codex adapter, local execution, repository-owned configuration, and Windows/macOS/Linux hosts. The initial build environment targets Linux-compatible projects.
+**MVP scope:** GitHub, one fully supported Codex adapter, local execution, repository-owned configuration, and the documented Linux amd64 host route for the first release. Windows/macOS and Linux arm64 remain experimental targets. The initial build environment targets Linux-compatible projects.
 
 A shared project hub, additional agent backends, native macOS/Windows build environments, and automatic responses to review feedback are later extensions. See [scope and non-goals](docs/product/mvp.md).
 
@@ -96,7 +96,7 @@ The specification is published independently from the Go reference implementatio
 
 ## Architecture
 
-The reference CLI uses **Go** and **Cobra**. MVP-04 implements a local **SQLite** store for durable run state, events, checkpoints, and side-effect intent; MVP-13 composes these with the task, agent, executor, verification, orchestration, and publication adapters, with a recorded Linux live task-to-Draft-PR handoff and remaining cross-platform release validation. Distributed task ownership belongs to a coordinator. Execution, verification, and publication have separate responsibilities.
+The reference CLI uses **Go** and **Cobra**. MVP-04 implements a local **SQLite** store for durable run state, events, checkpoints, and side-effect intent; MVP-13 composes these with the task, agent, executor, verification, orchestration, and publication adapters, with a recorded Linux live task-to-Draft-PR handoff and remaining Linux release validation. Other host/architecture qualification remains separate. Distributed task ownership belongs to a coordinator. Execution, verification, and publication have separate responsibilities.
 
 Read [the architecture](docs/architecture.md), [the stack decision](docs/adr/0001-reference-runtime.md), and [the trust model](docs/security/threat-model.md).
 
