@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -51,5 +52,27 @@ func TestLiveRequestRequiresFrozenTargetAndBudget(t *testing.T) {
 		if validRequest(bad) {
 			t.Fatalf("accepted unsafe request: %+v", bad)
 		}
+	}
+}
+
+func TestGitHubStoreRemainsStableWhenControllerStateIsIsolated(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("GH_CONFIG_DIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("APPDATA", root)
+	store, err := githubConfigDir()
+	if err != nil || store != filepath.Join(root, "GitHub CLI") {
+		t.Fatal(store, err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg"))
+	store, err = githubConfigDir()
+	if err != nil || store != filepath.Join(root, "xdg", "gh") {
+		t.Fatal(store, err)
+	}
+	t.Setenv("GH_CONFIG_DIR", store)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "controller-state"))
+	after, err := githubConfigDir()
+	if err != nil || after != store {
+		t.Fatal("isolated state changed account lookup", after, err)
 	}
 }

@@ -157,7 +157,36 @@ func trustedEnvironment() bool {
 		(os.Getenv("GITHUB_EVENT_NAME") == "push" || os.Getenv("GITHUB_EVENT_NAME") == "workflow_dispatch")
 }
 
+func githubConfigDir() (string, error) {
+	if configured := os.Getenv("GH_CONFIG_DIR"); configured != "" {
+		return configured, nil
+	}
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+		return filepath.Join(xdg, "gh"), nil
+	}
+	if appdata := os.Getenv("APPDATA"); appdata != "" {
+		return filepath.Join(appdata, "GitHub CLI"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "gh"), nil
+}
+
 func acceptance(r *report, private string) {
+	// Freeze the documented gh store before isolated Altruforge state changes
+	// XDG_CONFIG_HOME. This changes a path variable; no account file is copied.
+	ghConfig, configErr := githubConfigDir()
+	if configErr != nil || !filepath.IsAbs(ghConfig) {
+		r.Blockers = append(r.Blockers, "GitHub CLI configuration path unavailable")
+		return
+	}
+	_ = os.Setenv("GH_CONFIG_DIR", ghConfig)
+	_ = os.Setenv("GH_HOST", "github.com")
+	_ = os.Setenv("GH_PROMPT_DISABLED", "1")
+	_ = os.Unsetenv("GH_DEBUG")
+
 	// Contribution identity comes from the operator's supported CLI sign-in,
 	// never the workflow bot token. No credential file is read by this supervisor.
 	_ = os.Unsetenv("GH_TOKEN")
@@ -208,6 +237,11 @@ func acceptance(r *report, private string) {
 	if code != 0 {
 		r.Blockers = append(r.Blockers, "WSL executor integration failed")
 		return
+	}
+	authOut, authErr, authCode := execute(r, "Codex subscriber authentication", 30*time.Second, false, "codex", "login", "status")
+	r.Capabilities["codex_chatgpt_sign_in"] = authCode == 0 && strings.Contains(strings.ToLower(authOut+authErr), "chatgpt")
+	if !r.Capabilities["codex_chatgpt_sign_in"] {
+		r.Blockers = append(r.Blockers, "supported ChatGPT sign-in not confirmed; API-key billing is not authorized")
 	}
 	// The doctor checks app-server profile capabilities without a model turn.
 	out, _, doctorCode := execute(r, "doctor JSON without TTY", 60*time.Second, false, "altruforge", "doctor", "--json")

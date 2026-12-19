@@ -38,7 +38,9 @@ count. Existing Linux-first release scope and macOS deferral remain in effect.
 - GitHub and Codex use their supported sign-in stores under the runner's
   Windows identity. The supervisor does not read, copy, upload, or share account
   files. Workflow bot-token environment overrides are removed from its children.
-  No paid API fallback is configured.
+  ChatGPT sign-in is checked without publishing account output; API-key
+  billing is not authorized. The GitHub CLI configuration path is frozen before
+  isolating Altruforge state through `XDG_CONFIG_HOME`, without copying files.
 - Official GitHub CLI 2.108.0 and complete Codex 0.171.0 Windows archives are
   downloaded with fixed SHA-256 values in `scripts/windows-acceptance.ps1`.
   The complete Codex package layout and sandbox companions are preserved.
