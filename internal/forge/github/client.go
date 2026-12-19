@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 )
 
@@ -25,6 +26,12 @@ func (ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte,
 }
 
 func (ExecRunner) RunInput(ctx context.Context, name string, input []byte, args ...string) ([]byte, error) {
+	// Git for Windows otherwise rejects loose-object paths beyond MAX_PATH.
+	// Persist this repository-local option before clone writes any objects so
+	// later verifier/publication commands can read the same long-path checkout.
+	if runtime.GOOS == "windows" && name == "git" && len(args) > 0 && args[0] == "clone" {
+		args = append([]string{"clone", "--config=core.longpaths=true"}, args[1:]...)
+	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	if input != nil {
 		cmd.Stdin = bytes.NewReader(input)
