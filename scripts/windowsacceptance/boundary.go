@@ -102,6 +102,9 @@ exit 21
 		if code != 0 || !accepted || allowed {
 			passed = false
 			r.Blockers = append(r.Blockers, "workspace-only boundary "+test.mode+" unproven or bypassed")
+			if test.mode == "baseline" {
+				return false
+			}
 		}
 	}
 	return dockerBoundary(r, script, canary) && passed
