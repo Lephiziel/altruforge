@@ -1,6 +1,6 @@
 //go:build windows
 
-package github
+package gitcmd_test
 
 import (
 	"context"
@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	gh "github.com/Lephiziel/altruforge/internal/forge/github"
+	"github.com/Lephiziel/altruforge/internal/verify"
 )
 
 func TestWindowsCloneKeepsLongUnicodeObjectPathsUsable(t *testing.T) {
@@ -50,14 +53,19 @@ func TestWindowsCloneKeepsLongUnicodeObjectPathsUsable(t *testing.T) {
 	}
 	oldOutput, oldErr := exec.CommandContext(ctx, "git", "clone", "--no-hardlinks", "--", source, destination+"-baseline").CombinedOutput()
 	t.Logf("Unconfigured clone baseline: error=%v; controlled Git output=%s", oldErr, oldOutput)
-	if _, err := (ExecRunner{}).Run(ctx, "git", "clone", "--no-hardlinks", "--", source, destination); err != nil {
+	if _, err := (gh.ExecRunner{}).Run(ctx, "git", "clone", "--no-hardlinks", "--", source, destination); err != nil {
 		t.Fatalf("long Unicode clone: %v", err)
 	}
 	if got := git("-C", destination, "config", "--local", "--get", "core.longpaths"); got != "true" {
 		t.Fatalf("long-path option not retained: %q", got)
 	}
-	if got := git("-C", destination, "cat-file", "-p", base+":README.md"); got != "long-path fixture" {
-		t.Fatalf("candidate object unreadable: %q", got)
+	object, err := (gh.ExecRunner{}).Run(ctx, "git", "-C", destination, "cat-file", "-p", base+":README.md")
+	if err != nil || string(object) != "long-path fixture\n" {
+		t.Fatalf("candidate object unreadable: %q, %v", object, err)
+	}
+	snapshot, err := (verify.GitWorkspace{Dir: destination, Base: base}).Snapshot(ctx)
+	if err != nil || snapshot.CandidateSHA != base || snapshot.TreeDigest == "" {
+		t.Fatalf("long-path verifier snapshot: %+v, %v", snapshot, err)
 	}
 	content, err := os.ReadFile(filepath.Join(destination, "README.md"))
 	if err != nil || string(content) != "long-path fixture\n" {

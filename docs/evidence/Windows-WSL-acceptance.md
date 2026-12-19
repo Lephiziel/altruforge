@@ -219,3 +219,13 @@ current clone process. The corrected command applies `-c core.longpaths=true`
 before `clone` and also persists the same option in the new repository for
 subsequent Git commands. The regression retains its false global default and
 all content/object assertions; the actual stand rerun remains required.
+
+The subsequent native regression on `ef6c243b17d1d68791ed2ebf192503518bcedc66`
+confirmed that cloning succeeded with the process option but a plain subsequent
+`cat-file` still hit `Filename too long`, despite the local setting being
+present. The final change applies the same Windows process option to every
+controller Git entry point: forge/workspace operations, verifier plumbing,
+ancestry checks, and publication. The real regression now also exercises the
+production verifier snapshot in the long Unicode checkout. It retains the
+unconfigured baseline and a false global default; it does not change global
+Git configuration or remove any content/isolation assertions.

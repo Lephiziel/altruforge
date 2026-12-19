@@ -225,7 +225,7 @@ func acceptance(r *report, private string) {
 	}
 	_ = os.Setenv("TEMP", temp)
 	_ = os.Setenv("TMP", temp)
-	_, _, gitCode := execute(r, "native Git long-path regression", 2*time.Minute, true, "go", "test", "./internal/forge/github", "-run", "^TestWindowsCloneKeepsLongUnicodeObjectPathsUsable$", "-count=1", "-v")
+	_, _, gitCode := execute(r, "native Git long-path regression", 2*time.Minute, true, "go", "test", "./internal/gitcmd", "-run", "^TestWindowsCloneKeepsLongUnicodeObjectPathsUsable$", "-count=1", "-v")
 	if gitCode != 0 {
 		r.Blockers = append(r.Blockers, "native Git long-path regression failed")
 	}

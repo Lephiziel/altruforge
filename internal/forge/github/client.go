@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+
+	"github.com/Lephiziel/altruforge/internal/gitcmd"
 )
 
 // Runner is the narrow process boundary used by the adapter and its tests.
@@ -30,7 +32,10 @@ func (ExecRunner) RunInput(ctx context.Context, name string, input []byte, args 
 	// Persist this repository-local option before clone writes any objects so
 	// later verifier/publication commands can read the same long-path checkout.
 	if runtime.GOOS == "windows" && name == "git" && len(args) > 0 && args[0] == "clone" {
-		args = append([]string{"-c", "core.longpaths=true", "clone", "--config=core.longpaths=true"}, args[1:]...)
+		args = append([]string{"clone", "--config=core.longpaths=true"}, args[1:]...)
+	}
+	if name == "git" {
+		args = gitcmd.Args(args...)
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	if input != nil {

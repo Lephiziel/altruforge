@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Lephiziel/altruforge/internal/gitcmd"
 )
 
 // WorkspaceSnapshot is derived from the pinned base tree and raw workspace
@@ -104,7 +106,7 @@ func (g GitWorkspace) gitCommand(ctx context.Context, input []byte, extraEnv []s
 		"--no-optional-locks", "--literal-pathspecs",
 	}
 	gitArgs = append(gitArgs, args...)
-	cmd := exec.CommandContext(ctx, "git", gitArgs...)
+	cmd := exec.CommandContext(ctx, "git", gitcmd.Args(gitArgs...)...)
 	cmd.Dir = root
 	cmd.Env = append(sanitizedGitEnvironment(), extraEnv...)
 	if input != nil {

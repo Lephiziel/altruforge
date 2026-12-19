@@ -18,6 +18,7 @@ import (
 	"github.com/Lephiziel/altruforge/internal/coordinator"
 	"github.com/Lephiziel/altruforge/internal/executor"
 	forgegithub "github.com/Lephiziel/altruforge/internal/forge/github"
+	"github.com/Lephiziel/altruforge/internal/gitcmd"
 	"github.com/Lephiziel/altruforge/internal/manifest"
 	"github.com/Lephiziel/altruforge/internal/orchestrator"
 	"github.com/Lephiziel/altruforge/internal/publish"
@@ -365,7 +366,7 @@ func (v runtimeResumeValidator) ValidateResume(ctx context.Context, run store.Ru
 	if !identity.Compatible(data.Policy.Manifest.Execution) || identity != currentIdentity {
 		return errors.New("saved executor identity is incompatible with project policy")
 	}
-	if _, err = exec.CommandContext(ctx, "git", "-C", prepared.Workspace, "merge-base", "--is-ancestor", prepared.Base, "HEAD").Output(); err != nil {
+	if _, err = exec.CommandContext(ctx, "git", gitcmd.Args("-C", prepared.Workspace, "merge-base", "--is-ancestor", prepared.Base, "HEAD")...).Output(); err != nil {
 		return errors.New("workspace no longer descends from the pinned base")
 	}
 	return nil
