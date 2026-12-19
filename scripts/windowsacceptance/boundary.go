@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,6 +92,18 @@ exit 21
 		return false
 	}
 	defer os.Chdir(previous)
+	// This fixed diagnostic emits no account name, environment values or paths.
+	// Session-0 startup failures are reported upstream for USER32 workloads;
+	// observe this stand's context rather than inferring it from an exit code.
+	contextOut, _, contextCode := execute(r, "Windows runner launch context", 30*time.Second, true, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `@{session_id=[System.Diagnostics.Process]::GetCurrentProcess().SessionId;user_interactive=[Environment]::UserInteractive} | ConvertTo-Json -Compress`)
+	var launch struct {
+		SessionID       *int `json:"session_id"`
+		UserInteractive bool `json:"user_interactive"`
+	}
+	if contextCode == 0 && json.Unmarshal([]byte(contextOut), &launch) == nil && launch.SessionID != nil {
+		r.Capabilities["runner_session_zero"] = *launch.SessionID == 0
+		r.Capabilities["runner_user_interactive"] = launch.UserInteractive
+	}
 	hostOut, _, hostCode := execute(r, "unsandboxed PowerShell startup control", 30*time.Second, true, "powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-Mode", "baseline")
 	if hostCode != 0 || !strings.Contains(hostOut, "WORKSPACE_EXECUTION_OK") {
 		r.Blockers = append(r.Blockers, "stand PowerShell startup control failed")
@@ -110,6 +123,13 @@ exit 21
 			passed = false
 			r.Blockers = append(r.Blockers, "workspace-only boundary "+test.mode+" unproven or bypassed")
 			if test.mode == "baseline" {
+				// Compare the absolute executable and an inline command with the
+				// failing normal -File path. This is diagnostic only: it neither
+				// replaces the required baseline nor authorizes a live run.
+				if shell, lookupErr := exec.LookPath("powershell.exe"); lookupErr == nil {
+					absoluteOut, _, absoluteCode := execute(r, "sandbox absolute PowerShell startup diagnostic", 90*time.Second, false, "codex", "sandbox", "--include-managed-config", "--permission-profile", "workspace-only", "--", shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Write-Output 'WORKSPACE_ABSOLUTE_PS_OK'")
+					r.Capabilities["sandbox_absolute_powershell_startup"] = absoluteCode == 0 && strings.Contains(absoluteOut, "WORKSPACE_ABSOLUTE_PS_OK")
+				}
 				return false
 			}
 		}

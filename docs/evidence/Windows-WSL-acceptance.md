@@ -271,3 +271,34 @@ allows five seconds for admission, still waits for the real context deadline
 inside the verifier, and retains every failed-state, reason, result and durable
 store assertion. Production run limits are unchanged. GitHub rejected the
 attempted single-job rerun while the separate macOS executor job was running.
+
+## Observed stand attempt 4
+
+- Source: `c72b7d39074781888f68ece78e8c9f04437176af` (PR #55 squash).
+- Actions run: [50455029371](https://github.com/Lephiziel/altruforge/actions/runs/50455029371).
+- Original public [report](windows/stand-preflight-04.json), preserved byte for
+  byte from artifact `17295949621`. ZIP SHA-256:
+  `b26d61423650535eaa999c173e4989913dce2383ac489a645cbd922cc4d66f55`;
+  report SHA-256:
+  `456784c19901bceadca29fcc0f461e1f37636fa669ff098c2f6a56b6c8c74b7a`.
+- The complete native application/process suite passed, including recovery,
+  cancellation and Unicode/spaced-path fixtures. Native vet also passed.
+- The real native Windows-to-WSL executor integration passed again:
+  `TestDockerIntegrationRunAndCancellation` in 69.91 seconds, exit 0. All four
+  captured Docker version calls passed with client/server `29.1.3`.
+- Ordinary host PowerShell and sandboxed `cmd.exe` startup passed. The strict
+  sandbox PowerShell baseline still exited `0xC0000142`, with no output, even
+  after restoring the stand's original TEMP/TMP. No filesystem/WSL/Docker
+  denial is claimed when the required PowerShell baseline cannot start.
+- Both operator CLI accounts were still unsigned in; authenticated doctor,
+  external-workflow approval and task-to-Draft-PR remained blocked.
+
+Upstream [Codex issue #46412](https://github.com/openai/codex/issues/46412)
+and [Microsoft MXC issue #1465](https://github.com/microsoft/mxc/issues/1465)
+describe a similar cmd/PowerShell split in noninteractive session 0. This is
+diagnostic context, not an established root cause on this stand. The next
+bounded preflight records the runner session ID/user-interactive boolean and
+compares an absolute PowerShell executable with an inline constant command.
+It retains the original failing baseline and all isolation requirements.
+No account data is read, and no desktop ACL, backend, permission profile,
+VM feature or reboot is changed. No model turn or publication has occurred.
