@@ -210,3 +210,12 @@ separate from stand execution and does not qualify a live scenario.
 
 No Windows release gate was closed in this attempt. Task-to-Draft-PR did not
 run; no test contribution or provider model turn occurred.
+
+The native Windows regression on PR #54 revision
+`68a7bf07d9c05a17a5a50852b3bd92a273900212` reproduced `Filename too long`
+in the unconfigured baseline using Git `2.56.1.windows.2`. It also showed that
+persisting the clone's local configuration alone was insufficient for the
+current clone process. The corrected command applies `-c core.longpaths=true`
+before `clone` and also persists the same option in the new repository for
+subsequent Git commands. The regression retains its false global default and
+all content/object assertions; the actual stand rerun remains required.
