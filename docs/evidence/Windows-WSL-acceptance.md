@@ -261,3 +261,13 @@ and non-ASCII acceptance assertions are preserved.
 The native Docker route has actual passing executor evidence. Complete native
 Windows CLI lifecycle, provider boundary, authenticated task-to-Draft-PR and
 repository-wide runner approval remain incomplete. No release gate is closed.
+
+The Windows application CI for PR #55 revision
+`eae8aedde7232b9010584c9d7b0fae35faa11e92` hit a pre-existing timing issue
+in `TestVerifierDeadlineRacePersistsFailedState`: its one-second fixture
+budget expired during admission, so it never reached the verifier whose
+post-deadline success result the test intends to reject. The fixture now
+allows five seconds for admission, still waits for the real context deadline
+inside the verifier, and retains every failed-state, reason, result and durable
+store assertion. Production run limits are unchanged. GitHub rejected the
+attempted single-job rerun while the separate macOS executor job was running.
