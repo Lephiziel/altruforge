@@ -193,12 +193,17 @@ separate from stand execution and does not qualify a live scenario.
   made by that fixture. Other packages, including the LF/CRLF regression,
   passed. The old supervisor then stopped before vet, live Docker executor
   integration, account/profile checks, and sandbox boundary probes.
-- The deep Unicode/spaced fixture root can put Git loose-object filenames
-  above Windows' 260-character default. The follow-up enables repository-local
-  `core.longpaths=true` during native Windows cloning, adds a real Git
-  regression with long Unicode paths and a false global default, and preserves
-  controlled Git-stub diagnostics for any remaining failure. The redacted
-  original clone failure alone does not establish its exact underlying cause.
+- The supervisor itself nested every test below its already deep private
+  controller directory. The long crash-recovery test name plus the run workspace
+  and Git object suffix can exceed Windows' default 260-character path limit.
+  The final fix uses a short, uniquely owned OS-temp root containing Unicode
+  and a space; all original tests and assertions are retained.
+- An unmerged diagnostic branch reproduced `Filename too long` with real
+  Windows Git and showed that local/per-command Git configuration alone did
+  not make all object operations work in that extreme layout. That unfinished
+  runtime change and its added long-path gate are excluded from this task.
+  Paths above Git for Windows' default limits remain unqualified; this is not
+  evidence of general long-path support.
 - The follow-up supervisor records independent failed checks and continues
   vet, executor, authentication and local boundary observations. Any blocker
   still prevents a live model turn and makes the overall acceptance job fail.
@@ -211,21 +216,10 @@ separate from stand execution and does not qualify a live scenario.
 No Windows release gate was closed in this attempt. Task-to-Draft-PR did not
 run; no test contribution or provider model turn occurred.
 
-The native Windows regression on PR #54 revision
-`68a7bf07d9c05a17a5a50852b3bd92a273900212` reproduced `Filename too long`
-in the unconfigured baseline using Git `2.56.1.windows.2`. It also showed that
-persisting the clone's local configuration alone was insufficient for the
-current clone process. The corrected command applies `-c core.longpaths=true`
-before `clone` and also persists the same option in the new repository for
-subsequent Git commands. The regression retains its false global default and
-all content/object assertions; the actual stand rerun remains required.
-
-The subsequent native regression on `ef6c243b17d1d68791ed2ebf192503518bcedc66`
-confirmed that cloning succeeded with the process option but a plain subsequent
-`cat-file` still hit `Filename too long`, despite the local setting being
-present. The final change applies the same Windows process option to every
-controller Git entry point: forge/workspace operations, verifier plumbing,
-ancestry checks, and publication. The real regression now also exercises the
-production verifier snapshot in the long Unicode checkout. It retains the
-unconfigured baseline and a false global default; it does not change global
-Git configuration or remove any content/isolation assertions.
+The diagnostic PR revisions `68a7bf07d9c05a17a5a50852b3bd92a273900212`,
+`ef6c243b17d1d68791ed2ebf192503518bcedc66`, and
+`eda76a215e62923a332cb24a4aa7d7d1b15d8554` remain in its history. They
+record controlled long-path failures on hosted Windows, not completed stand
+qualification. The final implementation restores the existing runtime Git
+behavior and bounds the test harness path depth instead. Windows path-space
+and non-ASCII acceptance assertions are preserved.

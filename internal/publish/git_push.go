@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/Lephiziel/altruforge/internal/gitcmd"
 )
 
 const gitCommandWaitDelay = 2 * time.Second
@@ -30,7 +28,7 @@ type GitCommandRunner interface {
 type execGitCommandRunner struct{}
 
 func (execGitCommandRunner) Run(ctx context.Context, env []string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", gitcmd.Args(args...)...)
+	cmd := exec.CommandContext(ctx, "git", args...)
 	configureGitProcessTree(cmd)
 	cmd.WaitDelay = gitCommandWaitDelay
 	cmd.Cancel = func() error {

@@ -218,17 +218,18 @@ func acceptance(r *report, private string) {
 			return
 		}
 	}
-	temp := filepath.Join(private, "Тест пути")
-	if err := os.MkdirAll(temp, 0700); err != nil {
+	// Use a short OS-temp root. Nesting the entire suite below the private
+	// controller directory made its Git loose-object paths exceed MAX_PATH.
+	temp, err := os.MkdirTemp(os.TempDir(), "Ю п-")
+	if err != nil {
 		r.Blockers = append(r.Blockers, "Unicode test directory unavailable")
 		return
 	}
+	defer os.RemoveAll(temp)
+
 	_ = os.Setenv("TEMP", temp)
 	_ = os.Setenv("TMP", temp)
-	_, _, gitCode := execute(r, "native Git long-path regression", 2*time.Minute, true, "go", "test", "./internal/gitcmd", "-run", "^TestWindowsCloneKeepsLongUnicodeObjectPathsUsable$", "-count=1", "-v")
-	if gitCode != 0 {
-		r.Blockers = append(r.Blockers, "native Git long-path regression failed")
-	}
+
 	_, _, code := execute(r, "native application and process tests", 15*time.Minute, true, "go", "test", "./...", "-count=1", "-timeout=12m")
 	if code != 0 {
 		r.Blockers = append(r.Blockers, "native application tests failed")
