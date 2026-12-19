@@ -22,6 +22,30 @@ type memoryCheckpoints struct {
 	session Session
 }
 
+func TestProviderEnvironmentRetainsMXCHostContextWithoutServiceSecrets(t *testing.T) {
+	// Codex 0.171.0 MXC validates these host values before launching a tool.
+	t.Setenv("SystemDrive", "C:")
+	t.Setenv("LOCALAPPDATA", filepath.Join(t.TempDir(), "Local"))
+	for _, key := range []string{"GITHUB_TOKEN", "OPENAI_API_KEY", "ALTRUFORGE_ENV_SENTINEL"} {
+		t.Setenv(key, "synthetic-must-not-reach-provider")
+	}
+	got := map[string]string{}
+	for _, entry := range filteredEnvironment() {
+		key, value, _ := strings.Cut(entry, "=")
+		got[strings.ToUpper(key)] = value
+	}
+	for _, key := range []string{"SystemDrive", "LOCALAPPDATA"} {
+		if got[strings.ToUpper(key)] != os.Getenv(key) {
+			t.Errorf("required MXC host value %s was lost", key)
+		}
+	}
+	for _, key := range []string{"GITHUB_TOKEN", "OPENAI_API_KEY", "ALTRUFORGE_ENV_SENTINEL"} {
+		if _, present := got[key]; present {
+			t.Errorf("unrelated service value %s reached the provider", key)
+		}
+	}
+}
+
 func (m *memoryCheckpoints) Save(_ context.Context, _ string, s Session, p string) error {
 	m.session = s
 	m.phases = append(m.phases, p)

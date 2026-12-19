@@ -302,3 +302,14 @@ compares an absolute PowerShell executable with an inline constant command.
 It retains the original failing baseline and all isolation requirements.
 No account data is read, and no desktop ACL, backend, permission profile,
 VM feature or reboot is changed. No model turn or publication has occurred.
+
+Inspection of the pinned [Codex MXC launcher transport](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/mxc-sandbox/src/transport.rs)
+also found a separate adapter defect: Altruforge's provider environment filter
+removed `SystemDrive`, while MXC requires a nonempty host value for this key
+and `LOCALAPPDATA`. The adapter now preserves that system path value without
+forwarding unrelated service credentials. The regression failed before the
+fix (`required MXC host value SystemDrive was lost`) and passed afterward;
+synthetic GitHub/API-key/environment sentinels must still be excluded. This
+fix does not explain the direct CLI sandbox startup failure above, whose
+parent already had the full stand environment. An authenticated tool turn
+through the production adapter is still required.
