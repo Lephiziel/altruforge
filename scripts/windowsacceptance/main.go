@@ -227,6 +227,21 @@ func acceptance(r *report, private string) {
 	}
 	defer os.RemoveAll(temp)
 
+	originalTemp, hadTemp := os.LookupEnv("TEMP")
+	originalTmp, hadTmp := os.LookupEnv("TMP")
+	restoreTemp := func() {
+		if hadTemp {
+			_ = os.Setenv("TEMP", originalTemp)
+		} else {
+			_ = os.Unsetenv("TEMP")
+		}
+		if hadTmp {
+			_ = os.Setenv("TMP", originalTmp)
+		} else {
+			_ = os.Unsetenv("TMP")
+		}
+	}
+	defer restoreTemp()
 	_ = os.Setenv("TEMP", temp)
 	_ = os.Setenv("TMP", temp)
 
@@ -245,6 +260,9 @@ func acceptance(r *report, private string) {
 	if code != 0 {
 		r.Blockers = append(r.Blockers, "WSL executor integration failed")
 	}
+	// Provider and doctor commands use the stand's original environment.
+	// Unicode/spaced TEMP belongs only to the native regression/executor tests.
+	restoreTemp()
 	authOut, authErr, authCode := execute(r, "Codex subscriber authentication", 30*time.Second, false, "codex", "login", "status")
 	r.Capabilities["codex_chatgpt_sign_in"] = authCode == 0 && strings.Contains(strings.ToLower(authOut+authErr), "chatgpt")
 	if !r.Capabilities["codex_chatgpt_sign_in"] {
