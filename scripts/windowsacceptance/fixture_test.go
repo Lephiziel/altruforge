@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -112,5 +115,32 @@ func TestCoordinatorRetryIsBoundToTheKnownHistoricalCloseEvent(t *testing.T) {
 		if knownClosureRun(bad) {
 			t.Fatal("unrelated workflow allowed to retry")
 		}
+	}
+}
+
+func TestHistoricalCloseReplayIsDurablySingleUseAcrossRequests(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("LOCALAPPDATA", root)
+	r := &report{Source: strings.Repeat("a", 40), URL: "https://github.com/Lephiziel/altruforge/actions/runs/1"}
+	if !claimCloseReplay(r) {
+		t.Fatal("first close replay receipt failed")
+	}
+	path := filepath.Join(root, "Altruforge", "acceptance-receipts", "historical-pr5-close-event.json")
+	data, err := os.ReadFile(path)
+	var saved map[string]string
+	if err != nil || json.Unmarshal(data, &saved) != nil || saved["source_sha"] != r.Source || saved["workflow_run"] != r.URL {
+		t.Fatal("receipt did not record the originating immutable source and workflow")
+	}
+	r.Source = strings.Repeat("b", 40)
+	if claimCloseReplay(r) {
+		t.Fatal("another request could repeat the close replay")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != string(data) {
+		t.Fatal("a repeated request overwrote the spent receipt")
+	}
+	t.Setenv("LOCALAPPDATA", "relative")
+	if claimCloseReplay(r) {
+		t.Fatal("relative receipt directory accepted")
 	}
 }

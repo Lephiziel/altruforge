@@ -508,3 +508,31 @@ still 1200 seconds and one implementation attempt. The earlier request
 started no provider turn; its setup effects and failure remain evidence,
 not a completed contribution. All fresh Windows prerequisites must pass
 before the continuation can reach task #4 and create a Draft PR.
+
+## Live request 2026-12-20 / 02: stand passed, workflow retry rejected
+
+- Source: `826b12ee826bd1cb4b0a64df815358938912a46b` (PR #59 squash).
+- Actions run: [50574329698](https://github.com/Lephiziel/altruforge/actions/runs/50574329698).
+- Original [report](windows/stand-live-20261220-02.json), preserved byte for
+  byte from artifact `17344653273`. ZIP SHA-256:
+  `642f3544ed72ba1e94c5fa0237a80412b79ded80a4768a17ca109d8ca02f3884`;
+  report SHA-256:
+  `29fe631b4c93130d7c721cf0a9cd095fbf2660cf82bd21e174c5b4cd5ec946ce`.
+- Fresh native application/process tests, vet, real Windows/WSL Docker
+  integration, both account checks, doctor and all four boundary categories
+  passed on the designated interactive runner. WSL denial was observed as
+  `E_ACCESSDENIED`; positive controls and owned-resource cleanup passed.
+- The live receipt was consumed. Fixture and historical workflow identities
+  passed. The native operator CLI's POST to the exact old run's rerun API
+  exited 1. The original run still has zero jobs and attempt 1; publication
+  #5 remains tracked. No model turn, patch or new Windows Draft PR occurred.
+- The report's generic blocker mentions Actions write permission, but its
+  hash-only API diagnostics do not establish that as the cause. The
+  integration's separately observed 403 is an app-access limitation and
+  does not establish the operator CLI's HTTP response.
+
+Request 03 uses the documented one-time close-event maintenance addendum
+in the [frozen plan](windows/live-plan-20261220.md). It regenerates only the
+known owned PR #5 close event, with a durable independent replay receipt,
+then still requires the trusted coordinator's real state transition. The
+old reports and consumed receipts remain intact. No release gate is closed.

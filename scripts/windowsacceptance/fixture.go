@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -69,7 +71,7 @@ func knownClosureRun(run fixtureCoordinatorRun) bool {
 		run.Actor.Login == "Lephiziel" && run.Actor.ID == 177397428
 }
 
-func retryKnownClosure(r *report) bool {
+func recreateKnownClosure(r *report) bool {
 	var run fixtureCoordinatorRun
 	if !readFixtureJSON(r, "verify policy-blocked close workflow", "repos/SkinyFlash/test/actions/runs/50571493029", &run) || !knownClosureRun(run) {
 		r.Blockers = append(r.Blockers, "historical coordinator run identity changed; retry refused")
@@ -82,16 +84,76 @@ func retryKnownClosure(r *report) bool {
 		r.Blockers = append(r.Blockers, "coordinator failed after startup; inspect its actual failure before retrying")
 		return false
 	}
-	// The maintainer has approved and configured the scoped Actions policy.
-	// Retry only this known event through the operator's supported gh session;
-	// never reopen a PR, modify policy or write coordinator state to free a slot.
-	_, _, code := execute(r, "retry approved historical close workflow", 30*time.Second, false,
-		"gh", "api", "--method", "POST", "repos/SkinyFlash/test/actions/runs/50571493029/rerun")
-	if code != 0 {
-		r.Blockers = append(r.Blockers, "operator GitHub CLI could not retry the close workflow; upstream Actions write permission is required")
+	var jobs struct {
+		Total *int              `json:"total_count"`
+		Jobs  []json.RawMessage `json:"jobs"`
+	}
+	if !readFixtureJSON(r, "verify historical close created no jobs", "repos/SkinyFlash/test/actions/runs/50571493029/jobs", &jobs) ||
+		jobs.Total == nil || *jobs.Total != 0 || jobs.Jobs == nil || len(jobs.Jobs) != 0 {
+		r.Blockers = append(r.Blockers, "historical close is not the known zero-job startup failure")
 		return false
 	}
-	r.Capabilities["historical_close_workflow_retry_requested"] = true
+	// The scoped policy is configured, but retrying the original zero-job run
+	// failed. Re-emit its close event once, through the same authenticated owner
+	// and unchanged disposable PR. Only the trusted handler may update capacity.
+	var old fixturePull
+	if !readFixtureJSON(r, "recheck historical PR before close replay", "repos/SkinyFlash/test/pulls/5", &old) ||
+		!knownFixturePull(old, 5) || old.State != "closed" || !claimCloseReplay(r) {
+		r.Blockers = append(r.Blockers, "historical PR changed or its one-time close replay is already spent")
+		return false
+	}
+	if !changeHistoricalPullState(r, "open") {
+		// A failed response may follow a committed PATCH. Closing this exact,
+		// unchanged owned fixture is safe recovery; never retry the reopen.
+		changeHistoricalPullState(r, "closed")
+		return false
+	}
+	if !changeHistoricalPullState(r, "closed") {
+		return false
+	}
+	r.Capabilities["historical_close_event_recreated"] = true
+	return true
+}
+
+func claimCloseReplay(r *report) bool {
+	root := os.Getenv("LOCALAPPDATA")
+	if !filepath.IsAbs(root) {
+		return false
+	}
+	dir := filepath.Join(root, "Altruforge", "acceptance-receipts")
+	if os.MkdirAll(dir, 0700) != nil {
+		return false
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "historical-pr5-close-event.json"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return false
+	}
+	writeErr := json.NewEncoder(f).Encode(map[string]string{"source_sha": r.Source, "workflow_run": r.URL})
+	syncErr := f.Sync()
+	closeErr := f.Close()
+	return writeErr == nil && syncErr == nil && closeErr == nil
+}
+
+func changeHistoricalPullState(r *report, state string) bool {
+	var old fixturePull
+	if (state != "open" && state != "closed") ||
+		!readFixtureJSON(r, "verify historical PR before state change", "repos/SkinyFlash/test/pulls/5", &old) || !knownFixturePull(old, 5) ||
+		(state == "open" && old.State != "closed") || (old.State != "open" && old.State != "closed") {
+		r.Blockers = append(r.Blockers, "historical PR identity changed; state change refused")
+		return false
+	}
+	out, stderr, code := execute(r, "recreate historical close event: "+state, 30*time.Second, false,
+		"gh", "api", "--method", "PATCH", "repos/SkinyFlash/test/pulls/5", "-f", "state="+state)
+	if code != 0 {
+		// GH_DEBUG is disabled; only this fixed endpoint's bounded, redacted
+		// error diagnostic is exposed, never account or provider output.
+		r.Checks[len(r.Checks)-1].PublicOutput = redact(stderr)
+	}
+	var updated fixturePull
+	if code != 0 || json.Unmarshal([]byte(out), &updated) != nil || !knownFixturePull(updated, 5) || updated.State != state {
+		r.Blockers = append(r.Blockers, "historical PR state change was not confirmed")
+		return false
+	}
 	return true
 }
 
@@ -212,7 +274,7 @@ func prepareFixture(r *report) bool {
 		}
 	}
 	if _, tracked := s.Published[5]; old.State == "closed" && tracked {
-		if !retryKnownClosure(r) {
+		if !recreateKnownClosure(r) {
 			return false
 		}
 	}
