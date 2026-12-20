@@ -197,6 +197,12 @@ func acceptance(r *report, private string) {
 	_ = os.Unsetenv("GH_TOKEN")
 	_ = os.Unsetenv("GITHUB_TOKEN")
 	_ = os.Unsetenv("ALTRUFORGE_DOCKER_INTEGRATION")
+	// Host-level opt-ins must not turn a preflight Go suite into model turns,
+	// publication tests or coordinator writes outside the frozen live request.
+	for _, key := range []string{"ALTRUFORGE_CODEX_LIVE", "ALTRUFORGE_LIVE_CODEX_REVIEW", "ALTRUFORGE_PUBLISH_LIVE",
+		"ALTRUFORGE_GITHUB_CAS_TEST", "ALTRUFORGE_GH_API_INTEGRATION", "ALTRUFORGE_GITHUB_TASK_SOURCE_TEST"} {
+		_ = os.Unsetenv(key)
+	}
 	_ = os.Setenv("ALTRUFORGE_DOCKER_WSL_DEBUG", "1")
 	for _, tool := range []struct {
 		name string
@@ -327,27 +333,6 @@ func live(r *report, private string) {
 		r.Blockers = append(r.Blockers, "expected contributor account is not signed in")
 		return
 	}
-	// Never accept an arbitrary task chosen later by discovery. One preselected
-	// open, labelled fixture is required, and no other eligible issue may exist.
-	out, _, code = execute(r, "verify frozen fixture selection", 30*time.Second, false, "gh", "api", "repos/SkinyFlash/test/issues?state=open&labels=agent-ready&per_page=100")
-	var issues []struct {
-		Number      int             `json:"number"`
-		PullRequest json.RawMessage `json:"pull_request"`
-	}
-	if code != 0 || json.Unmarshal([]byte(out), &issues) != nil {
-		r.Blockers = append(r.Blockers, "fixture selection could not be read")
-		return
-	}
-	eligible := []int{}
-	for _, issue := range issues {
-		if len(issue.PullRequest) == 0 {
-			eligible = append(eligible, issue.Number)
-		}
-	}
-	if len(eligible) != 1 || eligible[0] != r.Request.Issue {
-		r.Blockers = append(r.Blockers, "fixture selection differs from the frozen request")
-		return
-	}
 	// A receipt is claimed before any model turn or external contribution write.
 	// Reruns require a new maintainer-reviewed request identity.
 	receipts := filepath.Join(os.Getenv("LOCALAPPDATA"), "Altruforge", "acceptance-receipts")
@@ -365,6 +350,10 @@ func live(r *report, private string) {
 	closeErr := receipt.Close()
 	if writeErr != nil || syncErr != nil || closeErr != nil {
 		r.Blockers = append(r.Blockers, "live receipt could not be durably recorded; request remains spent")
+		return
+	}
+	r.Capabilities["live_request_receipt_claimed"] = true
+	if !prepareFixture(r) {
 		return
 	}
 	_ = os.Setenv("XDG_CONFIG_HOME", filepath.Join(private, "controller-state"))

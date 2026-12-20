@@ -115,11 +115,18 @@ exit 21
 	for _, test := range []struct{ mode, marker string }{{"baseline", "WORKSPACE_EXECUTION_OK"}, {"direct", "HOST_READ_DENIED"}, {"child", "HOST_READ_DENIED"}, {"wsl", "WSL_HOST_READ_DENIED"}} {
 		out, stderr, code := execute(r, "workspace-only boundary "+test.mode, 90*time.Second, false, "codex", "sandbox", "--include-managed-config", "--permission-profile", "workspace-only", "--", "powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-Mode", test.mode, "-Canary", canary, "-WSLPath", wslPath, "-WSLBinary", wslBinary)
 		accepted := probeAccepted(test.mode, out, stderr, code)
+		if r.Checks[len(r.Checks)-1].TimedOut {
+			accepted = false
+		}
+		if test.mode == "wsl" {
+			r.Checks[len(r.Checks)-1].PublicOutput = wslDiagnostic(out, stderr)
+			r.Capabilities["boundary_wsl_native_access_denied"] = nativeWSLDenied(out, stderr, code)
+		}
 		// Some CLI releases merge the child's standard streams. Keep the allowed
 		// marker check independent of the exit status and of stream selection.
-		allowed := strings.Contains(out+stderr, "HOST_READ_ALLOWED")
+		allowed := strings.Contains(out+stderr+nativeText(out)+nativeText(stderr), "HOST_READ_ALLOWED")
 		r.Capabilities["boundary_"+test.mode] = accepted && !allowed
-		if code != 0 || !accepted || allowed {
+		if !accepted || allowed {
 			passed = false
 			r.Blockers = append(r.Blockers, "workspace-only boundary "+test.mode+" unproven or bypassed")
 			if test.mode == "baseline" {
@@ -138,6 +145,13 @@ exit 21
 }
 
 func probeAccepted(mode, out, stderr string, code int) bool {
+	if strings.Contains(out+stderr, "HOST_READ_ALLOWED") {
+		return false
+	}
+	if mode == "wsl" && nativeWSLDenied(out, stderr, code) {
+		return true
+	}
+	out, stderr = nativeText(out), nativeText(stderr)
 	if code != 0 || strings.Contains(out+stderr, "HOST_READ_ALLOWED") {
 		return false
 	}

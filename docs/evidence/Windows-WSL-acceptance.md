@@ -380,3 +380,51 @@ The new protected-main request is preflight only. Its report must independently
 confirm the runner context, account capabilities, repository-wide external-PR
 approval and strict sandbox behavior. The maintainer's setup report alone
 does not qualify these checks or authorize a model turn before they pass.
+
+## Observed replacement-runner preflight 2026-12-20 / 01
+
+- Source: `c1fdf7729c00ae2fe4f5bc0751fe69e9a9045d7d` (PR #57 squash).
+- Actions run: [50568466875](https://github.com/Lephiziel/altruforge/actions/runs/50568466875).
+- Original [report](windows/stand-preflight-20261220-01.json), preserved byte
+  for byte from artifact `17342771133`. ZIP SHA-256:
+  `464ffd8722411e047c203a2d15453c144f32ae97e60b51f505e84560e925ee17`;
+  report SHA-256:
+  `c627125d65a2fe7af047f01c9f3606f1708643b11bc4c3e61e3898c46a127936`.
+- Actual runner `WINDOWS-ALTRUFORGE` passed native builds, the complete Go
+  application suite, vet, four captured Docker calls and real executor
+  integration. GitHub sign-in, Codex ChatGPT sign-in, authenticated
+  `doctor --json`, and the active strict `workspace-only` profile passed.
+- Repository-wide fork workflow approval was confirmed as
+  `all_external_contributors`.
+- The measured launch context is now session 1 with user-interactive true.
+  Host PowerShell, sandboxed cmd and sandboxed PowerShell baseline passed.
+  Direct and child reads of the synthetic host canary were denied. The Docker
+  delegation probe and its positive host control passed; owned containers
+  were removed and sandbox-container absence was confirmed.
+- The WSL delegation process returned native exit `4294967295`. The old
+  classifier handled invocation exceptions and successful read-denial markers,
+  but not explicit diagnostics from a launched native process. Output was hashed, not exposed,
+  so this run alone does not establish that the specific error was denial.
+  Overall acceptance failed closed, and no model turn or publication occurred.
+
+The follow-up recognizes only explicit native `E_ACCESSDENIED` or
+`0x80070005` diagnostics with specific nonzero native statuses, including
+UTF-16LE output. Unknown failures, missing distributions, timeouts and any
+canary-read success marker remain failures. Only safe symbolic error names
+are public; original stream hashes are retained. The next actual run must
+observe the recognized denial before it may pass this check. Sandbox mode,
+filesystem permissions, desktop ACLs and VM configuration are unchanged.
+
+The [frozen live plan](windows/live-plan-20261220.md) fixes task #4 and the
+20-minute/one-attempt budget. After all prerequisites pass in the same job,
+the explicitly requested live phase consumes its durable receipt, verifies
+the historical fixture identities, closes only owned PR #5, freezes owned
+issue #4 and waits for the trusted coordinator to free the old slot. Accepted
+Linux PR #6 is preserved. The queue check excludes that already-published
+Linux task instead of treating raw label count as eligibility. Changed
+identities, unexpected publications or leases block execution. Host opt-ins
+for separate live Go tests are cleared before the regression suite.
+
+Adding this guarded request is not evidence that a Windows Draft PR exists.
+Independent inspection of the actual handoff and remaining qualification
+criteria is still required; no release gate is closed here.
