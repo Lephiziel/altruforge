@@ -1,0 +1,34 @@
+{
+  "name": "Altruforge fixture coordinator - Lephiziel only",
+  "enforcement": "active",
+  "conditions": {
+    "workflow_path": {
+      "include": [
+        ".github/workflows/altruforge-coordinator.yml"
+      ],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "restrict_actions_actors",
+      "parameters": {
+        "allowed_actors": [
+          {
+            "id": 177397428,
+            "type": "User"
+          }
+        ]
+      }
+    },
+    {
+      "type": "restrict_action_events",
+      "parameters": {
+        "allowed_events": [
+          "issue_comment",
+          "pull_request_target"
+        ]
+      }
+    }
+  ]
+}

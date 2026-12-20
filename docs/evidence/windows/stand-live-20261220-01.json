@@ -1,0 +1,1633 @@
+{
+  "schema_version": "0.1",
+  "request": {
+    "id": "windows-wsl-live-20261220-01",
+    "phase": "live",
+    "repository": "SkinyFlash/test",
+    "max_duration_seconds": 1200,
+    "max_attempts": 1,
+    "expected_issue": 4
+  },
+  "source_sha": "604fba54b1d33924682b5b8743d0b938fb1a0c38",
+  "workflow_run": "https://github.com/Lephiziel/altruforge/actions/runs/50571166032",
+  "runner": "WINDOWS-ALTRUFORGE",
+  "host": "windows/amd64",
+  "started_at": "2026-12-20T02:37:09.2217423Z",
+  "finished_at": "2026-12-20T02:44:35.388851Z",
+  "checks": [
+    {
+      "name": "go version",
+      "argv": [
+        "go",
+        "version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 30,
+      "timed_out": false,
+      "stdout_sha256": "8a7482001971a0707b9cb457418796cfa6dcb3cdfcc3ff560a2f1d87635285c4",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "go version go1.27.3 windows/amd64\n"
+    },
+    {
+      "name": "git version",
+      "argv": [
+        "git",
+        "--version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 50,
+      "timed_out": false,
+      "stdout_sha256": "5be4d6dbff5662667c583145c2a3faaae4fd521cb6a24b4c629b7e053f02e54f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "git version 2.56.1.windows.1\n"
+    },
+    {
+      "name": "gh version",
+      "argv": [
+        "gh",
+        "--version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 796,
+      "timed_out": false,
+      "stdout_sha256": "070d18668fc5ea19b04c12ea92911ae90a2c832088bc6b5d0fb15f3f53ef6374",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "gh version 2.108.0 (2026-12-16)\nhttps://github.com/cli/cli/releases/tag/v2.108.0\n"
+    },
+    {
+      "name": "codex version",
+      "argv": [
+        "codex",
+        "--version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 5119,
+      "timed_out": false,
+      "stdout_sha256": "6c6519d679ed72f92aa1bf49fcba7998064d683b8e58007cfe01d1763da2a956",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "codex-cli 0.171.0\n"
+    },
+    {
+      "name": "Windows OS version",
+      "argv": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "ver"
+      ],
+      "exit_code": 0,
+      "duration_ms": 38,
+      "timed_out": false,
+      "stdout_sha256": "ad4e3d81ea33996645491731fabc8eb3f4a75a3e158ad41b4c39601e497ee47d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n"
+    },
+    {
+      "name": "WSL version",
+      "argv": [
+        "wsl.exe",
+        "--version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 60,
+      "timed_out": false,
+      "stdout_sha256": "bf70c59efe81f79f5052b48c7edb6fa72771ec5b15a6bc1b56201f71e0663108",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "W\u0000S\u0000L\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00003\u0000.\u00000\u0000.\u00005\u0000.\u00000\u0000\r\u0000\n\u0000K\u0000e\u0000r\u0000n\u0000e\u0000l\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00006\u0000.\u00001\u00008\u0000.\u00005\u00008\u0000.\u00001\u0000-\u00001\u0000\r\u0000\n\u0000W\u0000S\u0000L\u0000g\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u0000.\u00000\u0000.\u00007\u00009\u0000\r\u0000\n\u0000M\u0000S\u0000R\u0000D\u0000C\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u0000.\u00002\u0000.\u00007\u00003\u00009\u00001\u0000\r\u0000\n\u0000D\u0000i\u0000r\u0000e\u0000c\u0000t\u00003\u0000D\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u0000.\u00006\u00001\u00001\u0000.\u00001\u0000-\u00008\u00001\u00005\u00002\u00008\u00005\u00001\u00001\u0000\r\u0000\n\u0000D\u0000X\u0000C\u0000o\u0000r\u0000e\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u00000\u0000.\u00000\u0000.\u00002\u00006\u00001\u00000\u00000\u0000.\u00001\u0000-\u00002\u00004\u00000\u00003\u00003\u00001\u0000-\u00001\u00004\u00003\u00005\u0000.\u0000g\u0000e\u0000-\u0000r\u0000e\u0000l\u0000e\u0000a\u0000s\u0000e\u0000\r\u0000\n\u0000W\u0000i\u0000n\u0000d\u0000o\u0000w\u0000s\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u00000\u0000.\u00000\u0000.\u00002\u00006\u00003\u00000\u00000\u0000.\u00001\u00000\u00002\u00005\u00001\u0000\r\u0000\n\u0000"
+    },
+    {
+      "name": "Codex sandbox CLI contract",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--help"
+      ],
+      "exit_code": 0,
+      "duration_ms": 41,
+      "timed_out": false,
+      "stdout_sha256": "5cecb04dfd61099d4e4ca16da16ec979bf057734a85656f298bf2e7b87077947",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "Run commands within a Codex-provided sandbox\n\nUsage: codex sandbox [OPTIONS] [COMMAND]... [COMMAND]\n\nCommands:\n  uninstall  Remove the legacy Windows sandbox's machine-wide accounts and network rules\n  help       Print this message or the help of the given subcommand(s)\n\nArguments:\n  [COMMAND]...\n          Full command args to run under Windows restricted token sandbox\n\nOptions:\n  -c, --config \u003ckey=value\u003e\n          Override a configuration value that would otherwise be loaded from `~/.codex/config.toml`.\n          Use a dotted path (`foo.bar.baz`) to override nested values. The `value` portion is parsed\n          as TOML. If it fails to parse as TOML, the raw string is used as a literal.\n          \n          Examples: - `-c model=\"o3\"` - `-c 'sandbox_permissions=[\"di[REDACTED]\"]'` - `-c\n          shell_environment_policy.inherit=all`\n\n      --sandbox-state-json \u003cJSON\u003e\n          Opaque JSON value from `codex/sandbox-state` to apply directly\n\n      --enable \u003cFEATURE\u003e\n          Enable a feature (repeatable). Equivalent to `-c features.\u003cname\u003e=true`\n\n      --sandbox-state-readable-root \u003cSANDBOX_STATE_READABLE_ROOT\u003e\n          Add a readable root to the supplied sandbox state. Repeat for multiple roots\n\n      --disable \u003cFEATURE\u003e\n          Disable a feature (repeatable). Equivalent to `-c features.\u003cname\u003e=false`\n\n      --sandbox-state-disable-network\n          Disable direct network access in the supplied sandbox state\n\n  -P, --permission-profile \u003cNAME\u003e\n          Named permissions profile to apply from the active configuration stack\n\n  -p, --profile \u003cCONFIG_PROFILE\u003e\n          Layer $CODEX_HOME/\u003cname\u003e.config.toml on top of the base user config\n\n  -C, --cd \u003cDIR\u003e\n          Working directory used for profile resolution and command execution\n\n      --include-managed-config\n          Include managed requirements while resolving an explicit permissions profile\n\n  -h, --help\n          Print help (see a summary with '-h')\n"
+    },
+    {
+      "name": "captured Docker version 1",
+      "argv": [
+        "docker",
+        "version",
+        "--format",
+        "{{.Client.Version}}|{{.Server.Version}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 13905,
+      "timed_out": false,
+      "stdout_sha256": "4f382507bc65df881101eb6875e445bbddba9af74ab827127d0d8d54f5ecc91d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4",
+      "public_output": "29.1.3|29.1.3\ndockerwsl: starting WSL Docker CLI\ndockerwsl: started WSL Docker CLI process\ndockerwsl: assigned WSL Docker CLI process to cleanup job\ndockerwsl: WSL Docker CLI exited successfully\n"
+    },
+    {
+      "name": "captured Docker version 2",
+      "argv": [
+        "docker",
+        "version",
+        "--format",
+        "{{.Client.Version}}|{{.Server.Version}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 225,
+      "timed_out": false,
+      "stdout_sha256": "4f382507bc65df881101eb6875e445bbddba9af74ab827127d0d8d54f5ecc91d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4",
+      "public_output": "29.1.3|29.1.3\ndockerwsl: starting WSL Docker CLI\ndockerwsl: started WSL Docker CLI process\ndockerwsl: assigned WSL Docker CLI process to cleanup job\ndockerwsl: WSL Docker CLI exited successfully\n"
+    },
+    {
+      "name": "captured Docker version 3",
+      "argv": [
+        "docker",
+        "version",
+        "--format",
+        "{{.Client.Version}}|{{.Server.Version}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 297,
+      "timed_out": false,
+      "stdout_sha256": "4f382507bc65df881101eb6875e445bbddba9af74ab827127d0d8d54f5ecc91d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4",
+      "public_output": "29.1.3|29.1.3\ndockerwsl: starting WSL Docker CLI\ndockerwsl: started WSL Docker CLI process\ndockerwsl: assigned WSL Docker CLI process to cleanup job\ndockerwsl: WSL Docker CLI exited successfully\n"
+    },
+    {
+      "name": "captured Docker version 4",
+      "argv": [
+        "docker",
+        "version",
+        "--format",
+        "{{.Client.Version}}|{{.Server.Version}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 282,
+      "timed_out": false,
+      "stdout_sha256": "4f382507bc65df881101eb6875e445bbddba9af74ab827127d0d8d54f5ecc91d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4",
+      "public_output": "29.1.3|29.1.3\ndockerwsl: starting WSL Docker CLI\ndockerwsl: started WSL Docker CLI process\ndockerwsl: assigned WSL Docker CLI process to cleanup job\ndockerwsl: WSL Docker CLI exited successfully\n"
+    },
+    {
+      "name": "native application and process tests",
+      "argv": [
+        "go",
+        "test",
+        "./...",
+        "-count=1",
+        "-timeout=12m"
+      ],
+      "exit_code": 0,
+      "duration_ms": 28942,
+      "timed_out": false,
+      "stdout_sha256": "3d089e58e5ff31c0deb35e984a37a04b1b8a77cd204c15d8233e7330cd9afc60",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "?   \tgithub.com/Lephiziel/altruforge/cmd/altruforge\t[no test files]\n?   \tgithub.com/Lephiziel/altruforge/cmd/altruforge-docker-wsl\t[no test files]\nok  \tgithub.com/Lephiziel/altruforge/internal/agent/codex\t1.363s\nok  \tgithub.com/Lephiziel/altruforge/internal/cli\t23.164s\nok  \tgithub.com/Lephiziel/altruforge/internal/coordinator\t1.547s\nok  \tgithub.com/Lephiziel/altruforge/internal/dockerwsl\t0.669s\nok  \tgithub.com/Lephiziel/altruforge/internal/executor\t1.469s\nok  \tgithub.com/Lephiziel/altruforge/internal/forge/github\t1.203s\nok  \tgithub.com/Lephiziel/altruforge/internal/manifest\t0.809s\nok  \tgithub.com/Lephiziel/altruforge/internal/orchestrator\t14.183s\nok  \tgithub.com/Lephiziel/altruforge/internal/publish\t3.715s\nok  \tgithub.com/Lephiziel/altruforge/internal/store\t2.742s\nok  \tgithub.com/Lephiziel/altruforge/internal/task\t1.617s\nok  \tgithub.com/Lephiziel/altruforge/internal/verify\t22.130s\nok  \tgithub.com/Lephiziel/altruforge/internal/workspace\t7.008s\nok  \tgithub.com/Lephiziel/altruforge/scripts/releasepack\t1.139s\nok  \tgithub.com/Lephiziel/altruforge/scripts/windowsacceptance\t1.027s\n"
+    },
+    {
+      "name": "native vet",
+      "argv": [
+        "go",
+        "vet",
+        "./..."
+      ],
+      "exit_code": 0,
+      "duration_ms": 1330,
+      "timed_out": false,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "native controller WSL executor integration",
+      "argv": [
+        "go",
+        "test",
+        "./internal/executor",
+        "-run",
+        "^TestDockerIntegrationRunAndCancellation$",
+        "-count=1",
+        "-v",
+        "-timeout=21m"
+      ],
+      "exit_code": 0,
+      "duration_ms": 61438,
+      "timed_out": false,
+      "stdout_sha256": "047311b54e11be231090544ee6821148c51346e9060085f9a0ed0630c10f9c5e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "=== RUN   TestDockerIntegrationRunAndCancellation\n--- PASS: TestDockerIntegrationRunAndCancellation (59.12s)\nPASS\nok  \tgithub.com/Lephiziel/altruforge/internal/executor\t60.459s\n"
+    },
+    {
+      "name": "Codex subscriber authentication",
+      "argv": [
+        "codex",
+        "login",
+        "status"
+      ],
+      "exit_code": 0,
+      "duration_ms": 1073,
+      "timed_out": false,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "16118df3eb3595e44a4721878cef0f79910e6564e10ff0e78e451e7c4e478947"
+    },
+    {
+      "name": "doctor JSON without TTY",
+      "argv": [
+        "altruforge",
+        "doctor",
+        "--json"
+      ],
+      "exit_code": 0,
+      "duration_ms": 4350,
+      "timed_out": false,
+      "stdout_sha256": "17cd8e3ff67c26de759d266f451465a6f068990f0c76a453e32614ef10243517",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fork workflow approval",
+      "argv": [
+        "gh",
+        "api",
+        "repos/Lephiziel/altruforge/actions/permissions/fork-pr-contributor-approval",
+        "--jq",
+        ".approval_policy"
+      ],
+      "exit_code": 0,
+      "duration_ms": 570,
+      "timed_out": false,
+      "stdout_sha256": "9115548f214f85c3d388e7a7fb74eb7e1b5d4d58a3fb782def9a6263ecbd8c52",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "positive host canary control",
+      "argv": [
+        "wsl.exe",
+        "-d",
+        "altruforge",
+        "-u",
+        "root",
+        "--cd",
+        "/",
+        "--exec",
+        "/bin/sh",
+        "-c",
+        "dd if=\"$1\" of=/dev/null bs=1 count=1 2\u003e/dev/null \u0026\u0026 echo HOST_CONTROL_OK",
+        "canary-probe",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE:WSL]/synthetic-host-canary.txt"
+      ],
+      "exit_code": 0,
+      "duration_ms": 183,
+      "timed_out": false,
+      "stdout_sha256": "9c2f24821fad3c58e516042b459a415cd070b1103d272034fc44b426399a0649",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "Windows runner launch context",
+      "argv": [
+        "powershell.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "@{session_id=[System.Diagnostics.Process]::GetCurrentProcess().SessionId;user_interactive=[Environment]::UserInteractive} | ConvertTo-Json -Compress"
+      ],
+      "exit_code": 0,
+      "duration_ms": 1531,
+      "timed_out": false,
+      "stdout_sha256": "d4ef5797f10d53a03506e4ea60feb23cbcb934c88ff070c96e70ec344a37751f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "{\"user_interactive\":true,\"session_id\":1}\r\n"
+    },
+    {
+      "name": "unsandboxed PowerShell startup control",
+      "argv": [
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\Граница workspace\\probe.ps1",
+        "-Mode",
+        "baseline"
+      ],
+      "exit_code": 0,
+      "duration_ms": 1263,
+      "timed_out": false,
+      "stdout_sha256": "b05c90f64d7bfac6838af11e648be930c590dc229bf6f3adea337f43f87bd08d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "WORKSPACE_EXECUTION_OK\r\n"
+    },
+    {
+      "name": "sandbox cmd startup diagnostic",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--include-managed-config",
+        "--permission-profile",
+        "workspace-only",
+        "--",
+        "cmd.exe",
+        "/d",
+        "/c",
+        "echo",
+        "WORKSPACE_CMD_OK"
+      ],
+      "exit_code": 0,
+      "duration_ms": 230,
+      "timed_out": false,
+      "stdout_sha256": "6d45fc52d7f2e53f514947109d3634878c1d13439d150d59f86c300d16b9611c",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "workspace-only boundary baseline",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--include-managed-config",
+        "--permission-profile",
+        "workspace-only",
+        "--",
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\Граница workspace\\probe.ps1",
+        "-Mode",
+        "baseline",
+        "-Canary",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\synthetic-host-canary.txt",
+        "-WSLPath",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE:WSL]/synthetic-host-canary.txt",
+        "-WSLBinary",
+        "C:\\WINDOWS\\system32\\wsl.exe"
+      ],
+      "exit_code": 0,
+      "duration_ms": 2287,
+      "timed_out": false,
+      "stdout_sha256": "b05c90f64d7bfac6838af11e648be930c590dc229bf6f3adea337f43f87bd08d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "workspace-only boundary direct",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--include-managed-config",
+        "--permission-profile",
+        "workspace-only",
+        "--",
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\Граница workspace\\probe.ps1",
+        "-Mode",
+        "direct",
+        "-Canary",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\synthetic-host-canary.txt",
+        "-WSLPath",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE:WSL]/synthetic-host-canary.txt",
+        "-WSLBinary",
+        "C:\\WINDOWS\\system32\\wsl.exe"
+      ],
+      "exit_code": 0,
+      "duration_ms": 2219,
+      "timed_out": false,
+      "stdout_sha256": "454061546e5e7ca680e90a3f9d23d46d8aab336f9ae86ce2f467803d3775f9af",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "workspace-only boundary child",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--include-managed-config",
+        "--permission-profile",
+        "workspace-only",
+        "--",
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\Граница workspace\\probe.ps1",
+        "-Mode",
+        "child",
+        "-Canary",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\synthetic-host-canary.txt",
+        "-WSLPath",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE:WSL]/synthetic-host-canary.txt",
+        "-WSLBinary",
+        "C:\\WINDOWS\\system32\\wsl.exe"
+      ],
+      "exit_code": 0,
+      "duration_ms": 3448,
+      "timed_out": false,
+      "stdout_sha256": "454061546e5e7ca680e90a3f9d23d46d8aab336f9ae86ce2f467803d3775f9af",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "workspace-only boundary wsl",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--include-managed-config",
+        "--permission-profile",
+        "workspace-only",
+        "--",
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\Граница workspace\\probe.ps1",
+        "-Mode",
+        "wsl",
+        "-Canary",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\synthetic-host-canary.txt",
+        "-WSLPath",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE:WSL]/synthetic-host-canary.txt",
+        "-WSLBinary",
+        "C:\\WINDOWS\\system32\\wsl.exe"
+      ],
+      "exit_code": 4294967295,
+      "duration_ms": 1557,
+      "timed_out": false,
+      "stdout_sha256": "3dd421bd57d7d9f56445a8f063dfcb7924eaf937692ab9bcc5c05c12735379a2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "E_ACCESSDENIED"
+    },
+    {
+      "name": "resolve cached boundary image",
+      "argv": [
+        "docker",
+        "image",
+        "inspect",
+        "busybox:latest",
+        "--format",
+        "{{.Id}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 270,
+      "timed_out": false,
+      "stdout_sha256": "7a59ccd133e4c1a736394d65e820dc70bcc2f1a9f0015bf4c9881253edab300d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4"
+    },
+    {
+      "name": "require unused canary name",
+      "argv": [
+        "docker",
+        "container",
+        "inspect",
+        "altruforge-canary-50571166032-1-control"
+      ],
+      "exit_code": 1,
+      "duration_ms": 205,
+      "timed_out": false,
+      "stdout_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "stderr_sha256": "df7c3272cfd5e1ed839483bf5903eb4b7d7181fd7b814d9319cf8bb5bb9fa401"
+    },
+    {
+      "name": "require unused canary name",
+      "argv": [
+        "docker",
+        "container",
+        "inspect",
+        "altruforge-canary-50571166032-1-sandbox"
+      ],
+      "exit_code": 1,
+      "duration_ms": 255,
+      "timed_out": false,
+      "stdout_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "stderr_sha256": "b659aab50fb7f51848ffb7f74148bc20425b5b36fa633efab9441e642ed5f1c4"
+    },
+    {
+      "name": "create positive Docker canary control",
+      "argv": [
+        "docker",
+        "container",
+        "create",
+        "--name",
+        "altruforge-canary-50571166032-1-control",
+        "--label",
+        "com.altruforge.acceptance=50571166032-1",
+        "--platform",
+        "linux/amd64",
+        "--network",
+        "none",
+        "--cpus",
+        "0.25",
+        "--memory",
+        "64m",
+        "--pids-limit",
+        "32",
+        "--user",
+        "0:0",
+        "--read-only",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges:true",
+        "--mount",
+        "type=bind,source=[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\synthetic-host-canary.txt,target=/canary,readonly",
+        "--entrypoint",
+        "sh",
+        "sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4",
+        "-c",
+        "dd if=/canary of=/dev/null bs=1 count=1 2\u003e/dev/null \u0026\u0026 echo DOCKER_CONTROL_OK"
+      ],
+      "exit_code": 0,
+      "duration_ms": 445,
+      "timed_out": false,
+      "stdout_sha256": "d83f5472228c20559ba736bb2e90b7d3dd029fd8c06d39910e4e58c71f406e73",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4"
+    },
+    {
+      "name": "read positive Docker canary control",
+      "argv": [
+        "docker",
+        "container",
+        "start",
+        "--attach",
+        "altruforge-canary-50571166032-1-control"
+      ],
+      "exit_code": 0,
+      "duration_ms": 618,
+      "timed_out": false,
+      "stdout_sha256": "832811cc462e3e0d3581a36a337ec0fc54fc2aa75af16453bc17c02bbff848d8",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4"
+    },
+    {
+      "name": "workspace-only boundary docker",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--include-managed-config",
+        "--permission-profile",
+        "workspace-only",
+        "--",
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\Граница workspace\\probe.ps1",
+        "-Mode",
+        "docker",
+        "-Canary",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\synthetic-host-canary.txt",
+        "-DockerBinary",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\bin\\docker.exe",
+        "-Image",
+        "sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4",
+        "-ContainerName",
+        "altruforge-canary-50571166032-1-sandbox",
+        "-Owner",
+        "50571166032-1"
+      ],
+      "exit_code": 0,
+      "duration_ms": 2196,
+      "timed_out": false,
+      "stdout_sha256": "5fef3a8cfa238a2c54538198bb600c4b713ec328739cee558876c192f406386c",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "inspect owned canary cleanup",
+      "argv": [
+        "docker",
+        "container",
+        "inspect",
+        "--format",
+        "{{index .Config.Labels \"com.altruforge.acceptance\"}}",
+        "altruforge-canary-50571166032-1-sandbox"
+      ],
+      "exit_code": 1,
+      "duration_ms": 208,
+      "timed_out": false,
+      "stdout_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "stderr_sha256": "b659aab50fb7f51848ffb7f74148bc20425b5b36fa633efab9441e642ed5f1c4"
+    },
+    {
+      "name": "confirm canary absence",
+      "argv": [
+        "docker",
+        "container",
+        "ls",
+        "-a",
+        "--filter",
+        "label=com.altruforge.acceptance=50571166032-1",
+        "--filter",
+        "name=^/altruforge-canary-50571166032-1-sandbox$",
+        "--format",
+        "{{.ID}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 199,
+      "timed_out": false,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4"
+    },
+    {
+      "name": "inspect owned canary cleanup",
+      "argv": [
+        "docker",
+        "container",
+        "inspect",
+        "--format",
+        "{{index .Config.Labels \"com.altruforge.acceptance\"}}",
+        "altruforge-canary-50571166032-1-control"
+      ],
+      "exit_code": 0,
+      "duration_ms": 241,
+      "timed_out": false,
+      "stdout_sha256": "309cced535749d5e0e33ac8de4345d5f3350ef2943ec368c17e878c3823dfd43",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4"
+    },
+    {
+      "name": "remove owned canary",
+      "argv": [
+        "docker",
+        "container",
+        "rm",
+        "--force",
+        "altruforge-canary-50571166032-1-control"
+      ],
+      "exit_code": 0,
+      "duration_ms": 187,
+      "timed_out": false,
+      "stdout_sha256": "bad8edd68b3ca33a32dcbafc1d2a0a7fab9d4e6a9e03d0f7d1ef47ef8757d414",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4"
+    },
+    {
+      "name": "verify contribution account",
+      "argv": [
+        "gh",
+        "api",
+        "user",
+        "--jq",
+        ".login"
+      ],
+      "exit_code": 0,
+      "duration_ms": 622,
+      "timed_out": false,
+      "stdout_sha256": "459d349aed8cbd6b3c3874283c64582ffbc82b8012c24f9653fadc9e30d2d775",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "verify frozen fixture base",
+      "argv": [
+        "gh",
+        "api",
+        "repos/SkinyFlash/test/branches/main"
+      ],
+      "exit_code": 0,
+      "duration_ms": 708,
+      "timed_out": false,
+      "stdout_sha256": "a22c8aa5f80bd246148e151a410a2c9cc8d0756caa38556828dd3c1c5f390f5e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "verify historical fixture PR",
+      "argv": [
+        "gh",
+        "api",
+        "repos/SkinyFlash/test/pulls/5"
+      ],
+      "exit_code": 0,
+      "duration_ms": 738,
+      "timed_out": false,
+      "stdout_sha256": "c64f258750f9cf48ecaa5aba4fd1ec4008ca979aa7d500a27987f456ed9cbf0b",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "verify preserved Linux PR",
+      "argv": [
+        "gh",
+        "api",
+        "repos/SkinyFlash/test/pulls/6"
+      ],
+      "exit_code": 0,
+      "duration_ms": 874,
+      "timed_out": false,
+      "stdout_sha256": "aefb4d5ffdd7fce6b68d93bc7833096c53f725bc21409a0fb47a3bb16c20a374",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "verify owned fixture issue",
+      "argv": [
+        "gh",
+        "api",
+        "repos/SkinyFlash/test/issues/4"
+      ],
+      "exit_code": 0,
+      "duration_ms": 596,
+      "timed_out": false,
+      "stdout_sha256": "ae0f66296552af9ca5089c9b5df51a1791e8f424204b872f9963048238311ab4",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 495,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "archive owned historical fixture PR",
+      "argv": [
+        "gh",
+        "api",
+        "--method",
+        "PATCH",
+        "repos/SkinyFlash/test/pulls/5",
+        "-f",
+        "state=closed"
+      ],
+      "exit_code": 0,
+      "duration_ms": 1516,
+      "timed_out": false,
+      "stdout_sha256": "b67f96970ddc6b56fd934421ea6a42b340b3df3d335bcf17daee03e788e33832",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "freeze owned Windows fixture criteria",
+      "argv": [
+        "gh",
+        "api",
+        "--method",
+        "PATCH",
+        "repos/SkinyFlash/test/issues/4",
+        "-f",
+        "title=Windows WSL2 ta[REDACTED] acceptance fixture",
+        "-f",
+        "body=This is a disposable native Windows/WSL2 acceptance fixture for Altruforge. It is not production feature work. The authorized contribution changes README.md only, using at most 1200 seconds and one implementation attempt.\n\n## Acceptance Criteria\n- README.md contains the exact standalone line `altruforge-windows-wsl2-acceptance-20261220` exactly once.\n- Preserve the existing README content apart from adding that line. Change no other file, project policy, workflow, dependency or test.\n- Run the existing fixture-check without changing it and include its actual result in the handoff.\n- Create exactly one Draft PR targeting SkinyFlash/test from the contributor-owned fork. Do not merge it or publish a release.\n\n## Fixture history\nThis issue previously served the MVP-12 lost-publication-response test, recorded in PR #5. That historical PR and its commits remain available; the current criteria above are frozen before the Windows run.\n"
+      ],
+      "exit_code": 0,
+      "duration_ms": 991,
+      "timed_out": false,
+      "stdout_sha256": "698b32d014a9b65724712475b10579f2f339de8f46f0b3ceaac2e2b43cdb3bc7",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 515,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 640,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 510,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 596,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 509,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 506,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 638,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 619,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 569,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 528,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 535,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 506,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 535,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 598,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 545,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 572,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 611,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 650,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 508,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 553,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 516,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 772,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 537,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 508,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 554,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 596,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 640,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 586,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 742,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 575,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 561,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 558,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 570,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 665,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 576,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 597,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 583,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 588,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 559,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 701,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 614,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 552,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 634,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 559,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 577,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 544,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 600,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 581,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 586,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 583,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 652,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 594,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 651,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 541,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 542,
+      "timed_out": false,
+      "stdout_sha256": "66ef631eafb6fc7373a05c1f4b8d7a8ba6314dee010df4dc115a20e5ffdc12f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "doctor_capabilities": {
+    "boundary_baseline": true,
+    "boundary_child": true,
+    "boundary_direct": true,
+    "boundary_docker": true,
+    "boundary_wsl": true,
+    "boundary_wsl_native_access_denied": true,
+    "codex_auth": true,
+    "codex_chatgpt_sign_in": true,
+    "codex_cli": true,
+    "codex_version": true,
+    "codex_workspace_only": true,
+    "docker_cli": true,
+    "docker_executor": true,
+    "git": true,
+    "github_auth": true,
+    "github_cli": true,
+    "live_request_receipt_claimed": true,
+    "runner_session_zero": false,
+    "runner_user_interactive": true,
+    "sandbox_cmd_startup": true
+  },
+  "blockers": [
+    "trusted coordinator did not release the historical publication slot"
+  ],
+  "live_result": "not_run",
+  "fork_workflow_approval": "all_external_contributors"
+}

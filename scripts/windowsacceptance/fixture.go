@@ -54,6 +54,47 @@ type fixtureIssue struct {
 	PullRequest        json.RawMessage `json:"pull_request"`
 }
 
+type fixtureCoordinatorRun struct {
+	ID                  int64
+	Path, Event, Status string
+	Conclusion          string
+	HeadSHA             string `json:"head_sha"`
+	Actor               fixtureUser
+}
+
+func knownClosureRun(run fixtureCoordinatorRun) bool {
+	_, _, head := fixtureIdentity(5)
+	return run.ID == 50571493029 && run.Path == ".github/workflows/altruforge-coordinator.yml" &&
+		run.Event == "pull_request_target" && run.HeadSHA == head &&
+		run.Actor.Login == "Lephiziel" && run.Actor.ID == 177397428
+}
+
+func retryKnownClosure(r *report) bool {
+	var run fixtureCoordinatorRun
+	if !readFixtureJSON(r, "verify policy-blocked close workflow", "repos/SkinyFlash/test/actions/runs/50571493029", &run) || !knownClosureRun(run) {
+		r.Blockers = append(r.Blockers, "historical coordinator run identity changed; retry refused")
+		return false
+	}
+	if run.Status != "completed" || run.Conclusion == "success" {
+		return true
+	}
+	if run.Conclusion != "startup_failure" {
+		r.Blockers = append(r.Blockers, "coordinator failed after startup; inspect its actual failure before retrying")
+		return false
+	}
+	// The maintainer has approved and configured the scoped Actions policy.
+	// Retry only this known event through the operator's supported gh session;
+	// never reopen a PR, modify policy or write coordinator state to free a slot.
+	_, _, code := execute(r, "retry approved historical close workflow", 30*time.Second, false,
+		"gh", "api", "--method", "POST", "repos/SkinyFlash/test/actions/runs/50571493029/rerun")
+	if code != 0 {
+		r.Blockers = append(r.Blockers, "operator GitHub CLI could not retry the close workflow; upstream Actions write permission is required")
+		return false
+	}
+	r.Capabilities["historical_close_workflow_retry_requested"] = true
+	return true
+}
+
 func fixtureIdentity(number int) (task, run, head string) {
 	switch number {
 	case 5:
@@ -168,6 +209,11 @@ func prepareFixture(r *report) bool {
 	if old.State == "open" {
 		if _, _, code := execute(r, "archive owned historical fixture PR", 30*time.Second, false, "gh", "api", "--method", "PATCH", "repos/SkinyFlash/test/pulls/5", "-f", "state=closed"); code != 0 {
 			return fail("cannot archive owned historical fixture PR")
+		}
+	}
+	if _, tracked := s.Published[5]; old.State == "closed" && tracked {
+		if !retryKnownClosure(r) {
+			return false
 		}
 	}
 	if issue.Body != fixtureBody {
