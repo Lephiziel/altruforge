@@ -1,0 +1,93 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/Lephiziel/altruforge/internal/coordinator"
+)
+
+func testFixturePull(number int) fixturePull {
+	task, run, head := fixtureIdentity(number)
+	p := fixturePull{Number: number, State: "open", Draft: true, User: fixtureUser{Login: "Lephiziel", ID: 177397428}}
+	p.Head.SHA, p.Head.Ref, p.Head.Repo.FullName = head, "altruforge/"+run, "Lephiziel/test"
+	p.Base.SHA, p.Base.Ref, p.Base.Repo.FullName = fixtureBase, "main", "SkinyFlash/test"
+	p.Body = "<!-- altruforge-run:" + run + " -->\n<!-- altruforge-task:" + task + " -->"
+	return p
+}
+
+func testFixtureState() coordinator.State {
+	s := coordinator.EmptyState()
+	task, run, head := fixtureIdentity(6)
+	s.Published[6] = coordinator.PullRequest{Number: 6, TaskID: task, RunID: run, ResultCommit: head,
+		HolderUserID: 177397428, BaseSHA: fixtureBase, BaseRef: "main", PolicyDigest: fixturePolicy}
+	return s
+}
+
+func testWindowsIssue() fixtureIssue {
+	i := fixtureIssue{Number: 4, State: "open", Title: fixtureTitle, Body: fixtureBody, User: fixtureUser{Login: "Lephiziel", ID: 177397428}}
+	i.Labels = append(i.Labels, struct{ Name string }{"agent-ready"})
+	return i
+}
+
+func TestHistoricalFixtureMaintenanceRejectsChangedOwnershipAndIdentity(t *testing.T) {
+	for _, number := range []int{5, 6} {
+		p := testFixturePull(number)
+		if !knownFixturePull(p, number) {
+			t.Fatal("frozen fixture rejected")
+		}
+		for _, change := range []func(*fixturePull){
+			func(p *fixturePull) { p.User.ID++ },
+			func(p *fixturePull) { p.User.Login = "other" },
+			func(p *fixturePull) { p.Head.SHA = strings.Repeat("a", 40) },
+			func(p *fixturePull) { p.Head.Repo.FullName = "other/test" },
+			func(p *fixturePull) { p.Base.Ref = "other" },
+			func(p *fixturePull) { p.Draft = false },
+			func(p *fixturePull) { p.Merged = true },
+			func(p *fixturePull) { p.Body += "\n<!-- altruforge-run:run_" + strings.Repeat("a", 32) + " -->" },
+		} {
+			bad := p
+			change(&bad)
+			if knownFixturePull(bad, number) {
+				t.Fatal("changed fixture allowed maintenance")
+			}
+		}
+	}
+}
+
+func TestFrozenSelectionExcludesOnlyThePreservedPublishedLinuxTask(t *testing.T) {
+	s := testFixtureState()
+	windows := testWindowsIssue()
+	issues := []fixtureIssue{{Number: 1, State: "open"}, windows}
+	if !frozenFixtureQueue(issues, s) {
+		t.Fatal("published Linux task incorrectly counted as another eligible task")
+	}
+	if frozenFixtureQueue(append(issues, fixtureIssue{Number: 8}), s) ||
+		frozenFixtureQueue([]fixtureIssue{windows, windows}, s) {
+		t.Fatal("unexpected or repeated candidate accepted")
+	}
+	bad := windows
+	bad.Body = "changed acceptance criteria"
+	if frozenFixtureQueue([]fixtureIssue{bad}, s) {
+		t.Fatal("criteria changed after freeze")
+	}
+	bad = windows
+	bad.Labels = nil
+	if frozenFixtureQueue([]fixtureIssue{bad}, s) {
+		t.Fatal("unlabelled task accepted")
+	}
+	delete(s.Published, 6)
+	if frozenFixtureQueue(issues, s) {
+		t.Fatal("unpublished Linux task incorrectly excluded")
+	}
+	s = testFixtureState()
+	s.Reservations["github:SkinyFlash/test#4"] = coordinator.Lease{}
+	if frozenFixtureQueue(issues, s) {
+		t.Fatal("occupied task accepted")
+	}
+	s = testFixtureState()
+	s.Published[9] = coordinator.PullRequest{}
+	if frozenFixtureQueue(issues, s) {
+		t.Fatal("unexpected publication accepted")
+	}
+}
