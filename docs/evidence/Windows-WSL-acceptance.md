@@ -428,3 +428,59 @@ for separate live Go tests are cleared before the regression suite.
 Adding this guarded request is not evidence that a Windows Draft PR exists.
 Independent inspection of the actual handoff and remaining qualification
 criteria is still required; no release gate is closed here.
+
+## Live request 2026-12-20 / 01: stand passed, coordinator blocked
+
+- Source: `604fba54b1d33924682b5b8743d0b938fb1a0c38` (PR #58 squash).
+- Actions run: [50571166032](https://github.com/Lephiziel/altruforge/actions/runs/50571166032).
+- Original [report](windows/stand-live-20261220-01.json), preserved byte for
+  byte from artifact `17343802169`. ZIP SHA-256:
+  `72ce0cc67519d24fa56fefa68950881d338a07dfd82ebf0cba9c6b810a770dfc`;
+  report SHA-256:
+  `405c29a95de2f9427a7bf44bdfda5665266239e5a43c9df7ae17cf6d939cf5eb`.
+- The fresh designated Windows run passed native build/application/vet and
+  real Docker integration, both account checks, doctor, the strict profile
+  and repository-wide external-contributor approval. Session 1 was observed.
+- All four synthetic boundary categories passed. WSL returned native
+  `4294967295` with the actual symbolic diagnostic `E_ACCESSDENIED`; the
+  host positive control succeeded. This is now observed native denial
+  evidence, not an inference from the prior hash-only failure. Direct/child
+  and Docker delegation denial and owned-resource cleanup also passed.
+- The live receipt was consumed before external writes. The designated
+  contributor account, base, old PR identities and empty active-lease state
+  passed. Own historical PR #5 was closed and own issue #4 was frozen.
+  Accepted Linux Draft PR #6 and its immutable head were preserved.
+- The trusted coordinator's close-event run
+  [50571493029](https://github.com/SkinyFlash/test/actions/runs/50571493029)
+  failed at startup, before creating any job. Its public GitHub annotation
+  states that the default public-repository policy blocks
+  `pull_request_target` and requires an Actions policy.
+- Coordinator state still records publication #5. The supervisor waited its
+  bounded five minutes and stopped with
+  `trusted coordinator did not release the historical publication slot`.
+  No Altruforge run ID, model turn, patch or new Draft PR was created. The
+  recorded live result is `not_run`, not a passing end-to-end scenario.
+
+The [scoped policy proposal](windows/proposed-fixture-coordinator-policy.json)
+is prepared for administrator review and **has not been applied**. It targets
+only `SkinyFlash/test/.github/workflows/altruforge-coordinator.yml`, only
+actor `Lephiziel` (user ID `177397428`), and only the workflow's existing
+`issue_comment` / `pull_request_target` events. The latter remains
+`types: [closed]` in the workflow. It enables a privileged close-event
+handler currently blocked by GitHub, so applying it requires an explicit
+administrator decision. It does not enable fork checkout or untrusted code.
+
+Before any approved application, read existing repository/inherited policies
+and confirm the authenticated account's administration permission. Create
+only the reviewed scoped rule; do not delete or broaden other policies.
+Rerun the failed close-event workflow and independently verify that its
+trusted code removes only publication #5 while preserving #6. Never edit
+coordinator JSON directly. The consumed live receipt must remain intact;
+a separately reviewed request identity is required for subsequent model work.
+
+Primary references:
+[default event policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target),
+[workflow execution controls](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution),
+and [Actions policy API](https://docs.github.com/en/rest/actions/policies#create-a-repository-actions-policy).
+
+No live handoff or Windows release gate is completed by this blocked request.
