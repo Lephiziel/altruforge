@@ -156,7 +156,7 @@ func validRequest(q request) bool {
 		q.Duration > 0 && q.Duration <= 1200 && q.Attempts == 1 && q.Issue >= 0 && (q.Phase != "live" || q.Issue > 0)
 }
 func trustedEnvironment() bool {
-	return runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && os.Getenv("RUNNER_NAME") == "WINDOWS" &&
+	return runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && os.Getenv("RUNNER_NAME") == "WINDOWS-ALTRUFORGE" &&
 		os.Getenv("GITHUB_REPOSITORY") == "Lephiziel/altruforge" && os.Getenv("GITHUB_REF") == "refs/heads/main" &&
 		os.Getenv("GITHUB_ACTOR") == "Lephiziel" && os.Getenv("GITHUB_TRIGGERING_ACTOR") == "Lephiziel" &&
 		(os.Getenv("GITHUB_EVENT_NAME") == "push" || os.Getenv("GITHUB_EVENT_NAME") == "workflow_dispatch")

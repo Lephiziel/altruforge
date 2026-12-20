@@ -1,6 +1,6 @@
 # Bootstrap trusted host tools only; never copy authentication material.
 $ErrorActionPreference = 'Stop'
-if ($env:RUNNER_NAME -cne 'WINDOWS' -or $env:GITHUB_REPOSITORY -cne 'Lephiziel/altruforge' -or $env:GITHUB_REF -cne 'refs/heads/main') {
+if ($env:RUNNER_NAME -cne 'WINDOWS-ALTRUFORGE' -or $env:GITHUB_REPOSITORY -cne 'Lephiziel/altruforge' -or $env:GITHUB_REF -cne 'refs/heads/main') {
     throw 'This bootstrap is restricted to the designated protected-main runner'
 }
 $public = Join-Path $env:RUNNER_TEMP 'altruforge-public-evidence'

@@ -1,5 +1,5 @@
 {
-  "id": "windows-wsl-preflight-20261219-05",
+  "id": "windows-wsl-preflight-20261220-01",
   "phase": "preflight",
   "repository": "SkinyFlash/test",
   "max_duration_seconds": 1200,
