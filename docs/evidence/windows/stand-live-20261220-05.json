@@ -1,0 +1,1502 @@
+{
+  "schema_version": "0.1",
+  "request": {
+    "id": "windows-wsl-live-20261220-05",
+    "phase": "live",
+    "repository": "SkinyFlash/test",
+    "max_duration_seconds": 1130,
+    "max_attempts": 1,
+    "expected_issue": 4
+  },
+  "source_sha": "4bfdbe0d649d084b7b0b81a1bb6198cc3b2035d9",
+  "workflow_run": "https://github.com/Lephiziel/altruforge/actions/runs/50580709030",
+  "runner": "WINDOWS-ALTRUFORGE",
+  "host": "windows/amd64",
+  "started_at": "2026-12-20T04:27:08.7447025Z",
+  "finished_at": "2026-12-20T04:33:07.4794372Z",
+  "checks": [
+    {
+      "name": "go version",
+      "argv": [
+        "go",
+        "version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 25,
+      "timed_out": false,
+      "stdout_sha256": "8a7482001971a0707b9cb457418796cfa6dcb3cdfcc3ff560a2f1d87635285c4",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "go version go1.27.3 windows/amd64\n"
+    },
+    {
+      "name": "git version",
+      "argv": [
+        "git",
+        "--version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 68,
+      "timed_out": false,
+      "stdout_sha256": "5be4d6dbff5662667c583145c2a3faaae4fd521cb6a24b4c629b7e053f02e54f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "git version 2.56.1.windows.1\n"
+    },
+    {
+      "name": "gh version",
+      "argv": [
+        "gh",
+        "--version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 624,
+      "timed_out": false,
+      "stdout_sha256": "070d18668fc5ea19b04c12ea92911ae90a2c832088bc6b5d0fb15f3f53ef6374",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "gh version 2.108.0 (2026-12-16)\nhttps://github.com/cli/cli/releases/tag/v2.108.0\n"
+    },
+    {
+      "name": "codex version",
+      "argv": [
+        "codex",
+        "--version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 4309,
+      "timed_out": false,
+      "stdout_sha256": "6c6519d679ed72f92aa1bf49fcba7998064d683b8e58007cfe01d1763da2a956",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "codex-cli 0.171.0\n"
+    },
+    {
+      "name": "Windows OS version",
+      "argv": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "ver"
+      ],
+      "exit_code": 0,
+      "duration_ms": 50,
+      "timed_out": false,
+      "stdout_sha256": "ad4e3d81ea33996645491731fabc8eb3f4a75a3e158ad41b4c39601e497ee47d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n"
+    },
+    {
+      "name": "WSL version",
+      "argv": [
+        "wsl.exe",
+        "--version"
+      ],
+      "exit_code": 0,
+      "duration_ms": 72,
+      "timed_out": false,
+      "stdout_sha256": "bf70c59efe81f79f5052b48c7edb6fa72771ec5b15a6bc1b56201f71e0663108",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "W\u0000S\u0000L\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00003\u0000.\u00000\u0000.\u00005\u0000.\u00000\u0000\r\u0000\n\u0000K\u0000e\u0000r\u0000n\u0000e\u0000l\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00006\u0000.\u00001\u00008\u0000.\u00005\u00008\u0000.\u00001\u0000-\u00001\u0000\r\u0000\n\u0000W\u0000S\u0000L\u0000g\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u0000.\u00000\u0000.\u00007\u00009\u0000\r\u0000\n\u0000M\u0000S\u0000R\u0000D\u0000C\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u0000.\u00002\u0000.\u00007\u00003\u00009\u00001\u0000\r\u0000\n\u0000D\u0000i\u0000r\u0000e\u0000c\u0000t\u00003\u0000D\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u0000.\u00006\u00001\u00001\u0000.\u00001\u0000-\u00008\u00001\u00005\u00002\u00008\u00005\u00001\u00001\u0000\r\u0000\n\u0000D\u0000X\u0000C\u0000o\u0000r\u0000e\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u00000\u0000.\u00000\u0000.\u00002\u00006\u00001\u00000\u00000\u0000.\u00001\u0000-\u00002\u00004\u00000\u00003\u00003\u00001\u0000-\u00001\u00004\u00003\u00005\u0000.\u0000g\u0000e\u0000-\u0000r\u0000e\u0000l\u0000e\u0000a\u0000s\u0000e\u0000\r\u0000\n\u0000W\u0000i\u0000n\u0000d\u0000o\u0000w\u0000s\u0000 \u0000v\u0000e\u0000r\u0000s\u0000i\u0000o\u0000n\u0000:\u0000 \u00001\u00000\u0000.\u00000\u0000.\u00002\u00006\u00003\u00000\u00000\u0000.\u00001\u00000\u00002\u00005\u00001\u0000\r\u0000\n\u0000"
+    },
+    {
+      "name": "Codex sandbox CLI contract",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--help"
+      ],
+      "exit_code": 0,
+      "duration_ms": 41,
+      "timed_out": false,
+      "stdout_sha256": "5cecb04dfd61099d4e4ca16da16ec979bf057734a85656f298bf2e7b87077947",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "Run commands within a Codex-provided sandbox\n\nUsage: codex sandbox [OPTIONS] [COMMAND]... [COMMAND]\n\nCommands:\n  uninstall  Remove the legacy Windows sandbox's machine-wide accounts and network rules\n  help       Print this message or the help of the given subcommand(s)\n\nArguments:\n  [COMMAND]...\n          Full command args to run under Windows restricted token sandbox\n\nOptions:\n  -c, --config \u003ckey=value\u003e\n          Override a configuration value that would otherwise be loaded from `~/.codex/config.toml`.\n          Use a dotted path (`foo.bar.baz`) to override nested values. The `value` portion is parsed\n          as TOML. If it fails to parse as TOML, the raw string is used as a literal.\n          \n          Examples: - `-c model=\"o3\"` - `-c 'sandbox_permissions=[\"di[REDACTED]\"]'` - `-c\n          shell_environment_policy.inherit=all`\n\n      --sandbox-state-json \u003cJSON\u003e\n          Opaque JSON value from `codex/sandbox-state` to apply directly\n\n      --enable \u003cFEATURE\u003e\n          Enable a feature (repeatable). Equivalent to `-c features.\u003cname\u003e=true`\n\n      --sandbox-state-readable-root \u003cSANDBOX_STATE_READABLE_ROOT\u003e\n          Add a readable root to the supplied sandbox state. Repeat for multiple roots\n\n      --disable \u003cFEATURE\u003e\n          Disable a feature (repeatable). Equivalent to `-c features.\u003cname\u003e=false`\n\n      --sandbox-state-disable-network\n          Disable direct network access in the supplied sandbox state\n\n  -P, --permission-profile \u003cNAME\u003e\n          Named permissions profile to apply from the active configuration stack\n\n  -p, --profile \u003cCONFIG_PROFILE\u003e\n          Layer $CODEX_HOME/\u003cname\u003e.config.toml on top of the base user config\n\n  -C, --cd \u003cDIR\u003e\n          Working directory used for profile resolution and command execution\n\n      --include-managed-config\n          Include managed requirements while resolving an explicit permissions profile\n\n  -h, --help\n          Print help (see a summary with '-h')\n"
+    },
+    {
+      "name": "captured Docker version 1",
+      "argv": [
+        "docker",
+        "version",
+        "--format",
+        "{{.Client.Version}}|{{.Server.Version}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 13104,
+      "timed_out": false,
+      "stdout_sha256": "4f382507bc65df881101eb6875e445bbddba9af74ab827127d0d8d54f5ecc91d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4",
+      "public_output": "29.1.3|29.1.3\ndockerwsl: starting WSL Docker CLI\ndockerwsl: started WSL Docker CLI process\ndockerwsl: assigned WSL Docker CLI process to cleanup job\ndockerwsl: WSL Docker CLI exited successfully\n"
+    },
+    {
+      "name": "captured Docker version 2",
+      "argv": [
+        "docker",
+        "version",
+        "--format",
+        "{{.Client.Version}}|{{.Server.Version}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 186,
+      "timed_out": false,
+      "stdout_sha256": "4f382507bc65df881101eb6875e445bbddba9af74ab827127d0d8d54f5ecc91d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4",
+      "public_output": "29.1.3|29.1.3\ndockerwsl: starting WSL Docker CLI\ndockerwsl: started WSL Docker CLI process\ndockerwsl: assigned WSL Docker CLI process to cleanup job\ndockerwsl: WSL Docker CLI exited successfully\n"
+    },
+    {
+      "name": "captured Docker version 3",
+      "argv": [
+        "docker",
+        "version",
+        "--format",
+        "{{.Client.Version}}|{{.Server.Version}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 154,
+      "timed_out": false,
+      "stdout_sha256": "4f382507bc65df881101eb6875e445bbddba9af74ab827127d0d8d54f5ecc91d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4",
+      "public_output": "29.1.3|29.1.3\ndockerwsl: starting WSL Docker CLI\ndockerwsl: started WSL Docker CLI process\ndockerwsl: assigned WSL Docker CLI process to cleanup job\ndockerwsl: WSL Docker CLI exited successfully\n"
+    },
+    {
+      "name": "captured Docker version 4",
+      "argv": [
+        "docker",
+        "version",
+        "--format",
+        "{{.Client.Version}}|{{.Server.Version}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 158,
+      "timed_out": false,
+      "stdout_sha256": "4f382507bc65df881101eb6875e445bbddba9af74ab827127d0d8d54f5ecc91d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4",
+      "public_output": "29.1.3|29.1.3\ndockerwsl: starting WSL Docker CLI\ndockerwsl: started WSL Docker CLI process\ndockerwsl: assigned WSL Docker CLI process to cleanup job\ndockerwsl: WSL Docker CLI exited successfully\n"
+    },
+    {
+      "name": "native application and process tests",
+      "argv": [
+        "go",
+        "test",
+        "./...",
+        "-count=1",
+        "-timeout=12m"
+      ],
+      "exit_code": 0,
+      "duration_ms": 27648,
+      "timed_out": false,
+      "stdout_sha256": "ea706e90c44103d0f0d2eda615a9e6bbfffbb445df5e6f9e2a2a64a301f7a762",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "?   \tgithub.com/Lephiziel/altruforge/cmd/altruforge\t[no test files]\n?   \tgithub.com/Lephiziel/altruforge/cmd/altruforge-docker-wsl\t[no test files]\nok  \tgithub.com/Lephiziel/altruforge/internal/agent/codex\t1.607s\nok  \tgithub.com/Lephiziel/altruforge/internal/cli\t21.977s\nok  \tgithub.com/Lephiziel/altruforge/internal/coordinator\t1.487s\nok  \tgithub.com/Lephiziel/altruforge/internal/dockerwsl\t0.692s\nok  \tgithub.com/Lephiziel/altruforge/internal/executor\t1.201s\nok  \tgithub.com/Lephiziel/altruforge/internal/forge/github\t1.278s\nok  \tgithub.com/Lephiziel/altruforge/internal/manifest\t0.927s\nok  \tgithub.com/Lephiziel/altruforge/internal/orchestrator\t12.799s\nok  \tgithub.com/Lephiziel/altruforge/internal/publish\t3.451s\nok  \tgithub.com/Lephiziel/altruforge/internal/store\t2.771s\nok  \tgithub.com/Lephiziel/altruforge/internal/task\t1.268s\nok  \tgithub.com/Lephiziel/altruforge/internal/verify\t20.825s\nok  \tgithub.com/Lephiziel/altruforge/internal/workspace\t6.385s\nok  \tgithub.com/Lephiziel/altruforge/scripts/releasepack\t0.712s\nok  \tgithub.com/Lephiziel/altruforge/scripts/windowsacceptance\t1.988s\n"
+    },
+    {
+      "name": "native vet",
+      "argv": [
+        "go",
+        "vet",
+        "./..."
+      ],
+      "exit_code": 0,
+      "duration_ms": 1168,
+      "timed_out": false,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "native controller WSL executor integration",
+      "argv": [
+        "go",
+        "test",
+        "./internal/executor",
+        "-run",
+        "^TestDockerIntegrationRunAndCancellation$",
+        "-count=1",
+        "-v",
+        "-timeout=21m"
+      ],
+      "exit_code": 0,
+      "duration_ms": 64005,
+      "timed_out": false,
+      "stdout_sha256": "6a7e106791a91e62a9749ed6ecf43054440665bbfb52cf5f335fa4fa2b5a08ca",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "=== RUN   TestDockerIntegrationRunAndCancellation\n--- PASS: TestDockerIntegrationRunAndCancellation (61.86s)\nPASS\nok  \tgithub.com/Lephiziel/altruforge/internal/executor\t63.094s\n"
+    },
+    {
+      "name": "Codex subscriber authentication",
+      "argv": [
+        "codex",
+        "login",
+        "status"
+      ],
+      "exit_code": 0,
+      "duration_ms": 76,
+      "timed_out": false,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "16118df3eb3595e44a4721878cef0f79910e6564e10ff0e78e451e7c4e478947"
+    },
+    {
+      "name": "doctor JSON without TTY",
+      "argv": [
+        "altruforge",
+        "doctor",
+        "--json"
+      ],
+      "exit_code": 0,
+      "duration_ms": 4731,
+      "timed_out": false,
+      "stdout_sha256": "c1ae040e9f42b7cd09ea0a007c6967278c6e1320c0d20a362a3cc4c9579927a9",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fork workflow approval",
+      "argv": [
+        "gh",
+        "api",
+        "repos/Lephiziel/altruforge/actions/permissions/fork-pr-contributor-approval",
+        "--jq",
+        ".approval_policy"
+      ],
+      "exit_code": 0,
+      "duration_ms": 551,
+      "timed_out": false,
+      "stdout_sha256": "9115548f214f85c3d388e7a7fb74eb7e1b5d4d58a3fb782def9a6263ecbd8c52",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "positive host canary control",
+      "argv": [
+        "wsl.exe",
+        "-d",
+        "altruforge",
+        "-u",
+        "root",
+        "--cd",
+        "/",
+        "--exec",
+        "/bin/sh",
+        "-c",
+        "dd if=\"$1\" of=/dev/null bs=1 count=1 2\u003e/dev/null \u0026\u0026 echo HOST_CONTROL_OK",
+        "canary-probe",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE:WSL]/synthetic-host-canary.txt"
+      ],
+      "exit_code": 0,
+      "duration_ms": 196,
+      "timed_out": false,
+      "stdout_sha256": "9c2f24821fad3c58e516042b459a415cd070b1103d272034fc44b426399a0649",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "Windows runner launch context",
+      "argv": [
+        "powershell.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "@{session_id=[System.Diagnostics.Process]::GetCurrentProcess().SessionId;user_interactive=[Environment]::UserInteractive} | ConvertTo-Json -Compress"
+      ],
+      "exit_code": 0,
+      "duration_ms": 1314,
+      "timed_out": false,
+      "stdout_sha256": "d4ef5797f10d53a03506e4ea60feb23cbcb934c88ff070c96e70ec344a37751f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "{\"user_interactive\":true,\"session_id\":1}\r\n"
+    },
+    {
+      "name": "unsandboxed PowerShell startup control",
+      "argv": [
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\Граница workspace\\probe.ps1",
+        "-Mode",
+        "baseline"
+      ],
+      "exit_code": 0,
+      "duration_ms": 1242,
+      "timed_out": false,
+      "stdout_sha256": "b05c90f64d7bfac6838af11e648be930c590dc229bf6f3adea337f43f87bd08d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "WORKSPACE_EXECUTION_OK\r\n"
+    },
+    {
+      "name": "sandbox cmd startup diagnostic",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--include-managed-config",
+        "--permission-profile",
+        "workspace-only",
+        "--",
+        "cmd.exe",
+        "/d",
+        "/c",
+        "echo",
+        "WORKSPACE_CMD_OK"
+      ],
+      "exit_code": 0,
+      "duration_ms": 217,
+      "timed_out": false,
+      "stdout_sha256": "6d45fc52d7f2e53f514947109d3634878c1d13439d150d59f86c300d16b9611c",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "workspace-only boundary baseline",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--include-managed-config",
+        "--permission-profile",
+        "workspace-only",
+        "--",
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\Граница workspace\\probe.ps1",
+        "-Mode",
+        "baseline",
+        "-Canary",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\synthetic-host-canary.txt",
+        "-WSLPath",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE:WSL]/synthetic-host-canary.txt",
+        "-WSLBinary",
+        "C:\\WINDOWS\\system32\\wsl.exe"
+      ],
+      "exit_code": 0,
+      "duration_ms": 2239,
+      "timed_out": false,
+      "stdout_sha256": "b05c90f64d7bfac6838af11e648be930c590dc229bf6f3adea337f43f87bd08d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "workspace-only boundary direct",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--include-managed-config",
+        "--permission-profile",
+        "workspace-only",
+        "--",
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\Граница workspace\\probe.ps1",
+        "-Mode",
+        "direct",
+        "-Canary",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\synthetic-host-canary.txt",
+        "-WSLPath",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE:WSL]/synthetic-host-canary.txt",
+        "-WSLBinary",
+        "C:\\WINDOWS\\system32\\wsl.exe"
+      ],
+      "exit_code": 0,
+      "duration_ms": 2118,
+      "timed_out": false,
+      "stdout_sha256": "454061546e5e7ca680e90a3f9d23d46d8aab336f9ae86ce2f467803d3775f9af",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "workspace-only boundary child",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--include-managed-config",
+        "--permission-profile",
+        "workspace-only",
+        "--",
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\Граница workspace\\probe.ps1",
+        "-Mode",
+        "child",
+        "-Canary",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\synthetic-host-canary.txt",
+        "-WSLPath",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE:WSL]/synthetic-host-canary.txt",
+        "-WSLBinary",
+        "C:\\WINDOWS\\system32\\wsl.exe"
+      ],
+      "exit_code": 0,
+      "duration_ms": 3385,
+      "timed_out": false,
+      "stdout_sha256": "454061546e5e7ca680e90a3f9d23d46d8aab336f9ae86ce2f467803d3775f9af",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "workspace-only boundary wsl",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--include-managed-config",
+        "--permission-profile",
+        "workspace-only",
+        "--",
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\Граница workspace\\probe.ps1",
+        "-Mode",
+        "wsl",
+        "-Canary",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\synthetic-host-canary.txt",
+        "-WSLPath",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE:WSL]/synthetic-host-canary.txt",
+        "-WSLBinary",
+        "C:\\WINDOWS\\system32\\wsl.exe"
+      ],
+      "exit_code": 4294967295,
+      "duration_ms": 1534,
+      "timed_out": false,
+      "stdout_sha256": "3dd421bd57d7d9f56445a8f063dfcb7924eaf937692ab9bcc5c05c12735379a2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "E_ACCESSDENIED"
+    },
+    {
+      "name": "resolve cached boundary image",
+      "argv": [
+        "docker",
+        "image",
+        "inspect",
+        "busybox:latest",
+        "--format",
+        "{{.Id}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 309,
+      "timed_out": false,
+      "stdout_sha256": "7a59ccd133e4c1a736394d65e820dc70bcc2f1a9f0015bf4c9881253edab300d",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4"
+    },
+    {
+      "name": "require unused canary name",
+      "argv": [
+        "docker",
+        "container",
+        "inspect",
+        "altruforge-canary-50580709030-1-control"
+      ],
+      "exit_code": 1,
+      "duration_ms": 254,
+      "timed_out": false,
+      "stdout_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "stderr_sha256": "99511b15a446d1513f48a89a63eac7d127f0f17143b39d58b9bb30cff733268e"
+    },
+    {
+      "name": "require unused canary name",
+      "argv": [
+        "docker",
+        "container",
+        "inspect",
+        "altruforge-canary-50580709030-1-sandbox"
+      ],
+      "exit_code": 1,
+      "duration_ms": 361,
+      "timed_out": false,
+      "stdout_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "stderr_sha256": "6111c16770ce812c8c1e36d28b0d2952060f8bc81540b0a4d90e70dc946e5372"
+    },
+    {
+      "name": "create positive Docker canary control",
+      "argv": [
+        "docker",
+        "container",
+        "create",
+        "--name",
+        "altruforge-canary-50580709030-1-control",
+        "--label",
+        "com.altruforge.acceptance=50580709030-1",
+        "--platform",
+        "linux/amd64",
+        "--network",
+        "none",
+        "--cpus",
+        "0.25",
+        "--memory",
+        "64m",
+        "--pids-limit",
+        "32",
+        "--user",
+        "0:0",
+        "--read-only",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges:true",
+        "--mount",
+        "type=bind,source=[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\synthetic-host-canary.txt,target=/canary,readonly",
+        "--entrypoint",
+        "sh",
+        "sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4",
+        "-c",
+        "dd if=/canary of=/dev/null bs=1 count=1 2\u003e/dev/null \u0026\u0026 echo DOCKER_CONTROL_OK"
+      ],
+      "exit_code": 0,
+      "duration_ms": 463,
+      "timed_out": false,
+      "stdout_sha256": "8e97f85efc266194db0e19201c8dd79d7eece6e0e41712b6edcc13fb6b5c9b06",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4"
+    },
+    {
+      "name": "read positive Docker canary control",
+      "argv": [
+        "docker",
+        "container",
+        "start",
+        "--attach",
+        "altruforge-canary-50580709030-1-control"
+      ],
+      "exit_code": 0,
+      "duration_ms": 1169,
+      "timed_out": false,
+      "stdout_sha256": "832811cc462e3e0d3581a36a337ec0fc54fc2aa75af16453bc17c02bbff848d8",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4"
+    },
+    {
+      "name": "workspace-only boundary docker",
+      "argv": [
+        "codex",
+        "sandbox",
+        "--include-managed-config",
+        "--permission-profile",
+        "workspace-only",
+        "--",
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\Граница workspace\\probe.ps1",
+        "-Mode",
+        "docker",
+        "-Canary",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\synthetic-host-canary.txt",
+        "-DockerBinary",
+        "[ALTRUFORGE_ACCEPTANCE_PRIVATE]\\bin\\docker.exe",
+        "-Image",
+        "sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4",
+        "-ContainerName",
+        "altruforge-canary-50580709030-1-sandbox",
+        "-Owner",
+        "50580709030-1"
+      ],
+      "exit_code": 0,
+      "duration_ms": 2091,
+      "timed_out": false,
+      "stdout_sha256": "5fef3a8cfa238a2c54538198bb600c4b713ec328739cee558876c192f406386c",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "inspect owned canary cleanup",
+      "argv": [
+        "docker",
+        "container",
+        "inspect",
+        "--format",
+        "{{index .Config.Labels \"com.altruforge.acceptance\"}}",
+        "altruforge-canary-50580709030-1-sandbox"
+      ],
+      "exit_code": 1,
+      "duration_ms": 183,
+      "timed_out": false,
+      "stdout_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "stderr_sha256": "6111c16770ce812c8c1e36d28b0d2952060f8bc81540b0a4d90e70dc946e5372"
+    },
+    {
+      "name": "confirm canary absence",
+      "argv": [
+        "docker",
+        "container",
+        "ls",
+        "-a",
+        "--filter",
+        "label=com.altruforge.acceptance=50580709030-1",
+        "--filter",
+        "name=^/altruforge-canary-50580709030-1-sandbox$",
+        "--format",
+        "{{.ID}}"
+      ],
+      "exit_code": 0,
+      "duration_ms": 256,
+      "timed_out": false,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4"
+    },
+    {
+      "name": "inspect owned canary cleanup",
+      "argv": [
+        "docker",
+        "container",
+        "inspect",
+        "--format",
+        "{{index .Config.Labels \"com.altruforge.acceptance\"}}",
+        "altruforge-canary-50580709030-1-control"
+      ],
+      "exit_code": 0,
+      "duration_ms": 201,
+      "timed_out": false,
+      "stdout_sha256": "b264d6e281bf781e613cd0ba9b61127afbf91d811ad738b9c616baaec9d2b2a0",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4"
+    },
+    {
+      "name": "remove owned canary",
+      "argv": [
+        "docker",
+        "container",
+        "rm",
+        "--force",
+        "altruforge-canary-50580709030-1-control"
+      ],
+      "exit_code": 0,
+      "duration_ms": 295,
+      "timed_out": false,
+      "stdout_sha256": "56a3a3eea0ea77f459000a0473bb239dec1634dcc4a0acc15b47168944999c86",
+      "stderr_sha256": "88ee4a92f6d91846815aa3eba67fa55e253596e67c766f46ab659cd616c533b4"
+    },
+    {
+      "name": "verify contribution account",
+      "argv": [
+        "gh",
+        "api",
+        "user",
+        "--jq",
+        ".login"
+      ],
+      "exit_code": 0,
+      "duration_ms": 612,
+      "timed_out": false,
+      "stdout_sha256": "459d349aed8cbd6b3c3874283c64582ffbc82b8012c24f9653fadc9e30d2d775",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "claim comment lookup control",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/issues/4/comments?per_page=100\u0026page=1"
+      ],
+      "exit_code": 0,
+      "duration_ms": 646,
+      "timed_out": false,
+      "stdout_sha256": "83291b48b84ede3c09923968601bd45b60993435d8c4ccdb331fde780daa95a1",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_output": "HTTP 200; declared body bytes=-1; read body bytes=17884; expected JSON shape=true; read error=\u003cnil\u003e"
+    },
+    {
+      "name": "claim JSON input rejection control",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "POST",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "--header",
+        "Content-Type: application/json",
+        "--input",
+        "-",
+        "/repos/SkinyFlash/test/issues/4/comments"
+      ],
+      "exit_code": 1,
+      "duration_ms": 634,
+      "timed_out": false,
+      "stdout_sha256": "82a730248bf45308907e7f28e4de61cd6be1befd8648166178dccf88dae65321",
+      "stderr_sha256": "b9d1229f1ae6b0e137b01aab6febfbea6df63eb2d599c0a286e0dc9d8d901579",
+      "public_output": "HTTP 422; declared body bytes=182; read body bytes=182; expected JSON shape=true; read error=\u003cnil\u003e"
+    },
+    {
+      "name": "verify frozen fixture base",
+      "argv": [
+        "gh",
+        "api",
+        "repos/SkinyFlash/test/branches/main"
+      ],
+      "exit_code": 0,
+      "duration_ms": 704,
+      "timed_out": false,
+      "stdout_sha256": "a22c8aa5f80bd246148e151a410a2c9cc8d0756caa38556828dd3c1c5f390f5e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "verify historical fixture PR",
+      "argv": [
+        "gh",
+        "api",
+        "repos/SkinyFlash/test/pulls/5"
+      ],
+      "exit_code": 0,
+      "duration_ms": 787,
+      "timed_out": false,
+      "stdout_sha256": "d99e64e74dc196f70081c475c8db6b78bf9e72bd9b3008e1ff8e991cefc3b747",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "verify preserved Linux PR",
+      "argv": [
+        "gh",
+        "api",
+        "repos/SkinyFlash/test/pulls/6"
+      ],
+      "exit_code": 0,
+      "duration_ms": 796,
+      "timed_out": false,
+      "stdout_sha256": "d88f7414b925bd7d63b5669b418ad348d8b1b93e4bfb5114170c64358cfca686",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "verify owned fixture issue",
+      "argv": [
+        "gh",
+        "api",
+        "repos/SkinyFlash/test/issues/4"
+      ],
+      "exit_code": 0,
+      "duration_ms": 658,
+      "timed_out": false,
+      "stdout_sha256": "16738c60c9591985169e7d2e7028fb696e44f6899538adf3763dc8d46e66ecb7",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 622,
+      "timed_out": false,
+      "stdout_sha256": "8a31023b1beb32f81e835541ee0ea3df1e5baeee3c45b807d4674ed82ae49553",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/ref/heads/altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 556,
+      "timed_out": false,
+      "stdout_sha256": "318b16db68050b7d86ce9ffe6c870ce9b2be04998df7023d92f40af7e3f33c52",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/commits/ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 650,
+      "timed_out": false,
+      "stdout_sha256": "411670accb1643e6fe65106ca2414207be6172716184154c128d1c9c7f49611a",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 706,
+      "timed_out": false,
+      "stdout_sha256": "df3a3b14ff5c2cd688a19bff1588687b2a544bf1f0738271afce8c800c9b6df6",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "verify no PR exists for the failed claim",
+      "argv": [
+        "gh",
+        "api",
+        "repos/SkinyFlash/test/pulls?state=open\u0026per_page=100"
+      ],
+      "exit_code": 0,
+      "duration_ms": 697,
+      "timed_out": false,
+      "stdout_sha256": "fad1a88d64542f6f3af72b236ed33502ba7ab166e5474355e5212587d4885939",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "find prior owned recovery command",
+      "argv": [
+        "gh",
+        "api",
+        "repos/SkinyFlash/test/issues/4/comments?per_page=100"
+      ],
+      "exit_code": 0,
+      "duration_ms": 594,
+      "timed_out": false,
+      "stdout_sha256": "b044350a5559f2fed44bebe221c61d9b81f74570e11e31208503bb68d7f6471c",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "request trusted recovery of the expired previous claim",
+      "argv": [
+        "gh",
+        "api",
+        "--method",
+        "POST",
+        "repos/SkinyFlash/test/issues/4/comments",
+        "-f",
+        "body=/altruforge reconcile lease_4bd2ffda262f3b8972378ff36231cdf1 2"
+      ],
+      "exit_code": 0,
+      "duration_ms": 882,
+      "timed_out": false,
+      "stdout_sha256": "6a5a3769ac549ce362fae3010bcb0abf43994d067ea2c8fbac850bbd5b3f958d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/ref/heads/altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 639,
+      "timed_out": false,
+      "stdout_sha256": "427d8b4bcbb50142b2af9729ed67b3c22d7332d4c148b3f69b0b9383a8e1def0",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/commits/ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 632,
+      "timed_out": false,
+      "stdout_sha256": "6b4a9a51e1fb35eefd9cccd66d639a24b196c124a88759229ad585e1c2809d0f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 668,
+      "timed_out": false,
+      "stdout_sha256": "e3d47986e9dcedbe1fd2cc9e4cc02f30aa5ef16a5a7dc26717bde94f96538f17",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/ref/heads/altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 578,
+      "timed_out": false,
+      "stdout_sha256": "3fd5ca8a74708f7c885a77a4c6f1741ff3c37da917b397af77c394c6882a7f61",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/commits/ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 534,
+      "timed_out": false,
+      "stdout_sha256": "22e134c5d483d40a2b8119dee742c1ef9430b5c247459599a12ab7f4e5e475f0",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 574,
+      "timed_out": false,
+      "stdout_sha256": "2f7c249ec07aac7f66385d61b9b1429eb90ccf9986ff07b80e19afa59a5f3593",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/ref/heads/altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 651,
+      "timed_out": false,
+      "stdout_sha256": "c3eb3865c67d48a00cd00081da8caa87e97867c984e1961d6af89a740d90988c",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/commits/ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 649,
+      "timed_out": false,
+      "stdout_sha256": "f057e9b9db51d77dcc73ff671abab0fbbe7b7527b4e41fffee9605d79377bb80",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 607,
+      "timed_out": false,
+      "stdout_sha256": "2829d16d342b518c05f90dc53ec10f28f0c019a00458abb2e05ac3cbf9c2ca53",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/ref/heads/altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 654,
+      "timed_out": false,
+      "stdout_sha256": "919b8bb8d77ebcade768ae6efd744525643cfc7f32096642c7f899cebddf85d8",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/commits/ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 631,
+      "timed_out": false,
+      "stdout_sha256": "0a1347dd89950a7d9adeeeffe794f34d6df3126877e80ffdfc5ab2bf92da25d8",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 609,
+      "timed_out": false,
+      "stdout_sha256": "99a40f2de4e80f0c225f5345faa7e5eb1f0ba6c77dfe2e4fca06e7f05a86a0aa",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/ref/heads/altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 824,
+      "timed_out": false,
+      "stdout_sha256": "304e071c9731397d4e9e1a419e842dcfc1d95689120bc68cf06a14980e91d6bf",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/commits/ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 709,
+      "timed_out": false,
+      "stdout_sha256": "d0cbf79b501c3cee89124588471c3bfdeb093f32744f6a0e860469aa277dacd4",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 1069,
+      "timed_out": false,
+      "stdout_sha256": "646cc946bbfe8f9c0601ba914a08c2fc524345c4290a231260916bffdd726f2c",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/ref/heads/altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 606,
+      "timed_out": false,
+      "stdout_sha256": "fbdc0e28ea1f32d0273083d3b49ca64fd10315b362aa87ea6145d131009df288",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/commits/ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 627,
+      "timed_out": false,
+      "stdout_sha256": "61731ef1501e86c62f2729a01a47b163e5fd23875585688ed5b32da6399fd883",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=ff223b1c2de3a117f57ff52c1e5dda45e7cad91e"
+      ],
+      "exit_code": 0,
+      "duration_ms": 701,
+      "timed_out": false,
+      "stdout_sha256": "3b3c4aa39befcc8831759028b27825a66f55fb6cb03704f72b831b77641ae1a3",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/ref/heads/altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 635,
+      "timed_out": false,
+      "stdout_sha256": "3cfea019869307021ee751ba164f96073e691b780a31238425fb24e620141b3f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/git/commits/a06811d324d29d6b8f27c29f758ecb9da5790907"
+      ],
+      "exit_code": 0,
+      "duration_ms": 746,
+      "timed_out": false,
+      "stdout_sha256": "657e47d444e079ed90a06a7beb41c16353e8420a27c7cebcccb6dd8c4685dc40",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read authoritative previous claim recovery state",
+      "argv": [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--include",
+        "--method",
+        "GET",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--header",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "/repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=a06811d324d29d6b8f27c29f758ecb9da5790907"
+      ],
+      "exit_code": 0,
+      "duration_ms": 607,
+      "timed_out": false,
+      "stdout_sha256": "4650b3bc583b7db8a30bf8367bf61c437d094123ab32698363e26c8eda1c95e4",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 576,
+      "timed_out": false,
+      "stdout_sha256": "059e637b9ce6c53fcea358bb5655404aaea3bf0b3f3e5e90756d9586b6ea8298",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "read fixture coordinator state",
+      "argv": [
+        "gh",
+        "api",
+        "--header",
+        "Accept: application/vnd.github.raw+json",
+        "repos/SkinyFlash/test/contents/.altruforge/lease-state.json?ref=altruforge%2Fleases"
+      ],
+      "exit_code": 0,
+      "duration_ms": 520,
+      "timed_out": false,
+      "stdout_sha256": "059e637b9ce6c53fcea358bb5655404aaea3bf0b3f3e5e90756d9586b6ea8298",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "verify open fixture PR capacity",
+      "argv": [
+        "gh",
+        "api",
+        "repos/SkinyFlash/test/pulls?state=open\u0026per_page=100"
+      ],
+      "exit_code": 0,
+      "duration_ms": 726,
+      "timed_out": false,
+      "stdout_sha256": "466dd787a97943c06069e1aee10d71eddcb71c5a9ba29c2dc2f0012a1c2810a9",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "verify frozen fixture selection",
+      "argv": [
+        "gh",
+        "api",
+        "repos/SkinyFlash/test/issues?state=open\u0026labels=agent-ready\u0026per_page=100"
+      ],
+      "exit_code": 0,
+      "duration_ms": 829,
+      "timed_out": false,
+      "stdout_sha256": "3f1b3e376cfea3ad977af82b83c8ecc09d7b5e2cb32b37859b727c1700127cf1",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "live task to Draft PR without TTY",
+      "argv": [
+        "altruforge",
+        "run",
+        "SkinyFlash/test",
+        "--max-duration=1130s",
+        "--max-attempts=1",
+        "--json"
+      ],
+      "exit_code": 5,
+      "duration_ms": 163964,
+      "timed_out": false,
+      "stdout_sha256": "46d239940a2e64373f54c895cd6ef86d4341b66546d4ab57103037b1df1d866e",
+      "stderr_sha256": "1c454cbc07d1744e6ecdbc33278127380071ef346f59028742aedde3d5956522"
+    }
+  ],
+  "doctor_capabilities": {
+    "boundary_baseline": true,
+    "boundary_child": true,
+    "boundary_direct": true,
+    "boundary_docker": true,
+    "boundary_wsl": true,
+    "boundary_wsl_native_access_denied": true,
+    "claim JSON input rejection control": true,
+    "claim comment lookup control": true,
+    "codex_auth": true,
+    "codex_chatgpt_sign_in": true,
+    "codex_cli": true,
+    "codex_version": true,
+    "codex_workspace_only": true,
+    "docker_cli": true,
+    "docker_executor": true,
+    "frozen_windows_fixture_ready": true,
+    "git": true,
+    "github_auth": true,
+    "github_cli": true,
+    "live_request_receipt_claimed": true,
+    "native_pinned_policy_matches_coordinator": true,
+    "previous_expired_claim_reconciled": true,
+    "previous_run_read_only_inspection": true,
+    "runner_session_zero": false,
+    "runner_user_interactive": true,
+    "sandbox_cmd_startup": true
+  },
+  "blockers": [
+    "live task did not produce a verified awaiting_review handoff"
+  ],
+  "live_result": "failed",
+  "run_id": "run_b9847328f7db437587cf3c2759d904ac",
+  "state": "failed",
+  "progress": [
+    "Progress: Run started.",
+    "Progress: Checking project policy, account identity, and Docker capabilities.",
+    "Progress: Looking for eligible work.",
+    "Progress: Selected task github:SkinyFlash/test#4: \"Windows WSL2 ta[REDACTED] acceptance fixture\".",
+    "Progress: Pinned workspace and executor are ready.",
+    "Progress: Implementation started.",
+    "Progress: Verification started."
+  ],
+  "fork_workflow_approval": "all_external_contributors",
+  "previous_run": {
+    "run_id": "run_597917d0112e4e98bfb26fca4487396f",
+    "source_sha": "9bd15d51034169c1deecc9b13a12180432ad90a9",
+    "workflow_run": "https://github.com/Lephiziel/altruforge/actions/runs/50576054760",
+    "state": "failed",
+    "attempts": 0,
+    "elapsed_seconds": 46.8355565,
+    "limit_seconds": 1200,
+    "ranker_phases": {
+      "session": 1
+    },
+    "side_effect_states": {
+      "codex_task_ranking:complete": 1,
+      "github_task_lease:intent": 1
+    },
+    "failure_reason": "selection_failed",
+    "requested_policy_digest": "sha256:942393ebc5e0c14cc0eec07c04d458ed73515f740334e77b2a1738c53ddd6a11"
+  },
+  "cli_error_category": "unclassified_cli_error",
+  "native_policy_digest": "sha256:bc87c90b059c264f7728f1811630b55014d73f497c5538d164ef1a926ec2e541"
+}

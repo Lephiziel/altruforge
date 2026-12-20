@@ -62,6 +62,7 @@ type report struct {
 	Previous     *previousRun    `json:"previous_run,omitempty"`
 	CLIError     string          `json:"cli_error_category,omitempty"`
 	NativePolicy string          `json:"native_policy_digest,omitempty"`
+	VerificationFailure *verificationFailureProjection `json:"verification_failure,omitempty"`
 }
 
 type capture struct {
@@ -160,7 +161,7 @@ func validRequest(q request) bool {
 	return regexp.MustCompile(`^windows-[a-z0-9-]{1,60}$`).MatchString(q.ID) &&
 		(q.Phase == "preflight" || q.Phase == "live" || q.Phase == "inspect") && q.Repository == "SkinyFlash/test" &&
 		q.Duration > 0 && q.Duration <= 1200 && q.Attempts == 1 && q.Issue >= 0 && (q.Phase != "live" || q.Issue > 0) &&
-		(q.Phase != "inspect" || (q.ID == "windows-wsl-inspect-20261220-04" && q.Issue == 4))
+		(q.Phase != "inspect" || ((q.ID == "windows-wsl-inspect-20261220-04" || q.ID == "windows-wsl-inspect-20261220-06") && q.Issue == 4))
 }
 func trustedEnvironment() bool {
 	return runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && os.Getenv("RUNNER_NAME") == "WINDOWS-ALTRUFORGE" &&
@@ -188,7 +189,11 @@ func githubConfigDir() (string, error) {
 
 func acceptance(r *report, private string) {
 	if r.Request.Phase == "inspect" {
-		inspectPreviousRun(r)
+		if r.Request.ID == "windows-wsl-inspect-20261220-06" {
+			inspectVerificationFailure(r)
+		} else {
+			inspectPreviousRun(r)
+		}
 		return
 	}
 	// Freeze the documented gh store before isolated Altruforge state changes
