@@ -576,3 +576,47 @@ are excluded. It starts no provider/forge command, no model retry or new
 contribution, and does not change policy, receipts or coordinator state.
 Missing/changed prior identity fails closed. Native runtime qualification,
 MVP-15 and public-release gates remain open.
+
+## Read-only inspection 2026-12-20 / 04
+
+- Source: `c2adf6800e8b70ffdc5e9763fd676e5e8e546195` (PR #61 squash).
+- Actions run: [50577683315](https://github.com/Lephiziel/altruforge/actions/runs/50577683315).
+- Original [report](windows/stand-inspect-20261220-04.json), preserved byte for
+  byte from artifact `17346346558`. ZIP SHA-256:
+  `9bc9f8d85adae6c58ae8f816c50bea30d99473326a1fae12d5c6eb76e33af275`;
+  report SHA-256:
+  `07771a4f46015155eb7e827b785e89ebb5279f3e8427fec2a5eda8892fd1fd2c`.
+- The existing failed run was read successfully with no model or forge
+  command. It recorded 0 implementation attempts, 46.8355565 active seconds
+  against its 1200-second limit, one ranker session checkpoint, one completed
+  ranking-thread-start effect and one pending `github_task_lease` intent.
+  The terminal reason was `selection_failed`.
+- By the selector's code ordering, a valid ranked candidate and its durable
+  claim intent precede the call to the issue-comment claimer. This narrows
+  the failure to the claim boundary; it is not evidence of a ranking timeout.
+  The original CLI error message was not retained, so the exact lookup/write
+  failure remains unclassified. No new claim comment or Draft PR was observed.
+
+## Bounded claim controls and continuation request 05
+
+After fresh prerequisites and read-only verification of the known prior
+zero-attempt failure, consume the new exclusive live receipt. Before any new
+model turn, exercise the actual native GitHub API transport with a fixed GET
+of task #4 comments and a POST of `{}` to that issue-comment endpoint. The
+GET must decode a JSON array. The POST must return HTTP 422 specifically for
+the missing required `body`; it cannot be treated as a successful write or
+as an acceptable rate-limit error. This validates JSON stdin without posting
+a comment, requesting a lease, or triggering a coordinator workflow.
+See the [GitHub endpoint contract](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment).
+Unknown transport/body/status failures stop before provider execution and
+retain bounded stream hashes plus the redacted transport error.
+
+Only after these controls and the unchanged frozen fixture checks pass may
+request `windows-wsl-live-20261220-05` run the native CLI. Its limit is 1130
+seconds and one implementation attempt. Prior request 03 used 60.416 CLI
+wall seconds and 0 implementation attempts; 60.416 + 1130 remains below the
+original 1200-second series budget. No spent receipt is reused, no selection
+strategy or timeout is changed, and there is no automatic model retry loop.
+The report projects only allowlisted claim-error categories/HTTP codes;
+unknown CLI/provider text is excluded. No release gate is closed by controls,
+a request, or an unreviewed handoff.

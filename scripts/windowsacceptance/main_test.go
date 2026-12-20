@@ -70,6 +70,19 @@ func TestInspectRequestCannotChooseAnotherRunOrIssue(t *testing.T) {
 	}
 }
 
+func TestCLIFailureProjectionKeepsOnlyKnownClaimDiagnostics(t *testing.T) {
+	for _, value := range []string{"cannot inspect prior coordinator claim comments", "GitHub returned malformed issue comments", "cannot submit contributor-authorized coordinator claim", "GitHub rejected the coordinator claim comment with HTTP 403", "GitHub issue-comment lookup returned HTTP 422"} {
+		if got := safeCLIError(value); got != value {
+			t.Fatalf("known actionable category lost: %q", got)
+		}
+	}
+	for _, value := range []string{"provider private-thread-reference", "GitHub rejected the coordinator claim comment with HTTP 403 private-data", "malformed ranking result: private@example.org"} {
+		if got := safeCLIError(value); got != "unclassified_cli_error" {
+			t.Fatalf("unexpected provider/user text exposed: %q", got)
+		}
+	}
+}
+
 func TestGitHubStoreRemainsStableWhenControllerStateIsIsolated(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("GH_CONFIG_DIR", "")

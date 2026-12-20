@@ -57,6 +57,7 @@ type report struct {
 	Progress     []string        `json:"progress,omitempty"`
 	ForkApproval string          `json:"fork_workflow_approval,omitempty"`
 	Previous     *previousRun    `json:"previous_run,omitempty"`
+	CLIError     string          `json:"cli_error_category,omitempty"`
 }
 
 type capture struct {
@@ -330,6 +331,13 @@ func acceptance(r *report, private string) {
 	if len(r.Blockers) > 0 {
 		return
 	}
+	if r.Request.ID == "windows-wsl-live-20261220-05" {
+		inspectPreviousRun(r)
+		if len(r.Blockers) > 0 || r.Previous == nil || r.Previous.Attempts != 0 || r.Request.Duration > 1130 {
+			r.Blockers = append(r.Blockers, "bounded continuation requires the prior zero-attempt failure and remaining series budget")
+			return
+		}
+	}
 	live(r, private)
 }
 
@@ -359,6 +367,9 @@ func live(r *report, private string) {
 		return
 	}
 	r.Capabilities["live_request_receipt_claimed"] = true
+	if r.Request.ID == "windows-wsl-live-20261220-05" && !probeClaimAPI(r) {
+		return
+	}
 	if !prepareFixture(r) {
 		return
 	}
@@ -371,8 +382,12 @@ func live(r *report, private string) {
 			RunID string `json:"run_id"`
 			State string `json:"state"`
 		} `json:"details"`
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
 	}
 	if json.Unmarshal([]byte(out), &result) == nil {
+		r.CLIError = safeCLIError(result.Error.Message)
 		r.RunID = result.RunID
 		r.State = result.State
 		if r.RunID == "" {
@@ -394,6 +409,20 @@ func live(r *report, private string) {
 		}
 	}
 	r.Blockers = append(r.Blockers, "live task did not produce a verified awaiting_review handoff")
+}
+
+func safeCLIError(message string) string {
+	switch message {
+	case "cannot inspect prior coordinator claim comments", "GitHub returned malformed issue comments", "cannot submit contributor-authorized coordinator claim":
+		return message
+	}
+	if regexp.MustCompile(`^GitHub (?:issue-comment lookup returned HTTP|rejected the coordinator claim comment with HTTP) [1-5][0-9]{2}$`).MatchString(message) {
+		return message
+	}
+	if message != "" {
+		return "unclassified_cli_error"
+	}
+	return ""
 }
 
 func main() {

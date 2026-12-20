@@ -1,0 +1,40 @@
+{
+  "schema_version": "0.1",
+  "request": {
+    "id": "windows-wsl-inspect-20261220-04",
+    "phase": "inspect",
+    "repository": "SkinyFlash/test",
+    "max_duration_seconds": 1200,
+    "max_attempts": 1,
+    "expected_issue": 4
+  },
+  "source_sha": "c2adf6800e8b70ffdc5e9763fd676e5e8e546195",
+  "workflow_run": "https://github.com/Lephiziel/altruforge/actions/runs/50577683315",
+  "runner": "WINDOWS-ALTRUFORGE",
+  "host": "windows/amd64",
+  "started_at": "2026-12-20T03:52:00.3581792Z",
+  "finished_at": "2026-12-20T03:52:00.3618778Z",
+  "checks": [],
+  "doctor_capabilities": {
+    "previous_run_read_only_inspection": true
+  },
+  "blockers": [],
+  "live_result": "not_run",
+  "previous_run": {
+    "run_id": "run_597917d0112e4e98bfb26fca4487396f",
+    "source_sha": "9bd15d51034169c1deecc9b13a12180432ad90a9",
+    "workflow_run": "https://github.com/Lephiziel/altruforge/actions/runs/50576054760",
+    "state": "failed",
+    "attempts": 0,
+    "elapsed_seconds": 46.8355565,
+    "limit_seconds": 1200,
+    "ranker_phases": {
+      "session": 1
+    },
+    "side_effect_states": {
+      "codex_task_ranking:complete": 1,
+      "github_task_lease:intent": 1
+    },
+    "failure_reason": "selection_failed"
+  }
+}
