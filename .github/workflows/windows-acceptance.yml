@@ -51,7 +51,7 @@ jobs:
     steps:
       - name: Require the designated runner before checkout
         run: |
-          if ($env:RUNNER_NAME -cne 'WINDOWS') { throw 'Unexpected runner; no source will be checked out' }
+          if ($env:RUNNER_NAME -cne 'WINDOWS-ALTRUFORGE') { throw 'Unexpected runner; no source will be checked out' }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
