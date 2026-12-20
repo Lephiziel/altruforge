@@ -31,3 +31,10 @@ class TrustedRequestTests(unittest.TestCase):
 
     def test_explicit_live_selection(self):
         validate(dict(self.request, phase="live", expected_issue=7), self.env)
+
+    def test_inspection_is_bound_to_the_known_failed_fixture_run(self):
+        request = dict(self.request, phase="inspect", id="windows-wsl-inspect-20261220-04", expected_issue=4)
+        validate(request, self.env)
+        for change in (dict(id="windows-other-inspection"), dict(expected_issue=7)):
+            with self.assertRaises(ValueError):
+                validate(dict(request, **change), self.env)
