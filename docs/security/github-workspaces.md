@@ -10,6 +10,13 @@ GitHub access is limited by behavior to public repositories. A selected reposito
 
 The workspace is cloned with explicit argument arrays, resolves and records the default branch's immutable Git commit, and creates a local branch at exactly that commit. The contributor fork is added as a separate remote. Repository paths are handled as filesystem arguments (including spaces and Unicode); no shell command strings are used. GitHub CLI credentials remain in the CLI's existing OS-managed credential store and Git may use the user's configured credential helper when later pushing; neither is copied into the workspace.
 
+Altruforge's owned preflight and contribution clones persist
+`core.autocrlf=false` and `core.eol=lf` in their own local Git configuration
+before initial checkout. Later checkouts use the same settings. Host defaults
+must not rewrite pinned instruction bytes and change the policy digest between
+the contributor and the trusted coordinator. Project `.gitattributes` remain
+in effect; the user's global/system Git configuration is not changed.
+
 ## Logout and scope
 
 Removing a local project selection or workspace does not affect the contributor's global GitHub CLI session or upstream repository. To disconnect, the contributor uses the GitHub CLI's own logout command. Organization-wide changes, custom browser-session extraction, and private repositories are unsupported.

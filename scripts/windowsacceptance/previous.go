@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -19,16 +20,17 @@ const previousSource = "9bd15d51034169c1deecc9b13a12180432ad90a9"
 const previousWorkflow = "https://github.com/Lephiziel/altruforge/actions/runs/50576054760"
 
 type previousRun struct {
-	RunID         string         `json:"run_id"`
-	Source        string         `json:"source_sha"`
-	Workflow      string         `json:"workflow_run"`
-	State         string         `json:"state"`
-	Attempts      int            `json:"attempts"`
-	Elapsed       float64        `json:"elapsed_seconds"`
-	Limit         float64        `json:"limit_seconds"`
-	RankerPhases  map[string]int `json:"ranker_phases"`
-	EffectStates  map[string]int `json:"side_effect_states"`
-	FailureReason string         `json:"failure_reason"`
+	RunID           string         `json:"run_id"`
+	Source          string         `json:"source_sha"`
+	Workflow        string         `json:"workflow_run"`
+	State           string         `json:"state"`
+	Attempts        int            `json:"attempts"`
+	Elapsed         float64        `json:"elapsed_seconds"`
+	Limit           float64        `json:"limit_seconds"`
+	RankerPhases    map[string]int `json:"ranker_phases"`
+	EffectStates    map[string]int `json:"side_effect_states"`
+	FailureReason   string         `json:"failure_reason"`
+	RequestedPolicy string         `json:"requested_policy_digest,omitempty"`
 }
 
 // inspectPreviousRun reads only the known controller's own failed-run store.
@@ -93,16 +95,24 @@ func readPreviousRun(path string) (*previousRun, error) {
 		}
 		p.RankerPhases[phase]++
 	}
-	rows, err := db.QueryContext(ctx, `SELECT kind, status, COUNT(*) FROM side_effects WHERE run_id=? GROUP BY kind, status`, previousRunID)
+	rows, err := db.QueryContext(ctx, `SELECT kind, status, payload_json FROM side_effects WHERE run_id=?`, previousRunID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var kind, status string
-		var count int
-		if err = rows.Scan(&kind, &status, &count); err != nil {
+		var payload []byte
+		if err = rows.Scan(&kind, &status, &payload); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if kind == "github_task_lease" {
+			var claim struct {
+				Policy string `json:"policy_digest"`
+			}
+			if json.Unmarshal(payload, &claim) == nil && regexp.MustCompile(`^sha256:[a-f0-9]{64}$`).MatchString(claim.Policy) {
+				p.RequestedPolicy = claim.Policy
+			}
 		}
 		switch kind {
 		case "codex_task_ranking", "github_task_lease", "workspace_prepare":
@@ -114,7 +124,7 @@ func readPreviousRun(path string) (*previousRun, error) {
 		default:
 			status = "other"
 		}
-		p.EffectStates[kind+":"+status] += count
+		p.EffectStates[kind+":"+status]++
 	}
 	err = rows.Err()
 	rows.Close()

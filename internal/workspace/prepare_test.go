@@ -54,8 +54,9 @@ func (f existingForkForge) Run(ctx context.Context, name string, args ...string)
 type localGit struct{ source string }
 
 func (g localGit) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
-	if name == "git" && len(args) == 7 && args[0] == "clone" && args[4] == "--" {
-		args[5] = g.source
+	if name == "git" && len(args) >= 3 && args[0] == "clone" && args[len(args)-3] == "--" {
+		args = append([]string(nil), args...)
+		args[len(args)-2] = g.source
 	}
 	return gh.ExecRunner{}.Run(ctx, name, args...)
 }
@@ -88,10 +89,16 @@ func TestInspectLoadsPinnedPolicyWithoutForkMutation(t *testing.T) {
 	git(t, source, "add", ".")
 	git(t, source, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "trusted base")
 	base := strings.TrimSpace(git(t, source, "rev-parse", "HEAD"))
+	limits := manifest.ContributorLimits{MaxDurationSeconds: 900, MaxAttempts: 1}
+	expected, err := manifest.Load(strings.NewReader(text), source, base, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configureCRLFHost(t, root)
 	upstream, _ := json.Marshal(map[string]any{"full_name": "org/source", "visibility": "public", "clone_url": "https://github.com/org/source.git", "default_branch": "main"})
 	fixture := forgeFixture{"contributor", string(upstream), ""}
 	project, err := (Preparer{Git: localGit{source}, GitHub: gh.Client{Runner: fixture}}).Inspect(
-		context.Background(), "org/source", manifest.ContributorLimits{MaxDurationSeconds: 900, MaxAttempts: 1})
+		context.Background(), "org/source", limits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +111,9 @@ func TestInspectLoadsPinnedPolicyWithoutForkMutation(t *testing.T) {
 	if project.Effective.Manifest.Limits.MaxDurationSeconds != 900 || project.Effective.Manifest.Limits.MaxAttempts != 1 {
 		t.Fatalf("contributor limits were not applied: %+v", project.Effective.Manifest.Limits)
 	}
+	if project.Effective.PolicyDigest != expected.PolicyDigest {
+		t.Fatalf("host line-ending conversion changed pinned policy digest: got %s, want %s", project.Effective.PolicyDigest, expected.PolicyDigest)
+	}
 }
 
 func TestPrepareClonesPinsOptedInBaseAndHandlesUnicodePath(t *testing.T) {
@@ -115,10 +125,14 @@ func TestPrepareClonesPinsOptedInBaseAndHandlesUnicodePath(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(source, ".altruforge", "project.yaml"), []byte("enabled: true\nproject:\n  repository: org/source\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(source, "README.md"), []byte("pinned instruction\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	git(t, source, "init", "-b", "main")
 	git(t, source, "add", ".")
 	git(t, source, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "base")
 	commit := strings.TrimSpace(git(t, source, "rev-parse", "HEAD"))
+	configureCRLFHost(t, root)
 	upstream, _ := json.Marshal(map[string]any{"full_name": "org/source", "visibility": "public", "clone_url": "https://github.com/org/source.git", "default_branch": "main"})
 	fork, _ := json.Marshal(map[string]any{"full_name": "contributor/source", "visibility": "public", "clone_url": "https://github.com/contributor/source.git", "default_branch": "main", "fork": true, "owner": map[string]string{"login": "contributor"}, "parent": map[string]string{"full_name": "org/source"}})
 	path := filepath.Join(root, "work space", "café")
@@ -138,6 +152,23 @@ func TestPrepareClonesPinsOptedInBaseAndHandlesUnicodePath(t *testing.T) {
 	if got := git(t, path, "remote", "get-url", "contributor"); strings.TrimSpace(got) != "https://github.com/contributor/source.git" {
 		t.Fatalf("fork remote = %q", got)
 	}
+	if err := os.Remove(filepath.Join(path, "README.md")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, path, "checkout", "--", "README.md")
+	content, err := os.ReadFile(filepath.Join(path, "README.md"))
+	if err != nil || string(content) != "pinned instruction\n" {
+		t.Fatalf("later owned-workspace checkout changed pinned instruction bytes: %q, %v", content, err)
+	}
+}
+
+func configureCRLFHost(t *testing.T, root string) {
+	t.Helper()
+	config := filepath.Join(root, "host-gitconfig")
+	if err := os.WriteFile(config, []byte("[core]\n\tautocrlf = true\n\teol = crlf\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
 }
 
 func TestPrepareReusesExistingForkWithFullParentMetadata(t *testing.T) {

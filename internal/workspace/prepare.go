@@ -71,7 +71,10 @@ func (p Preparer) Inspect(ctx context.Context, slug string, limits manifest.Cont
 	}
 	defer os.RemoveAll(root)
 	checkout := filepath.Join(root, "source")
-	if _, err = p.Git.Run(ctx, "git", "clone", "--branch", repo.DefaultBranch, "--single-branch", "--", repo.CloneURL, checkout); err != nil {
+	// The coordinator and contributor must hash the same pinned instruction
+	// bytes even when the host's Git defaults convert text files to CRLF.
+	// Persist these settings only in the owned clone, including later checkouts.
+	if _, err = p.Git.Run(ctx, "git", "clone", "--config", "core.autocrlf=false", "--config", "core.eol=lf", "--branch", repo.DefaultBranch, "--single-branch", "--", repo.CloneURL, checkout); err != nil {
 		return TrustedProject{}, fmt.Errorf("clone public repository for preflight: %w", err)
 	}
 	base, err := p.Git.Run(ctx, "git", "-C", checkout, "rev-parse", "refs/remotes/origin/"+repo.DefaultBranch+"^{commit}")
@@ -161,7 +164,7 @@ func (p Preparer) Prepare(ctx context.Context, slug, path, branch string) (Resul
 			_ = os.RemoveAll(abs)
 		}
 	}()
-	if _, err := p.Git.Run(ctx, "git", "clone", "--branch", repo.DefaultBranch, "--single-branch", "--", repo.CloneURL, abs); err != nil {
+	if _, err := p.Git.Run(ctx, "git", "clone", "--config", "core.autocrlf=false", "--config", "core.eol=lf", "--branch", repo.DefaultBranch, "--single-branch", "--", repo.CloneURL, abs); err != nil {
 		return Result{}, fmt.Errorf("clone public repository: %w", err)
 	}
 	base, err := p.Git.Run(ctx, "git", "-C", abs, "rev-parse", "refs/remotes/origin/"+repo.DefaultBranch+"^{commit}")

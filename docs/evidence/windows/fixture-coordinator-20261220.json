@@ -1,0 +1,88 @@
+{
+  "schema_version": "0.1",
+  "repository": "SkinyFlash/test",
+  "base_sha": "6bbd113b14286c49027edae4211e44d52345c049",
+  "coordinator_source": "54a02efb2a1be8c00f71dfb41d443c29771082d3",
+  "close_event": {
+    "workflow_run": 50576410069,
+    "workflow_job": 156059677248,
+    "conclusion": "success",
+    "historical_pr": 5,
+    "head_sha": "4d39295e8a7b09a37629eea16b5b9bbdb573f872",
+    "closed_at": "2026-12-20T03:35:42Z",
+    "result_state_commit": "3575358393408db4a9ca4ebcc38ea809a45ece29",
+    "leases": {},
+    "reservations": {},
+    "published": {
+      "6": {
+        "number": 6,
+        "task_id": "github:SkinyFlash/test#1",
+        "run_id": "run_b0de8cdafb6c47babbd6a7743ac66e06",
+        "lease_id": "lease_a44331ad5ec33a69fc8a12f6f531c30e",
+        "generation": 5,
+        "holder_github_user_id": 177397428,
+        "base_sha": "6bbd113b14286c49027edae4211e44d52345c049",
+        "base_ref": "main",
+        "policy_digest": "sha256:bc87c90b059c264f7728f1811630b55014d73f497c5538d164ef1a926ec2e541",
+        "result_commit": "d914134e438b5af6572f375ad4bb3a61832c4e76"
+      }
+    }
+  },
+  "previous_claim": {
+    "contribution_run": "run_597917d0112e4e98bfb26fca4487396f",
+    "claim_comment_id": 7879841846,
+    "claim_comment_created_at": "2026-12-20T03:36:48Z",
+    "reply_comment_id": 7879848326,
+    "coordinator_workflow_run": 50576506245,
+    "conclusion": "success",
+    "result_state_commit": "ff223b1c2de3a117f57ff52c1e5dda45e7cad91e",
+    "lease": {
+      "schema_version": "0.1",
+      "lease_id": "lease_4bd2ffda262f3b8972378ff36231cdf1",
+      "task_id": "github:SkinyFlash/test#4",
+      "run_id": "run_597917d0112e4e98bfb26fca4487396f",
+      "holder": {
+        "github_login": "Lephiziel",
+        "github_user_id": 177397428
+      },
+      "generation": 2,
+      "issued_at": "2026-12-20T03:37:18Z",
+      "expires_at": "2026-12-20T04:07:18Z",
+      "base_sha": "6bbd113b14286c49027edae4211e44d52345c049",
+      "base_ref": "main",
+      "policy_digest": "sha256:bc87c90b059c264f7728f1811630b55014d73f497c5538d164ef1a926ec2e541",
+      "state_commit": "3575358393408db4a9ca4ebcc38ea809a45ece29"
+    },
+    "reservation": {
+      "schema_version": "0.1",
+      "lease_id": "lease_4bd2ffda262f3b8972378ff36231cdf1",
+      "task_id": "github:SkinyFlash/test#4",
+      "run_id": "run_597917d0112e4e98bfb26fca4487396f",
+      "holder": {
+        "github_login": "Lephiziel",
+        "github_user_id": 177397428
+      },
+      "generation": 2,
+      "issued_at": "2026-12-20T03:37:18Z",
+      "expires_at": "2026-12-20T04:07:18Z",
+      "base_sha": "6bbd113b14286c49027edae4211e44d52345c049",
+      "base_ref": "main",
+      "policy_digest": "sha256:bc87c90b059c264f7728f1811630b55014d73f497c5538d164ef1a926ec2e541",
+      "state_commit": "3575358393408db4a9ca4ebcc38ea809a45ece29"
+    },
+    "published": {
+      "6": {
+        "number": 6,
+        "task_id": "github:SkinyFlash/test#1",
+        "run_id": "run_b0de8cdafb6c47babbd6a7743ac66e06",
+        "lease_id": "lease_a44331ad5ec33a69fc8a12f6f531c30e",
+        "generation": 5,
+        "holder_github_user_id": 177397428,
+        "base_sha": "6bbd113b14286c49027edae4211e44d52345c049",
+        "base_ref": "main",
+        "policy_digest": "sha256:bc87c90b059c264f7728f1811630b55014d73f497c5538d164ef1a926ec2e541",
+        "result_commit": "d914134e438b5af6572f375ad4bb3a61832c4e76"
+      }
+    }
+  }
+}
