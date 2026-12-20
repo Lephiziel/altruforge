@@ -1,0 +1,11 @@
+{
+  "schema_version": "0.1",
+  "source_sha": "4bfdbe0d649d084b7b0b81a1bb6198cc3b2035d9",
+  "workflow_run": 50580709030,
+  "workflow_job": 156073065613,
+  "artifact_id": 17346804666,
+  "artifact_zip_sha256": "e3f225634e85dd1990e6a563efc4a924cf17a51639aa130319c6e52cd42e41d5",
+  "report_copy_method": "Timestamp-stripped public workflow job log",
+  "byte_identity_to_artifact_zip_not_asserted": true,
+  "local_byte_verification": "Selected local environment was offline; original artifact remains the authoritative ZIP."
+}

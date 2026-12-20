@@ -127,3 +127,10 @@ func TestBoundaryEvidenceRequiresObservedDenialAndSuccessfulExecution(t *testing
 		}
 	}
 }
+
+func TestVerificationInspectionUsesTheFixedRequest(t *testing.T) {
+ q:=request{ID:"windows-wsl-inspect-20261220-06",Phase:"inspect",Repository:"SkinyFlash/test",Duration:1200,Attempts:1,Issue:4}
+ if !validRequest(q) {t.Fatal("fixed inspection rejected")}
+ q.Issue=7
+ if validRequest(q) {t.Fatal("inspection of another task accepted")}
+}

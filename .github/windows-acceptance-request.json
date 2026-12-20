@@ -1,8 +1,8 @@
 {
-  "id": "windows-wsl-live-20261220-05",
-  "phase": "live",
+  "id": "windows-wsl-inspect-20261220-06",
+  "phase": "inspect",
   "repository": "SkinyFlash/test",
-  "max_duration_seconds": 1130,
+  "max_duration_seconds": 1200,
   "max_attempts": 1,
   "expected_issue": 4
 }

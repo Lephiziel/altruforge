@@ -32,7 +32,7 @@ def validate(request, env):
         raise ValueError("invalid expected issue")
     if request["phase"] == "live" and request["expected_issue"] == 0:
         raise ValueError("live requests need a preselected fixture issue")
-    if request["phase"] == "inspect" and (request["id"] != "windows-wsl-inspect-20261220-04" or request["expected_issue"] != 4):
+    if request["phase"] == "inspect" and (request["id"] not in ("windows-wsl-inspect-20261220-04", "windows-wsl-inspect-20261220-06") or request["expected_issue"] != 4):
         raise ValueError("inspection is restricted to the known previous Windows fixture run")
     return request
 

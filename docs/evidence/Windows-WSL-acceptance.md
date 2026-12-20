@@ -675,3 +675,45 @@ strategy or timeout is changed, and there is no automatic model retry loop.
 The report projects only allowlisted claim-error categories/HTTP codes;
 unknown CLI/provider text is excluded. No release gate is closed by controls,
 a request, or an unreviewed handoff.
+
+## Live request 2026-12-20 / 05: native policy fixed, verification failed
+
+- Source: `4bfdbe0d649d084b7b0b81a1bb6198cc3b2035d9` (PR #62 squash).
+- Actions run: [50580709030](https://github.com/Lephiziel/altruforge/actions/runs/50580709030),
+  designated Windows job `156073065613`.
+- Public [report](windows/stand-live-20261220-05.json) reconstructed from the
+  timestamped public job log. [Provenance](windows/stand-live-20261220-05.provenance.json)
+  records artifact `17346804666`, ZIP SHA-256
+  `e3f225634e85dd1990e6a563efc4a924cf17a51639aa130319c6e52cd42e41d5`.
+  The selected local environment went offline; this copy does not assert
+  independent byte verification against the original ZIP.
+- All fresh Windows/WSL application, vet, real Docker integration, account,
+  strict sandbox boundary and cleanup prerequisites passed. Native policy
+  inspection produced the exact coordinator LF digest `bc87c90b...`.
+  Read-only inspection of request 03's saved claim produced the exact
+  reproduced CRLF digest `942393eb...`. This directly confirms the previous
+  Windows policy mismatch and the corrected native checkout result.
+- Both native API controls passed. Trusted expired-claim recovery
+  [50581005081](https://github.com/SkinyFlash/test/actions/runs/50581005081)
+  reconciled old generation 2 after checking that no matching PR existed.
+- The new native run `run_b9847328f7db437587cf3c2759d904ac` selected task #4,
+  obtained generation 3, prepared its workspace/executor and ran implementation.
+  Progress then reached verification. CLI exited 5 after 163.964 seconds in
+  terminal `failed` state; no Draft PR was created. Its failure category is
+  `unclassified_cli_error`, so the report alone does not establish whether
+  the required check, snapshot inspection or independent review failed.
+- The requested implementation attempt was used. No new implementation,
+  automatic retry, verification bypass or publication is authorized by the
+  next diagnostic request. Preserve the failed candidate and controller state.
+
+Request `windows-wsl-inspect-20261220-06` is read-only inspection of only this
+known failed run, guarded by its original source/workflow receipt. It exports
+allowlisted verifier reasons, check exit/status fields, review-presence flags,
+a bounded redacted structured review summary and candidate identity and bounded README encoding/marker/preservation flags.
+The structured summary is the public review-result field defined by the run-report
+contract, not a provider conversation. Credentials, private paths and provider
+references are redacted; raw conversations, account files and candidate content
+are excluded. SQLite opens with `mode=ro`; the README projection reads
+only the fixed owned workspace through an OS root boundary. No provider,
+forge command, model turn, run-state edit or publication occurs. The request
+does not close a Windows or public-release gate.
