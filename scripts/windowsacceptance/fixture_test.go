@@ -91,3 +91,26 @@ func TestFrozenSelectionExcludesOnlyThePreservedPublishedLinuxTask(t *testing.T)
 		t.Fatal("unexpected publication accepted")
 	}
 }
+
+func TestCoordinatorRetryIsBoundToTheKnownHistoricalCloseEvent(t *testing.T) {
+	_, _, head := fixtureIdentity(5)
+	run := fixtureCoordinatorRun{ID: 50571493029, Path: ".github/workflows/altruforge-coordinator.yml",
+		Event: "pull_request_target", HeadSHA: head, Actor: fixtureUser{Login: "Lephiziel", ID: 177397428}}
+	if !knownClosureRun(run) {
+		t.Fatal("known historical run rejected")
+	}
+	for _, change := range []func(*fixtureCoordinatorRun){
+		func(r *fixtureCoordinatorRun) { r.ID++ },
+		func(r *fixtureCoordinatorRun) { r.Path = ".github/workflows/other.yml" },
+		func(r *fixtureCoordinatorRun) { r.Event = "pull_request" },
+		func(r *fixtureCoordinatorRun) { r.HeadSHA = strings.Repeat("a", 40) },
+		func(r *fixtureCoordinatorRun) { r.Actor.ID++ },
+		func(r *fixtureCoordinatorRun) { r.Actor.Login = "other" },
+	} {
+		bad := run
+		change(&bad)
+		if knownClosureRun(bad) {
+			t.Fatal("unrelated workflow allowed to retry")
+		}
+	}
+}
