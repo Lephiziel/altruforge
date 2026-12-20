@@ -602,10 +602,11 @@ MVP-15 and public-release gates remain open.
 After fresh prerequisites and read-only verification of the known prior
 zero-attempt failure, consume the new exclusive live receipt. Before any new
 model turn, exercise the actual native GitHub API transport with a fixed GET
-of task #4 comments and a POST of `{}` to that issue-comment endpoint. The
-GET must decode a JSON array. The POST must return HTTP 422 specifically for
-the missing required `body`; it cannot be treated as a successful write or
-as an acceptable rate-limit error. This validates JSON stdin without posting
+of task #4 comments and a POST of `{"body":{}}` to that issue-comment endpoint.
+The GET must decode a JSON array. The POST must return HTTP 422 specifically
+for the invalid type of the received `body`; it cannot be treated as a successful write or
+as an acceptable rate-limit error. An absent-field error does not pass, since
+it would not establish JSON stdin delivery. This validates JSON stdin without posting
 a comment, requesting a lease, or triggering a coordinator workflow.
 See the [GitHub endpoint contract](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment).
 Unknown transport/body/status failures stop before provider execution and

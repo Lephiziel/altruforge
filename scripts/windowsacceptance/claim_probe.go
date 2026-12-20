@@ -49,7 +49,8 @@ func (p claimProbeRunner) RunInput(ctx context.Context, binary string, input []b
 	return []byte(out.value()), err
 }
 
-// The POST deliberately omits GitHub's required body field. It must return 422
+// The POST supplies an object instead of GitHub's string body. That field must
+// arrive and fail type validation with HTTP 422,
 // without creating a comment, lease or workflow event; no model is involved.
 func probeClaimAPI(r *report) bool {
 	for _, probe := range []struct {
@@ -57,7 +58,7 @@ func probeClaimAPI(r *report) bool {
 		status                      int
 	}{
 		{"claim comment lookup control", "GET", "https://api.github.com/repos/SkinyFlash/test/issues/4/comments?per_page=100&page=1", "", 200},
-		{"claim JSON input rejection control", "POST", "https://api.github.com/repos/SkinyFlash/test/issues/4/comments", "{}", 422},
+		{"claim JSON input rejection control", "POST", "https://api.github.com/repos/SkinyFlash/test/issues/4/comments", `{"body":{}}`, 422},
 	} {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		var body io.Reader
@@ -108,10 +109,10 @@ func validProbeBody(method string, data []byte) bool {
 		return false
 	}
 	for _, e := range failure.Errors {
-		if e.Field == "body" && e.Code == "missing_field" {
+		if e.Field == "body" && e.Code == "invalid" {
 			return true
 		}
 	}
 	return strings.Contains(failure.Message, "body") &&
-		(strings.Contains(failure.Message, "wasn't supplied") || strings.Contains(failure.Message, "required") || strings.Contains(failure.Message, "missing"))
+		(strings.Contains(failure.Message, "not a string") || strings.Contains(failure.Message, "must be a string") || strings.Contains(failure.Message, "expected a string"))
 }
