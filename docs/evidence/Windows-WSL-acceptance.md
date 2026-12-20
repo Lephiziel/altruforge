@@ -509,7 +509,6 @@ started no provider turn; its setup effects and failure remain evidence,
 not a completed contribution. All fresh Windows prerequisites must pass
 before the continuation can reach task #4 and create a Draft PR.
 
-
 ## Live request 2026-12-20 / 02: stand passed, workflow retry rejected
 
 - Source: `826b12ee826bd1cb4b0a64df815358938912a46b` (PR #59 squash).
