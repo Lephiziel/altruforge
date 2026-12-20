@@ -84,6 +84,8 @@ func probeClaimAPI(r *report) bool {
 		data, readErr := io.ReadAll(io.LimitReader(resp.Body, (4<<20)+1))
 		resp.Body.Close()
 		cancel()
+		r.Checks[len(r.Checks)-1].PublicOutput = fmt.Sprintf("HTTP %d; declared body bytes=%d; read body bytes=%d; expected JSON shape=%t; read error=%v",
+			resp.StatusCode, resp.ContentLength, len(data), validProbeBody(probe.method, data), readErr)
 		if resp.StatusCode != probe.status || readErr != nil || len(data) > 4<<20 || !validProbeBody(probe.method, data) {
 			r.Blockers = append(r.Blockers, fmt.Sprintf("%s: HTTP %d; body error: %v", probe.name, resp.StatusCode, readErr))
 			return false
