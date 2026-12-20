@@ -20,7 +20,7 @@ def validate(request, env):
     expected = {"id", "phase", "repository", "max_duration_seconds", "max_attempts", "expected_issue"}
     if set(request) != expected or not re.fullmatch(r"windows-[a-z0-9-]{1,60}", request["id"]):
         raise ValueError("invalid request shape or identity")
-    if request["phase"] not in ("preflight", "live"):
+    if request["phase"] not in ("preflight", "live", "inspect"):
         raise ValueError("invalid phase")
     if request["repository"] != "SkinyFlash/test":
         raise ValueError("only the designated disposable fixture is authorized")
@@ -32,6 +32,8 @@ def validate(request, env):
         raise ValueError("invalid expected issue")
     if request["phase"] == "live" and request["expected_issue"] == 0:
         raise ValueError("live requests need a preselected fixture issue")
+    if request["phase"] == "inspect" and (request["id"] != "windows-wsl-inspect-20261220-04" or request["expected_issue"] != 4):
+        raise ValueError("inspection is restricted to the known previous Windows fixture run")
     return request
 
 

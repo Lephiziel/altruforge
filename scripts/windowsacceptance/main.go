@@ -56,6 +56,7 @@ type report struct {
 	State        string          `json:"state,omitempty"`
 	Progress     []string        `json:"progress,omitempty"`
 	ForkApproval string          `json:"fork_workflow_approval,omitempty"`
+	Previous     *previousRun    `json:"previous_run,omitempty"`
 }
 
 type capture struct {
@@ -152,8 +153,9 @@ func execute(r *report, name string, timeout time.Duration, public bool, binary 
 
 func validRequest(q request) bool {
 	return regexp.MustCompile(`^windows-[a-z0-9-]{1,60}$`).MatchString(q.ID) &&
-		(q.Phase == "preflight" || q.Phase == "live") && q.Repository == "SkinyFlash/test" &&
-		q.Duration > 0 && q.Duration <= 1200 && q.Attempts == 1 && q.Issue >= 0 && (q.Phase != "live" || q.Issue > 0)
+		(q.Phase == "preflight" || q.Phase == "live" || q.Phase == "inspect") && q.Repository == "SkinyFlash/test" &&
+		q.Duration > 0 && q.Duration <= 1200 && q.Attempts == 1 && q.Issue >= 0 && (q.Phase != "live" || q.Issue > 0) &&
+		(q.Phase != "inspect" || (q.ID == "windows-wsl-inspect-20261220-04" && q.Issue == 4))
 }
 func trustedEnvironment() bool {
 	return runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && os.Getenv("RUNNER_NAME") == "WINDOWS-ALTRUFORGE" &&
@@ -180,6 +182,10 @@ func githubConfigDir() (string, error) {
 }
 
 func acceptance(r *report, private string) {
+	if r.Request.Phase == "inspect" {
+		inspectPreviousRun(r)
+		return
+	}
 	// Freeze the documented gh store before isolated Altruforge state changes
 	// XDG_CONFIG_HOME. This changes a path variable; no account file is copied.
 	ghConfig, configErr := githubConfigDir()

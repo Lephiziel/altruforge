@@ -536,3 +536,43 @@ in the [frozen plan](windows/live-plan-20261220.md). It regenerates only the
 known owned PR #5 close event, with a durable independent replay receipt,
 then still requires the trusted coordinator's real state transition. The
 old reports and consumed receipts remain intact. No release gate is closed.
+
+## Live request 2026-12-20 / 03: coordinator recovered, CLI selection failed
+
+- Source: `9bd15d51034169c1deecc9b13a12180432ad90a9` (PR #60 squash).
+- Actions run: [50576054760](https://github.com/Lephiziel/altruforge/actions/runs/50576054760).
+- Original [report](windows/stand-live-20261220-03.json), preserved byte for
+  byte from artifact `17345592640`. ZIP SHA-256:
+  `14198848feab2d9436b2b8e00d1765f4e5ce9303a8c51ed11f9107c0c0dfe48e`;
+  report SHA-256:
+  `20a638d2d7aed1237bef8e06a77eaa4755e0e5828eae7ed8c44c02878f1838f5`.
+- Fresh native application/process tests, vet, real Windows/WSL Docker
+  integration, both account checks, doctor, all four boundary categories and
+  owned-resource cleanup passed. The runner remained in interactive session 1.
+- The guarded one-time reopen/close of only historical PR #5 succeeded.
+  New trusted coordinator run
+  [50576410069](https://github.com/SkinyFlash/test/actions/runs/50576410069),
+  job `156059677248`, passed and removed only publication #5. Independent
+  state inspection confirmed publication #6 remained unchanged, with no
+  active leases or reservations at that observation. The maintainer's scoped
+  Actions policy therefore permitted the actual new close handler.
+- Frozen fixture selection and publication capacity checks passed. The
+  actual native CLI then ran through captured pipes for 60.416 seconds,
+  exited 5, and reported run `run_597917d0112e4e98bfb26fca4487396f` in
+  terminal `failed` state. Progress reached `Looking for eligible work`;
+  no selected-task, implementation or verification progress was recorded.
+- No new claim comment or Windows Draft PR was observed. This does not
+  establish that no provider turn started: the `agent_ranked` selector may
+  invoke Codex before posting a claim. The hash-only CLI failure capture
+  does not establish its exact cause or provider expenditure.
+
+Request `windows-wsl-inspect-20261220-04`, phase `inspect`, is strictly
+read-only diagnostics for this exact prior run. It verifies the original
+receipt, opens only that controller's existing SQLite database with
+`mode=ro`, and exports terminal state, elapsed budget, counts of allowlisted
+ranker phases/side-effect statuses and a selected failure-reason symbol.
+Checkpoint text, effect/thread identifiers, account files and provider output
+are excluded. It starts no provider/forge command, no model retry or new
+contribution, and does not change policy, receipts or coordinator state.
+Missing/changed prior identity fails closed. Native runtime qualification,
+MVP-15 and public-release gates remain open.

@@ -55,6 +55,21 @@ func TestLiveRequestRequiresFrozenTargetAndBudget(t *testing.T) {
 	}
 }
 
+func TestInspectRequestCannotChooseAnotherRunOrIssue(t *testing.T) {
+	q := request{ID: "windows-wsl-inspect-20261220-04", Phase: "inspect", Repository: "SkinyFlash/test", Duration: 1200, Attempts: 1, Issue: 4}
+	if !validRequest(q) {
+		t.Fatal("known read-only inspection rejected")
+	}
+	q.Issue = 7
+	if validRequest(q) {
+		t.Fatal("inspection accepted another task")
+	}
+	q.Issue, q.ID = 4, "windows-other-inspection"
+	if validRequest(q) {
+		t.Fatal("inspection accepted another request")
+	}
+}
+
 func TestGitHubStoreRemainsStableWhenControllerStateIsIsolated(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("GH_CONFIG_DIR", "")
