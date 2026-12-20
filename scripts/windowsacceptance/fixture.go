@@ -265,6 +265,12 @@ func prepareFixture(r *report) bool {
 		return fail("fixture issue changed outside the frozen plan; maintenance refused")
 	}
 	s, ok := readFixtureState(r)
+	if ok && r.Request.ID == "windows-wsl-live-20261220-05" && knownPreviousClaimState(s) {
+		if !reconcilePreviousClaim(r) {
+			return false
+		}
+		s, ok = readFixtureState(r)
+	}
 	if !ok || !knownFixtureState(s, true) {
 		return fail("unexpected fixture leases, reservations or publications; maintenance refused")
 	}

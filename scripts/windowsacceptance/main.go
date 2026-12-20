@@ -19,6 +19,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Lephiziel/altruforge/internal/manifest"
+	"github.com/Lephiziel/altruforge/internal/workspace"
 )
 
 type request struct {
@@ -58,6 +61,7 @@ type report struct {
 	ForkApproval string          `json:"fork_workflow_approval,omitempty"`
 	Previous     *previousRun    `json:"previous_run,omitempty"`
 	CLIError     string          `json:"cli_error_category,omitempty"`
+	NativePolicy string          `json:"native_policy_digest,omitempty"`
 }
 
 type capture struct {
@@ -337,6 +341,19 @@ func acceptance(r *report, private string) {
 			r.Blockers = append(r.Blockers, "bounded continuation requires the prior zero-attempt failure and remaining series budget")
 			return
 		}
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		project, err := (workspace.Preparer{}).Inspect(ctx, "SkinyFlash/test", manifest.ContributorLimits{})
+		cancel()
+		if err != nil || project.Effective == nil || project.Effective.BaseCommit != fixtureBase {
+			r.Blockers = append(r.Blockers, "native pinned policy inspection failed before continuation")
+			return
+		}
+		r.NativePolicy = "sha256:" + project.Effective.PolicyDigest
+		if r.NativePolicy != fixturePolicy {
+			r.Blockers = append(r.Blockers, "native pinned policy differs from the frozen coordinator policy")
+			return
+		}
+		r.Capabilities["native_pinned_policy_matches_coordinator"] = true
 	}
 	live(r, private)
 }
@@ -413,7 +430,7 @@ func live(r *report, private string) {
 
 func safeCLIError(message string) string {
 	switch message {
-	case "cannot inspect prior coordinator claim comments", "GitHub returned malformed issue comments", "cannot submit contributor-authorized coordinator claim":
+	case "cannot inspect prior coordinator claim comments", "GitHub returned malformed issue comments", "cannot submit contributor-authorized coordinator claim", "trusted coordinator grant does not match the pinned task request":
 		return message
 	}
 	if regexp.MustCompile(`^GitHub (?:issue-comment lookup returned HTTP|rejected the coordinator claim comment with HTTP) [1-5][0-9]{2}$`).MatchString(message) {

@@ -34,6 +34,11 @@ func TestPreviousRunInspectionIsReadOnlyAndExcludesPrivateCheckpointData(t *test
 	if err = db.BeginSideEffect(ctx, previousRunID, "private-effect-id", "codex_task_ranking", json.RawMessage(`{"purpose":"task_ranking"}`)); err != nil {
 		t.Fatal(err)
 	}
+	policy := "sha256:" + strings.Repeat("a", 64)
+	claim, _ := json.Marshal(map[string]string{"policy_digest": policy})
+	if err = db.BeginSideEffect(ctx, previousRunID, "private-claim-id", "github_task_lease", claim); err != nil {
+		t.Fatal(err)
+	}
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +48,7 @@ func TestPreviousRunInspectionIsReadOnlyAndExcludesPrivateCheckpointData(t *test
 		t.Fatal(err)
 	}
 	if p.State != "failed" || p.Limit != 1200 || p.RankerPhases["interrupt_requested"] != 1 ||
-		p.EffectStates["codex_task_ranking:intent"] != 1 || p.FailureReason != "selection_failed" {
+		p.EffectStates["codex_task_ranking:intent"] != 1 || p.EffectStates["github_task_lease:intent"] != 1 || p.RequestedPolicy != policy || p.FailureReason != "selection_failed" {
 		t.Fatalf("incorrect projected diagnostics: %+v", p)
 	}
 	encoded, _ := json.Marshal(p)

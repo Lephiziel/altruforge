@@ -561,10 +561,10 @@ old reports and consumed receipts remain intact. No release gate is closed.
   exited 5, and reported run `run_597917d0112e4e98bfb26fca4487396f` in
   terminal `failed` state. Progress reached `Looking for eligible work`;
   no selected-task, implementation or verification progress was recorded.
-- No new claim comment or Windows Draft PR was observed. This does not
-  establish that no provider turn started: the `agent_ranked` selector may
-  invoke Codex before posting a claim. The hash-only CLI failure capture
-  does not establish its exact cause or provider expenditure.
+- The initial comment snapshot did not include the new claim. A subsequent
+  pinned forge observation below corrects that incomplete observation: the
+  claim and its authoritative grant did occur. No Windows Draft PR exists.
+  The hash-only CLI failure capture does not retain the exact rejection.
 
 Request `windows-wsl-inspect-20261220-04`, phase `inspect`, is strictly
 read-only diagnostics for this exact prior run. It verifies the original
@@ -594,13 +594,57 @@ MVP-15 and public-release gates remain open.
 - By the selector's code ordering, a valid ranked candidate and its durable
   claim intent precede the call to the issue-comment claimer. This narrows
   the failure to the claim boundary; it is not evidence of a ranking timeout.
-  The original CLI error message was not retained, so the exact lookup/write
-  failure remains unclassified. No new claim comment or Draft PR was observed.
+  The original CLI error message was not retained. The corrected forge
+  observation below establishes successful submission and grant; the exact
+  client rejection is not retained. No Windows Draft PR was created.
+
+## Corrected forge observation and checkout regression
+
+The immutable [coordinator snapshots](windows/fixture-coordinator-20261220.json)
+separate the two actual transitions:
+
+- Close-event state `3575358393408db4a9ca4ebcc38ea809a45ece29` has no leases
+  or reservations and preserves publication #6.
+- Claim comment [7879841846](https://github.com/SkinyFlash/test/issues/4#issuecomment-7879841846)
+  was created at 03:36:48 UTC. Trusted workflow
+  [50576506245](https://github.com/SkinyFlash/test/actions/runs/50576506245)
+  passed. Its [reply](https://github.com/SkinyFlash/test/issues/4#issuecomment-7879848326)
+  granted lease `lease_4bd2ffda262f3b8972378ff36231cdf1`, generation 2,
+  for the failed run, expiring at 04:07:18 UTC. State
+  `ff223b1c2de3a117f57ff52c1e5dda45e7cad91e` records that lease and
+  reservation with the frozen policy; publication #6 is unchanged.
+
+Real-Git regressions with an isolated `core.autocrlf=true`, `core.eol=crlf`
+host configuration failed against the previous checkout code: both the
+pinned policy digest and a later workspace checkout's instruction bytes
+changed. Both pass after owned clones persist `core.autocrlf=false` and
+`core.eol=lf` before checkout. Global/system configuration and policy-digest
+validation are unchanged. Explicit project attributes still apply.
+
+The exact frozen public fixture independently reproduces:
+
+- LF policy: `sha256:bc87c90b059c264f7728f1811630b55014d73f497c5538d164ef1a926ec2e541`
+  (the trusted coordinator's policy).
+- CRLF policy: `sha256:942393ebc5e0c14cc0eec07c04d458ed73515f740334e77b2a1738c53ddd6a11`.
+
+Reproduce without credentials or network:
+
+```sh
+go test ./internal/workspace -run '^(TestInspectLoadsPinnedPolicyWithoutForkMutation|TestPrepareClonesPinsOptedInBaseAndHandlesUnicodePath)$' -count=1 -v
+go test ./scripts/windowsacceptance -run '^TestFixturePinnedPolicyLineEndings$' -count=1 -v
+```
+
+This establishes a real checkout defect. The next native report must also
+project the previous claim's policy digest and prove the corrected native
+preflight digest equals the frozen coordinator policy before any new model
+turn. Do not infer the original Windows run's exact digest from this local
+reproduction alone.
 
 ## Bounded claim controls and continuation request 05
 
-After fresh prerequisites and read-only verification of the known prior
-zero-attempt failure, consume the new exclusive live receipt. Before any new
+After fresh prerequisites, read-only verification of the known prior
+zero-attempt failure and native pinned-policy equality, consume the new
+exclusive live receipt. Before any new
 model turn, exercise the actual native GitHub API transport with a fixed GET
 of task #4 comments and a POST of `{"body":{}}` to that issue-comment endpoint.
 The GET must decode a JSON array. The POST must return HTTP 422 specifically
@@ -612,7 +656,17 @@ See the [GitHub endpoint contract](https://docs.github.com/en/rest/issues/commen
 Unknown transport/body/status failures stop before provider execution and
 retain bounded stream hashes plus the redacted transport error.
 
-Only after these controls and the unchanged frozen fixture checks pass may
+The previous failed run's lease must also be resolved. Only its exact run,
+lease ID, generation, holder, base, policy and original state revision may
+qualify, with no other lease/reservation or unexpected publication. Use the
+authoritative GitHub server time to require expiry. Submit or reconcile the
+single existing `/altruforge reconcile` command; the trusted handler must
+search the complete open-PR list and clear its own reservation. Never edit
+coordinator JSON, revoke another worker, or reset the failed run. Changed
+state or a live lease stops the continuation. An ambiguous command response
+permits authoritative polling only, not a second write with another identity.
+
+Only after these controls, trusted recovery and unchanged frozen fixture checks pass may
 request `windows-wsl-live-20261220-05` run the native CLI. Its limit is 1130
 seconds and one implementation attempt. Prior request 03 used 60.416 CLI
 wall seconds and 0 implementation attempts; 60.416 + 1130 remains below the
