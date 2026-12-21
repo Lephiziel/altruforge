@@ -31,7 +31,8 @@ Add evidence records when a task actually runs. A document describing a scenario
 | [MVP-08 GitHub CAS](MVP-08-github-cas.md) | Live concurrent sibling-ref conflict/retry proof and local protocol tests; no target-project workflow activation |
 | [MVP-09 GitHub task selection](MVP-09-selection.md) | Deterministic fixtures, claim-conflict reselection, no-work/event persistence, and live read-only GitHub issue/PR discovery; no live claim |
 | [MVP-15 Linux evidence map](MVP-15-linux-mapping.md) | Bounded retrospective audit; Linux end-to-end pass reused, prospective quality comparison and release gates remain open |
-| [MVP-15 Linux pilot plan](MVP-15-linux-pilot-plan.md) | Paired three-task design and hard budgets; execution waits for a clean opted-in target with task and PR capacity |
+| [MVP-15 Linux pilot plan](MVP-15-linux-pilot-plan.md) | Paired three-task design and hard budgets; a separate private fixture is prepared disabled pending maintainer review |
+| [Windows no-work request 08](windows/no-work-request-20261221-08.md) | Frozen guarded request and live identity preflight; native run not yet observed |
 
 Store public evidence as `docs/evidence/MVP-XX-<topic>.md`. Keep private account artifacts outside the repository.
 

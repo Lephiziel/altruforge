@@ -2,18 +2,14 @@
 
 ## Status
 
-Preparation only. No task was claimed, no Codex turn was started, and no
-repository or issue state was changed. A prospective three-task set cannot yet
-be frozen: the inspected opted-in private fixture already has several open
-Draft outputs and previously assigned helper tasks. Reusing those issues or
-publishing another PR before confirming active leases and open-PR capacity
-would contaminate the comparison. The public README-marker fixture is not a
-source-quality target.
-
-The maintainer must designate a clean, opted-in Linux fixture with three
-distinct eligible code tasks, protected independent acceptance tests, and
-capacity for three Draft PRs. Do not select real upstream projects without
-their explicit opt-in.
+Preparation only. A separate owner-controlled private Go fixture now has a
+Draft setup PR, a disabled project manifest, three fresh labeled code-task
+issues, and pre-authored independent acceptance oracles. No task was claimed,
+no Codex turn was started, and no contribution PR was published. The maintainer
+must review and merge/enable the fixture before any run; the disabled manifest
+currently prevents work from starting. The earlier opt-in fixture with several
+open Draft outputs and previously assigned helper tasks was not reused. The
+public README-marker fixture is not a source-quality target.
 
 ## Prospective task requirements
 
@@ -28,12 +24,19 @@ Each task must:
 4. not overlap another selected task's files or depend on its result; and
 5. have no active lease, existing run marker, or open PR for the same task.
 
-The current fixture's helper-task family (Unicode/string handling and
-deterministic joining) is an appropriate *shape* for a modest pilot, but no
-existing issue from that fixture is selected or reusable until its active
-outputs and task identities are reconciled. The issue descriptions and
-independent tests must be frozen with the selected target; this document does
-not invent task IDs or claim that tests are already available.
+The three prepared task scopes are:
+
+| Task | Source change | Independent acceptance coverage |
+| --- | --- | --- |
+| Unicode rune truncation | Implement `TruncateRunes(text, maxRunes)` in one source file | ASCII and multibyte boundaries; empty, zero, and negative limits |
+| Unicode whitespace normalization | Implement `NormalizeWhitespace(text)` in one source file | ASCII/Unicode whitespace, trimming, collapse, and empty input |
+| Bounded page-range parsing | Implement `ParsePageRange(input)` in one source file | Single pages, inclusive ranges, whitespace, malformed/descending/duplicate/overlap cases, and numeric bounds |
+
+Task IDs, issue bodies, and oracle test files are frozen in the private fixture
+setup PR for maintainer review. Each oracle is stored outside the allowed write
+paths and was smoke-tested against a temporary implementation in an isolated
+worktree. These smoke tests validate the oracle wiring only; they are not pilot
+results.
 
 ## Comparison and budgets
 
@@ -75,11 +78,10 @@ Docker `29.10.2`, Codex CLI `0.178.0`, and ChatGPT sign-in. These are
 availability observations only; no model turn or Docker worker has run for
 this plan.
 
-Before freezing the task set, recheck the selected repository's protected
-base, opt-in manifest, allowed paths, independent test command, task/PR
-capacity, active leases, and provider sign-in. Record exact issue and PR
-identities privately before starting. If any identity or capacity changes,
-stop and reselect before a run.
+Before enabling the manifest, recheck the selected repository's protected
+base, allowed paths, independent test command, task/PR capacity, active leases,
+and provider sign-in. Record exact issue and PR identities privately before
+starting. If any identity or capacity changes, stop and reselect before a run.
 
 MVP-15 remains incomplete until the three-task paired pilot, required artifact
 redaction, actual maintainer review, and remaining acceptance evidence are

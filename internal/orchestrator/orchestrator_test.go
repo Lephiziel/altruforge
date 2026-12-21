@@ -660,7 +660,11 @@ func TestAdapterReturnCancellationIsPersistedBeforeJournalRead(t *testing.T) {
 			defer cancel()
 			o, db, cfg := newHarness(t, tc.id)
 			if tc.deadline {
-				cfg.ProjectTime, cfg.UserTime = time.Second, time.Second
+				// Leave room for Windows CI's durable setup/selection work so the
+				// deadline is observed by the adapter, not before it is invoked.
+				// The adapter still blocks on ctx.Done, preserving the cancellation
+				// and durable-outcome assertions below.
+				cfg.ProjectTime, cfg.UserTime = 10*time.Second, 10*time.Second
 			}
 			waitForStop := func(ctx context.Context) {
 				if tc.deadline {

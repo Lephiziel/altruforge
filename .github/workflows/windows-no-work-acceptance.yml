@@ -1,0 +1,74 @@
+name: Controlled Windows no-work acceptance
+
+on:
+  # A separate, single-use no-work request. The live request file is untouched.
+  push:
+    branches: [main]
+    paths: [.github/windows-no-work-request.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: controlled-windows-acceptance
+  cancel-in-progress: false
+
+jobs:
+  authorize:
+    if: >-
+      github.repository == 'Lephiziel/altruforge' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'Lephiziel' && github.triggering_actor == 'Lephiziel' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      request_id: ${{ steps.request.outputs.request_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: request
+        name: Validate trusted no-work request before allocating Windows
+        env:
+          GITHUB_REF_PROTECTED: ${{ github.ref_protected }}
+          ALTRUFORGE_ACCEPTANCE_REQUEST: .github/windows-no-work-request.json
+          ALTRUFORGE_ACCEPTANCE_MODE: no_work
+        run: python3 scripts/windows_acceptance_request.py
+
+  windows:
+    needs: authorize
+    if: >-
+      github.repository == 'Lephiziel/altruforge' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'Lephiziel' && github.triggering_actor == 'Lephiziel' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -Command ". '{0}'"
+    steps:
+      - name: Require the designated runner before checkout
+        run: |
+          if ($env:RUNNER_NAME -cne 'WINDOWS-ALTRUFORGE') { throw 'Unexpected runner; no source will be checked out' }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build native controller and prepare verified tools
+        run: ./scripts/windows-acceptance.ps1
+      - name: Execute bounded no-work acceptance and write public evidence
+        run: |
+          & "$env:ALTRUFORGE_ACCEPTANCE_BIN\windows-acceptance.exe" -request .github/windows-no-work-request.json -output "$env:ALTRUFORGE_ACCEPTANCE_EVIDENCE\report.json"
+          if ($LASTEXITCODE -ne 0) { throw "No-work acceptance incomplete (exit $LASTEXITCODE); see the evidence report" }
+      - name: Upload only the public evidence whitelist
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-acceptance-${{ needs.authorize.outputs.request_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/altruforge-public-evidence/report.json
+          if-no-files-found: warn
+          retention-days: 30

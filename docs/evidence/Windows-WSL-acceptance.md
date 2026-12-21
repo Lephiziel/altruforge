@@ -799,7 +799,7 @@ Upstream checks and final maintainer review have not yet been assessed.
 | Requirement | Existing evidence | Missing action | Result |
 | --- | --- | --- | --- |
 | No-TTY CLI JSON, exit codes and progress | Native Windows live request and persisted same-run `status --json` | None for this bounded task-to-handoff path | Passed for this path |
-| No eligible tasks | Selector/no-work local tests and current issue/PR/coordinator identity check | Protected-main request 08, introduced separately in [PR #66](https://github.com/Lephiziel/altruforge/pull/66), with actual status | Request prepared; named native runner offline, live result open |
+| No eligible tasks | Selector/no-work local tests, frozen request 08 and current issue/PR/coordinator identity check | Protected-main run `50759558174`, same-run report and independent artifact verification | Authorization passed; Windows job queued for `WINDOWS-ALTRUFORGE`, which is currently offline; gate open |
 | Quota pause/resume | Orchestrator/reviewer quota-resume tests | Real supported non-billed Windows provider quota/recovery observation | Open |
 | Active interruption and worker stop | Native process-tree tests and Windows Docker executor cancellation integration passed in this live request | Cancel a full live task and observe durable interruption state | Partial |
 | Failure recovery | Store/orchestrator recovery tests and trusted coordinator reconciliation above | Restart/recover/resume a native Windows run without repeating implementation | Partial; application recovery open |
