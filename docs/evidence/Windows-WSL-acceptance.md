@@ -818,8 +818,10 @@ The accepted Linux-first scope and macOS deferral remain unchanged.
 
 The read-only GitHub Actions runner inventory on 2026-12-21 returned
 `WINDOWS-ALTRUFORGE` (`self-hosted`, `Windows`, `X64`, `altruforge-live`) with
-status `offline`. Therefore the request 08 workflow was not dispatched. The
-hosted Windows CI result is not a substitute for this named native runner.
+status `offline`. Protected-main request 08 was triggered once by the PR #66
+merge: its authorization job passed, and the Windows job remains queued. No
+second request or manual dispatch was made. The hosted Windows CI result is not
+a substitute for this named native runner.
 Separately, [PR #66 hosted Windows executor job](https://github.com/Lephiziel/altruforge/actions/runs/50752797784/job/156613339164)
 failed: the adapter's Docker version query timed out after 30.009 seconds
 while starting the WSL Docker CLI; the bounded direct WSL Docker diagnostic

@@ -43,8 +43,13 @@ report records progress, durable event types, zero side effects, and a
 paginated search for any PR carrying the run marker. It must show no ranking,
 claim, implementation, or publication.
 
-The workflow has not yet run on the native runner. Until its artifact is
-independently checked, the no-eligible-tasks gate remains open.
+Protected-main workflow run
+[50759558174](https://github.com/Lephiziel/altruforge/actions/runs/50759558174)
+was triggered once after PR #66 merged. The `authorize` job passed, but its
+Windows job is still queued and has not run because the designated runner is
+offline. No second request or manual workflow dispatch was created. Until the
+native artifact is uploaded and independently checked, the no-eligible-tasks
+gate remains open.
 
 ## Runner availability check
 
@@ -53,4 +58,5 @@ On 2026-12-21, the read-only request
 `WINDOWS-ALTRUFORGE` with labels `self-hosted`, `Windows`, `X64`,
 `altruforge-live` and status `offline`. The hosted Windows application CI is
 not a substitute for this designated native runner. No protected-main
-acceptance was dispatched while the required runner was offline.
+acceptance was assigned to the native job queue, but no Windows job started
+while the required runner was offline.
