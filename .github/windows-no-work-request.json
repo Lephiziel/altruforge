@@ -1,0 +1,8 @@
+{
+  "id": "windows-no-work-20261221-08",
+  "phase": "no_work",
+  "repository": "SkinyFlash/test",
+  "max_duration_seconds": 120,
+  "max_attempts": 1,
+  "expected_issue": 0
+}

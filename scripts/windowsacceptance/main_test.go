@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Lephiziel/altruforge/internal/coordinator"
 	"github.com/Lephiziel/altruforge/internal/manifest"
 	"github.com/Lephiziel/altruforge/internal/workspace"
 )
@@ -56,6 +57,40 @@ func TestLiveRequestRequiresFrozenTargetAndBudget(t *testing.T) {
 		if validRequest(bad) {
 			t.Fatalf("accepted unsafe request: %+v", bad)
 		}
+	}
+}
+
+func TestNoWorkRequestIsBoundToUniqueShortZeroIssueRequest(t *testing.T) {
+	q := request{ID: "windows-no-work-20261221-08", Phase: "no_work", Repository: "SkinyFlash/test", Duration: 120, Attempts: 1, Issue: 0}
+	if !validRequest(q) {
+		t.Fatal("rejected bounded no-work request")
+	}
+	for _, mutate := range []func(*request){
+		func(q *request) { q.ID = "windows-wsl-live-20261221-07" },
+		func(q *request) { q.Issue = 4 },
+		func(q *request) { q.Duration = 121 },
+		func(q *request) { q.Attempts = 2 },
+		func(q *request) { q.Repository = "arbitrary/project" },
+	} {
+		bad := q
+		mutate(&bad)
+		if validRequest(bad) {
+			t.Fatalf("accepted unsafe no-work request: %+v", bad)
+		}
+	}
+}
+
+func TestNoWorkPublicationIdentityIsExact(t *testing.T) {
+	pull := coordinator.PullRequest{
+		Number: 6, TaskID: "github:SkinyFlash/test#1",
+		RunID:        "run_b0de8cdafb6c47babbd6a7743ac66e06",
+		ResultCommit: "d914134e438b5af6572f375ad4bb3a61832c4e76",
+	}
+	if !matchesNoWorkPublication(pull, 1, pull.RunID, pull.ResultCommit) {
+		t.Fatal("rejected exact existing publication")
+	}
+	if matchesNoWorkPublication(pull, 1, "run_e87316dfa02b4efab0dad40dc5986391", pull.ResultCommit) {
+		t.Fatal("accepted publication with a mismatched run identity")
 	}
 }
 

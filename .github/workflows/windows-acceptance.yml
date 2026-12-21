@@ -34,6 +34,7 @@ jobs:
         name: Validate trusted request before allocating Windows
         env:
           GITHUB_REF_PROTECTED: ${{ github.ref_protected }}
+          ALTRUFORGE_ACCEPTANCE_MODE: standard
         run: python3 scripts/windows_acceptance_request.py
 
   windows:
