@@ -32,11 +32,11 @@ The three prepared task scopes are:
 | Unicode whitespace normalization | Implement `NormalizeWhitespace(text)` in one source file | ASCII/Unicode whitespace, trimming, collapse, and empty input |
 | Bounded page-range parsing | Implement `ParsePageRange(input)` in one source file | Single pages, inclusive ranges, whitespace, malformed/descending/duplicate/overlap cases, and numeric bounds |
 
-Task IDs, issue bodies, and oracle test files are frozen in the private fixture
-setup PR for maintainer review. Each oracle is stored outside the allowed write
-paths and was smoke-tested against a temporary implementation in an isolated
-worktree. These smoke tests validate the oracle wiring only; they are not pilot
-results.
+The three issue bodies and task IDs are frozen in the private fixture, while
+the disabled manifest and oracle files are in its setup PR for maintainer
+review. Each oracle is stored outside the allowed write paths and was
+smoke-tested against a temporary implementation in an isolated worktree. These
+smoke tests validate the oracle wiring only; they are not pilot results.
 
 ## Comparison and budgets
 
