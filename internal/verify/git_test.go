@@ -101,6 +101,9 @@ func TestFinalizeCandidateOracleSelectionUsesImmutableTaskFileDiff(t *testing.T)
 		t.Run(tt.name, func(t *testing.T) {
 			d := t.TempDir()
 			gt(t, d, "init", "-q")
+			// Exercise the conversion-warning path that previously polluted
+			// CombinedOutput when checking an otherwise empty diff.
+			gt(t, d, "config", "core.autocrlf", "true")
 			gt(t, d, "config", "user.email", "test@example.invalid")
 			gt(t, d, "config", "user.name", "test")
 			for _, name := range []string{
@@ -144,10 +147,12 @@ func TestFinalizeCandidateOracleSelectionUsesImmutableTaskFileDiff(t *testing.T)
 
 			// A post-finalization working-tree diff is empty. Oracle selection
 			// must instead inspect the immutable candidate against its parent.
-			if got := strings.TrimSpace(string(gt(t, d, "diff", "--name-only", "HEAD", "--", "pilot/src"))); got != "" {
+			workingDiff := gitStdout(t, d, "diff", "--name-only", "HEAD", "--", "pilot/src")
+			if got := strings.TrimSpace(string(workingDiff)); got != "" {
 				t.Fatalf("post-finalization working-tree diff unexpectedly reports %q", got)
 			}
-			changed := strings.Fields(string(gt(t, d, "diff", "--name-only", "HEAD^", "HEAD", "--", "pilot/src")))
+			candidateDiff := gitStdout(t, d, "diff", "--name-only", "HEAD^", "HEAD", "--", "pilot/src")
+			changed := strings.Fields(string(candidateDiff))
 			if len(changed) != 1 || changed[0] != tt.candidateFile {
 				t.Fatalf("candidate source diff=%q, want only %q", changed, tt.candidateFile)
 			}
@@ -449,4 +454,17 @@ func gt(t *testing.T, d string, args ...string) []byte {
 		t.Fatalf("git %v: %v %s", args, e, b)
 	}
 	return b
+}
+
+func gitStdout(t *testing.T, d string, args ...string) []byte {
+	t.Helper()
+	c := exec.Command("git", args...)
+	c.Dir = d
+	var stderr bytes.Buffer
+	c.Stderr = &stderr
+	stdout, err := c.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v; stderr: %s", args, err, stderr.String())
+	}
+	return stdout
 }
