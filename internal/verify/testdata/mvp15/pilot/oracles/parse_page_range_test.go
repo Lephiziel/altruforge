@@ -18,6 +18,7 @@ func TestPilotParsePageRange(t *testing.T) {
 		{name: "preserve listed order", input: "5,2-3,1", want: []int{5, 2, 3, 1}},
 		{name: "maximum page", input: "10000", want: []int{10000}},
 		{name: "maximum valid expansion", input: "1-10000", want: sequence(1, 10000)},
+		{name: "expansion above maximum", input: "1-10001", wantErr: true},
 		{name: "duplicate page is rejected", input: "1,1", wantErr: true},
 		{name: "overlap is rejected", input: "1-3,3-4", wantErr: true},
 		{name: "empty", input: "", wantErr: true},
