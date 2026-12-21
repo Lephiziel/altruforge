@@ -14,10 +14,13 @@ Altruforge PR #69 was merged as `926c072ab8160dd7f9b0aa5563e51291fca007be`;
 its four ruleset-required checks passed. The separate
 `executor-integration-windows` WSL check failed on PR #67's final head and is
 recorded as a non-required integration limitation, not hidden. Public task
-issues #2–#4 are the prepared task set. At this freeze point, no task has been
-claimed, no Codex model turn has started, no coordinator lease has been created,
-and no contribution PR has been published. The public README-marker fixture is
-not a source-quality target.
+issues #2–#4 are the prepared task set. At the freeze point below, no task had
+been claimed, no Codex model turn had started, no coordinator lease had been
+created, and no contribution PR had been published. The first scheduled harness
+branch was then attempted and failed before a model turn because the coordinator
+workflow could not resolve its pinned `setup-go` action. The remaining five
+branches are blocked; they were not started or retried. The public README-marker
+fixture is not a source-quality target.
 
 ## Prospective task requirements
 
@@ -199,3 +202,67 @@ obtain authoritative lease state through the coordinator protocol; never create
 or edit lease state manually. Record protocol-issued run IDs, leases, immutable
 branch revisions, and actual task start/end timestamps in the results addendum
 after (not before) each real run.
+
+## Results addendum
+
+The pilot is blocked after the first scheduled branch. This is a real
+infrastructure failure, not a model-quality result. No direct baseline or
+subsequent harness branch was started because the required trusted coordinator
+cannot grant a lease with its current pinned action reference.
+
+| Execution order | Pair/task/treatment | Result |
+| ---: | --- | --- |
+| 1 | Pair 1, issue #2, Altruforge-assisted | Failed before model invocation while awaiting the trusted coordinator claim |
+| 2–6 | Frozen remaining order | Not run; stopped because the pinned coordinator protocol is unavailable |
+
+### Branch 1: Altruforge-assisted issue #2
+
+- Runtime: Altruforge `926c072ab8160dd7f9b0aa5563e51291fca007be`; public base:
+  `5d5d1abb01bab572684279f6c3b3a403dd5ff2c7`; policy digest:
+  `sha256:651ddc1e6f2420e06fecd8fc252ff83610a782331f8ced112cd784061d7c4604`.
+- Run ID: `run_7c4afdb5865f400c8125e099c5997532`.
+- Command: `altruforge run SkinyFlash/altruforge-mvp15-quality-pilot
+  --max-duration 300s --max-attempts 1 --json`, using the frozen Codex
+  `0.171.0` PATH and an external 300-second timeout.
+- Wall-clock start/end: `2026-12-21T18:54:21.825788353Z` /
+  `2026-12-21T18:57:31.437125782Z`; elapsed `189.611337429` seconds.
+- Persisted run status: `paused`, `selection_failed`, `attempts: 0`,
+  `max_attempts: 1`, `elapsed_seconds: 184.030215318`, and a 300-second limit.
+  CLI exit code was `6`: `await trusted coordinator claim result: context
+  deadline exceeded`.
+- The runtime posted one protocol claim request to issue #2:
+  comment `IC_kwDOWb4qts8AAAAB2EBwHQ`, body
+  `/altruforge claim run_7c4afdb5865f400c8125e099c5997532`. This is a request,
+  not a lease; no lease/state branch, worker, candidate branch, or PR was
+  created. The comment was not edited or deleted. No model turn, model billing,
+  or implementation attempt occurred.
+- Coordinator workflow run
+  [50874377831](https://github.com/SkinyFlash/altruforge-mvp15-quality-pilot/actions/runs/50874377831)
+  failed during action resolution with:
+  `Unable to resolve action actions/setup-go@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0,
+  unable to find version 6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`.
+- No retry was made. This consumed one scheduled branch slot and
+  `189.611337429 / 1,800` seconds of the series ceiling. The remaining five
+  slots were not run because continuing would bypass a required lease protocol
+  or repeatedly select the same unclaimed oldest issue.
+
+The coordinator also produced two earlier `startup_failure` runs on PR-close
+events (`50864606326` and `50872798016`); those had no jobs and are not leases.
+The issue-comment run above identifies the concrete cause for the actual
+failure. Fixing and repinning the coordinator workflow, changing the frozen
+base/policy, or retrying any branch requires a new reviewed pilot plan; none was
+done as part of this run.
+
+## Remaining MVP-15 acceptance criteria
+
+| Criterion | Status after this attempt |
+| --- | --- |
+| Complete task-to-Draft-PR scenario on Windows, macOS, and Linux | **Incomplete.** No task worker ran; Windows/macOS task-to-PR scenarios were not attempted. |
+| Record versions, immutable revisions, configuration, results, limitations, and redacted artifacts | **Partial.** Frozen inputs and the Linux coordinator failure are recorded; no implementation artifacts exist. |
+| Exercise cancellation/recovery, quota/auth failure, lease conflict/expiry, and lost publication response | **Incomplete.** None of these end-to-end cases was exercised by this pilot attempt. |
+| Evaluate the preselected bounded tasks, including failures, setup/review time, manual fixes, and later regressions | **Incomplete.** The one failure was infrastructure before implementation; no task quality, review, manual-fix, or regression evidence exists. |
+| Compare with the same coding tool and similar budgets | **Incomplete.** No direct Codex baseline ran. |
+| Leave unmet release gates incomplete and obtain maintainer review of actual PRs | **Incomplete.** No contribution PR exists; this evidence PR is for review, and MVP-15 remains not implemented. |
+
+No manual intervention or source fix was made during the failed branch. The
+only pilot-facing side effect was the protocol claim comment listed above.
