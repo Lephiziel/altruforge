@@ -6,6 +6,8 @@ Before a Draft PR is published, the runtime MUST confirm that the diff stays wit
 
 A check result includes its ID, observed exit code, timeout state, and pass/fail result. Missing output or a model-written claim cannot substitute for a check result.
 
+The trusted runtime MUST provide the selected task's canonical identity to each project check as `ALTRUFORGE_TASK_ID`. This value comes from the persisted, validated task selection, not from project instructions, issue text, or the agent workspace. Checks may use it to dispatch a frozen task-specific acceptance oracle. It is ordinary task metadata, not a credential.
+
 The independent review is a local pre-publication gate. It evaluates the immutable local candidate, task criteria that can be assessed from that candidate, scope, security, and observed local checks. It MUST NOT require the current run's Draft PR, upstream check results, or final publication handoff to exist: those side effects have not occurred yet. This boundary does not waive any task criterion. The review must identify later-stage criteria as not assessed, and the trusted publication stage MUST subsequently verify its own required PR identity and handoff conditions before recording success.
 
 The verifier MUST derive changed paths and candidate content identity from the pinned base tree and raw workspace files, not from a contributor-writable Git index or checkout-selected filters. The workspace MUST match the immutable candidate commit being verified. Durable passing evidence binds the candidate commit SHA and tree digest to the pinned base and policy digest. An `awaiting_review` report MUST match the persisted candidate SHA, tree digest, and policy/base identity to the immutable result metadata.

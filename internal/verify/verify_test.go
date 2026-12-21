@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -484,7 +485,7 @@ func TestDockerIntegrationExecutorRunner(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer w.Cleanup()
-	r := ExecutorRunner{Executor: ex, Workspace: w, Prepared: prepared}
+	r := ExecutorRunner{Executor: ex, Workspace: w, Prepared: prepared, TaskID: "github:owner/repo#17"}
 	code, to, e := r.Run(context.Background(), []string{"sh", "-c", "printf integration-check"}, 30*time.Second)
 	if e != nil || code != 0 || to {
 		t.Fatalf("pass result: %d %v %v", code, to, e)
@@ -492,6 +493,36 @@ func TestDockerIntegrationExecutorRunner(t *testing.T) {
 	code, to, e = r.Run(context.Background(), []string{"sh", "-c", "exit 17"}, 30*time.Second)
 	if e != nil || code != 17 || to {
 		t.Fatalf("failure result: %d %v %v", code, to, e)
+	}
+	code, to, e = r.Run(context.Background(), []string{"sh", "-c", "[ \"$ALTRUFORGE_TASK_ID\" = 'github:owner/repo#17' ]"}, 30*time.Second)
+	if e != nil || code != 0 || to {
+		t.Fatalf("trusted task identity was not passed to check: %d %v %v", code, to, e)
+	}
+}
+
+func TestTaskIdentityEnvironment(t *testing.T) {
+	tests := []struct {
+		name    string
+		taskID  string
+		want    map[string]string
+		wantErr bool
+	}{
+		{name: "empty task identity", want: nil},
+		{name: "trusted task identity", taskID: "github:owner/repo#17", want: map[string]string{"ALTRUFORGE_TASK_ID": "github:owner/repo#17"}},
+		{name: "reject newline", taskID: "github:owner/repo#17\nALTRUFORGE_TASK_ID=other", wantErr: true},
+		{name: "reject NUL", taskID: "github:owner/repo#17\x00", wantErr: true},
+		{name: "reject excessive length", taskID: strings.Repeat("x", 2049), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := taskIdentityEnvironment(tt.taskID)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("taskIdentityEnvironment() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("taskIdentityEnvironment() = %#v, want %#v", got, tt.want)
+			}
+		})
 	}
 }
 func testVerifier() Verifier {
