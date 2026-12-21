@@ -50,6 +50,9 @@ class TrustedRequestTests(unittest.TestCase):
         )
         validate(request, self.env)
         validate(request, dict(self.env, GITHUB_EVENT_NAME="workflow_dispatch"))
+        validate(request, dict(self.env, ALTRUFORGE_ACCEPTANCE_MODE="no_work"))
+        with self.assertRaises(ValueError):
+            validate(request, dict(self.env, ALTRUFORGE_ACCEPTANCE_MODE="standard"))
         for change in (
             dict(id="windows-wsl-live-20261221-07"),
             dict(expected_issue=4),
@@ -58,3 +61,9 @@ class TrustedRequestTests(unittest.TestCase):
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 validate(dict(request, **change), self.env)
+
+    def test_workflow_modes_keep_request_paths_separate(self):
+        live = dict(self.request, id="windows-wsl-live-20261221-07", phase="live", expected_issue=4)
+        validate(live, dict(self.env, ALTRUFORGE_ACCEPTANCE_MODE="standard"))
+        with self.assertRaises(ValueError):
+            validate(live, dict(self.env, ALTRUFORGE_ACCEPTANCE_MODE="no_work"))

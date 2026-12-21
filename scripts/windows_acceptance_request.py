@@ -22,6 +22,13 @@ def validate(request, env):
         raise ValueError("invalid request shape or identity")
     if request["phase"] not in ("preflight", "live", "inspect", "no_work"):
         raise ValueError("invalid phase")
+    mode = env.get("ALTRUFORGE_ACCEPTANCE_MODE")
+    if mode not in (None, "standard", "no_work"):
+        raise ValueError("invalid acceptance workflow mode")
+    if mode == "standard" and request["phase"] == "no_work":
+        raise ValueError("the standard workflow cannot run a no-work request")
+    if mode == "no_work" and request["phase"] != "no_work":
+        raise ValueError("the no-work workflow accepts only its dedicated request")
     if request["repository"] != "SkinyFlash/test":
         raise ValueError("only the designated disposable fixture is authorized")
     if type(request["max_duration_seconds"]) is not int or not 1 <= request["max_duration_seconds"] <= 1200:
