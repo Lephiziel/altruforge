@@ -3,17 +3,20 @@
 ## Status
 
 Preparation only. The private fixture remains private and is not the pilot
-target. A separate public upstream
-`SkinyFlash/altruforge-mvp15-quality-pilot` and contributor-owned fork
-`Lephiziel/altruforge-mvp15-quality-pilot` now exist. Draft setup PR #1 in the
-upstream proposes the disabled project manifest, independent oracles, and
-trusted coordinator workflow. Public task issues #2–#4 are labeled
-`pilot-ready`. Altruforge PR #69 proposes trusted task-ID injection and real
-finalization/oracle integration regressions; its CI and review are pending. No
-task was claimed, no Codex turn was started, no coordinator lease was created,
-and no contribution PR was published. Keep the manifest disabled until
-maintainers review the setup and runtime fix. The public README-marker fixture
-is not a source-quality target.
+target. The public upstream `SkinyFlash/altruforge-mvp15-quality-pilot` and
+contributor-owned fork `Lephiziel/altruforge-mvp15-quality-pilot` are set up.
+Setup PR #1 was merged as `aee47db067da3115c939805d9478fb94dbd43640` with
+`enabled: false`; bootstrap CI PR #5 was merged as
+`d024f198cf0455ae6066413d5da7be7f5d925392`. CI run `50825363954` passed unit,
+oracle-selection, and vet on setup head `6323c83f6105fb1b02e9d1cec00df1b584816efa`.
+Altruforge PR #69 was merged as `926c072ab8160dd7f9b0aa5563e51291fca007be`;
+its four ruleset-required checks passed. The separate
+`executor-integration-windows` WSL check failed twice and is recorded as a
+non-required integration limitation, not hidden. Public task issues #2–#4 are
+the prepared task set. No task was claimed, no Codex model turn was started, no
+coordinator lease was created, and no contribution PR was published. Keep the
+manifest disabled through final setup/plan review and protocol readiness. The
+public README-marker fixture is not a source-quality target.
 
 ## Prospective task requirements
 
@@ -55,14 +58,14 @@ The replacement issue mapping is private #2 → public #2 (rune truncation),
 private #3 → public #3 (whitespace normalization), and private #4 → public #4
 (page-range parsing). The matching numbers do not make the issues identical;
 the public issue bodies are frozen independently. Each oracle is stored outside
-the allowed write paths. The current fix uses the finalized candidate's
-first-parent diff and a trusted `ALTRUFORGE_TASK_ID` injected from the selected
+the allowed write paths. The merged runtime fix uses the finalized candidate's
+first-parent diff and trusted `ALTRUFORGE_TASK_ID` injected from the selected
 task checkpoint. PR #69 tests all three correct implementations, all three
 wrong implementations, and a cross-task source edit through the real
-`verify.GitWorkspace.FinalizeCandidate` path; each case checks that candidate
-and protected oracle files remain unchanged. The tests passed locally on Linux
-amd64, but PR checks and independent review remain pending. These are regression
-tests, not pilot results.
+`verify.GitWorkspace.FinalizeCandidate` path; each case checks candidate and
+protected oracle files remain unchanged. Its required CI checks passed on
+Windows, macOS, and Linux. The WSL executor integration remains a separately
+tracked failure, not a pilot result.
 
 ## Comparison and budgets
 
@@ -101,14 +104,17 @@ support statistical claims.
 ## Readiness and validation
 
 The required pinned Codex CLI is `0.171.0` with supported ChatGPT sign-in. The
-currently observed CLI `0.178.0` does not satisfy that requirement. Verify
-readiness without a model turn and without copying credentials. The fixture
-manifest now pins public image
+global CLI is `0.178.0`, but the exact package was checked without a model turn
+using `npm exec --yes --package=@openai/codex@0.171.0 -- codex --version` and
+`... codex login status`; it reported `codex-cli 0.171.0` and `Logged in using
+ChatGPT`. The pilot must invoke that exact package version rather than the
+unqualified global binary. No credentials were copied. The fixture manifest
+pins public image
 `docker.io/library/golang:1.27.3-bookworm@sha256:025eefc1e8dbe63201734a72aaa0a55d7a077f2d8410432f8ae2f3e939f32871`
 for `linux/amd64`. Docker pulled that exact registry digest; a network-disabled,
 read-only worker probe observed Go `1.27.3` and Git `2.39.5`, and the fixture's
-Go tests passed in that image. No pilot model turn or task worker has run for
-this plan.
+tests passed in that image. No pilot model turn or task worker has run for this
+plan.
 
 Before enabling the manifest, recheck the selected repository's protected
 base, allowed paths, independent test command, task/PR capacity, active leases,
@@ -118,3 +124,69 @@ starting. If any identity or capacity changes, stop and reselect before a run.
 MVP-15 remains incomplete until the three-task paired pilot, required artifact
 redaction, actual maintainer review, and remaining acceptance evidence are
 recorded.
+
+## Pre-run freeze record
+
+This is a preparation record, not a pilot result or an authorization to start.
+The final public setup merge is the immutable base for all six independent
+branches:
+
+| Item | Frozen identity |
+| --- | --- |
+| Public repository | `SkinyFlash/altruforge-mvp15-quality-pilot` |
+| Setup/base commit | `aee47db067da3115c939805d9478fb94dbd43640` |
+| Runtime integration | Altruforge PR #69 merge `926c072ab8160dd7f9b0aa5563e51291fca007be` |
+| CI bootstrap | Public PR #5 merge `d024f198cf0455ae6066413d5da7be7f5d925392` |
+| Setup CI evidence | Run `50825363954`, setup head `6323c83f6105fb1b02e9d1cec00df1b584816efa`, passed |
+| Worker image | `docker.io/library/golang:1.27.3-bookworm@sha256:025eefc1e8dbe63201734a72aaa0a55d7a077f2d8410432f8ae2f3e939f32871`, `linux/amd64` |
+| Agent CLI | Codex `0.171.0`, invoked via exact npm package; ChatGPT login status passed without a model turn |
+| Preparation host | Linux/x86_64, kernel `7.3.9-arch1-1`, Go `go1.27.5-X:nodwarf5`, Docker client/server `29.10.2` / `29.10.2`; recheck at launch |
+
+### Frozen tasks and branch order
+
+Each treatment starts from the same base commit in a clean, separate worktree.
+Pair order is public issue #2, then #3, then #4. Treatment order is balanced
+across pairs:
+
+| Execution order | Pair | Public issue | Task | Treatment |
+| ---: | ---: | ---: | --- | --- |
+| 1 | 1 | #2 | Unicode-safe rune truncation | Altruforge-assisted |
+| 2 | 1 | #2 | Unicode-safe rune truncation | Direct Codex |
+| 3 | 2 | #3 | Unicode whitespace normalization | Direct Codex |
+| 4 | 2 | #3 | Unicode whitespace normalization | Altruforge-assisted |
+| 5 | 3 | #4 | Bounded page-range parsing | Altruforge-assisted |
+| 6 | 3 | #4 | Bounded page-range parsing | Direct Codex |
+
+The task-to-source mapping is fixed as follows:
+
+| Issue | Allowed production source file | Required behavior |
+| --- | --- | --- |
+| #2 | `pilot/src/truncate_runes.go` | Implement Unicode-code-point-safe `TruncateRunes` |
+| #3 | `pilot/src/normalize_whitespace.go` | Implement Unicode-aware whitespace normalization |
+| #4 | `pilot/src/parse_page_range.go` | Implement ordered bounded page-range parsing |
+
+Recheck immediately before start that each issue is still open and
+`pilot-ready`, has no active lease/run marker or existing harness PR, and still
+matches its frozen acceptance criteria. If any identity or eligibility changed,
+stop and revise this record before either treatment. The final model name and
+Codex configuration are not fully verified by this record: local Codex config
+currently reports model `gpt-6-luna` and `model_reasoning_effort = "medium"`,
+but no model turn was made. Confirm that this exact model/config is supported
+with ChatGPT sign-in and freeze it before execution; use the same settings for
+both treatments.
+
+### Frozen budget
+
+Each of the six branches has one inclusive 300-second budget for implementation,
+acceptance checks, and review. The series ceiling is exactly `6 × 300 = 1,800`
+seconds. No retry, extra implementation attempt, or review-time extension is
+allowed. Setup time is measured separately. Orchestration overhead is reported
+separately but remains inside each branch's 300-second wall-clock budget. An
+infrastructure failure is recorded as a failed/blocked branch; do not rerun
+outside the six-branch ceiling.
+
+Do not begin until the disabled manifest is explicitly enabled through reviewed
+maintainer action and the coordinator protocol can create the authoritative
+lease state. Never create that state manually. Record protocol-issued run IDs,
+leases, immutable branch revisions, and actual task start/end timestamps in the
+results addendum after (not before) a real run.
