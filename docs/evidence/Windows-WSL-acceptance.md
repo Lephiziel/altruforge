@@ -820,6 +820,11 @@ The read-only GitHub Actions runner inventory on 2026-12-21 returned
 `WINDOWS-ALTRUFORGE` (`self-hosted`, `Windows`, `X64`, `altruforge-live`) with
 status `offline`. Therefore the request 08 workflow was not dispatched. The
 hosted Windows CI result is not a substitute for this named native runner.
+Separately, [PR #66 hosted Windows executor job](https://github.com/Lephiziel/altruforge/actions/runs/50752797784/job/156613339164)
+failed: the adapter's Docker version query timed out after 30.009 seconds
+while starting the WSL Docker CLI; the bounded direct WSL Docker diagnostic
+then exited 0. This remains a hosted adapter timeout, not passing native-runner
+evidence or a reason to weaken isolation.
 
 ### Remaining live-request preparation
 
