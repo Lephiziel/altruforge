@@ -432,6 +432,7 @@ func live(r *report, private string) {
 			r.State = result.Details.State
 		}
 	}
+	projectCurrentFailedRun(r, private)
 	for _, line := range strings.Split(stderr, "\n") {
 		if strings.HasPrefix(line, "Progress: ") {
 			r.Progress = append(r.Progress, redact(line))

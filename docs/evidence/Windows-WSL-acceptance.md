@@ -733,7 +733,12 @@ instructed to assess correctness, security, scope, and actual local checks
 without requiring a Draft PR, upstream checks, or final handoff prematurely.
 Later-stage requirements remain mandatory and must be reported as not assessed.
 The trusted publisher still independently validates PR identity, immutable
-result, and retry reconciliation. See [the updated normative contract](../../spec/verification.md).
+result, and retry reconciliation. Every live request also reruns the native
+pinned-base/policy equality check and non-publishing GitHub API controls before
+task execution. Failed one-attempt verification state is projected into the
+same public report through a read-only, allowlisted SQLite query; it excludes
+raw provider conversations, account data, private paths, and arbitrary
+checkpoint fields. See [the updated normative contract](../../spec/verification.md).
 
 Inspection 06 was retrieved from the original artifact, not reconstructed:
 source `ef2ec91a8a785a0bcf7bd977e692665d5580f971`, Actions run
