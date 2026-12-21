@@ -1,0 +1,30 @@
+{
+  "schema_version": "0.1",
+  "source_sha": "5ed1f9864c38595ed7045036b858a6fc5ce7024d",
+  "workflow_run": 50726034973,
+  "workflow_job": 156529038500,
+  "artifact_id": 17406647541,
+  "artifact_name": "windows-acceptance-windows-wsl-live-20261221-07-1",
+  "artifact_zip_sha256": "e06eadbe0f81d5522f71c0879d671d638dc2ff59d928b6f803c8b76351315fb5",
+  "report_sha256": "066563d1886ea571e223f4d50f458e670adf8791cf61418b7c276804054127c3",
+  "verification": "Downloaded the original artifact with gh run download and independently fetched the artifact ZIP with the GitHub API. Recomputed the ZIP SHA-256 and confirmed it matches GitHub's artifact digest. Extracted report.json SHA-256 also recorded. Independently checked request values, policy digest, one-attempt run identity, exact Draft PR base/head/task/run markers, single matching PR, and coordinator publication identity.",
+  "report_copy_method": "Exact report.json bytes extracted from original artifact ZIP; no reconstruction.",
+  "draft_pull_request": {
+    "number": 7,
+    "url": "https://github.com/SkinyFlash/test/pull/7",
+    "state": "open",
+    "draft": true,
+    "base_commit": "6bbd113b14286c49027edae4211e44d52345c049",
+    "result_commit": "3068fc4f1b0b9bdddc896c3d63cb8e7cf816f610",
+    "matching_pull_requests_for_run": 1,
+    "upstream_checks": "not yet reported"
+  },
+  "coordinator": {
+    "ref": "refs/heads/altruforge/leases",
+    "ref_sha": "c168b17b685d86fae03f10a10e126dbe84cedcda",
+    "lease_generation": 4,
+    "active_lease": false,
+    "active_reservation": false,
+    "published_pull_request": 7
+  }
+}
