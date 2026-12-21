@@ -243,7 +243,8 @@ func acceptance(r *report, private string) {
 	// Host-level opt-ins must not turn a preflight Go suite into model turns,
 	// publication tests or coordinator writes outside the frozen live request.
 	for _, key := range []string{"ALTRUFORGE_CODEX_LIVE", "ALTRUFORGE_LIVE_CODEX_REVIEW", "ALTRUFORGE_PUBLISH_LIVE",
-		"ALTRUFORGE_GITHUB_CAS_TEST", "ALTRUFORGE_GH_API_INTEGRATION", "ALTRUFORGE_GITHUB_TASK_SOURCE_TEST"} {
+		"ALTRUFORGE_GITHUB_CAS_TEST", "ALTRUFORGE_GH_API_INTEGRATION", "ALTRUFORGE_GITHUB_TASK_SOURCE_TEST",
+		"ALTRUFORGE_ACCEPTANCE_NO_WORK_ONLY"} {
 		_ = os.Unsetenv(key)
 	}
 	if r.Request.Phase == "no_work" {
@@ -422,6 +423,7 @@ func noWork(r *report, private string) {
 
 	config := filepath.Join(private, "controller-state")
 	_ = os.Setenv("XDG_CONFIG_HOME", config)
+	_ = os.Setenv("ALTRUFORGE_ACCEPTANCE_NO_WORK_ONLY", "1")
 	out, stderr, code := execute(r, "production CLI no-work run without TTY", time.Duration(r.Request.Duration+120)*time.Second,
 		false, "altruforge", "run", r.Request.Repository,
 		fmt.Sprintf("--max-duration=%ds", r.Request.Duration), "--max-attempts=1", "--json")

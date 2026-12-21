@@ -455,6 +455,28 @@ func TestNoWorkIsRecordedWithoutInventingTask(t *testing.T) {
 	}
 }
 
+func TestNoWorkOnlyFailsClosedBeforeRankingOrClaim(t *testing.T) {
+	db, journal, runID := setupSelectingRun(t)
+	ranker := &fixtureRanker{selected: "github:owner/repo#1"}
+	backend := newTaskMemoryBackend(time.Now())
+	selector := Selector{
+		Source:  &fixtureSource{pulls: map[string]bool{}, issues: []Candidate{testCandidate(1, "open", "eligible", time.Now(), "agent-ready")}},
+		Backend: backend, Journal: journal, Ranker: ranker, NoWorkOnly: true,
+	}
+	result, err := selector.Select(context.Background(), testRequest(runID, testPolicy("agent_ranked")))
+	if !errors.Is(err, ErrUnexpectedEligibleTask) || result.NoWork || len(ranker.seen) != 0 {
+		t.Fatalf("no-work guard did not fail before ranking: result=%+v err=%v ranked=%d", result, err, len(ranker.seen))
+	}
+	effects, err := db.SideEffects(context.Background(), runID)
+	if err != nil || len(effects) != 0 {
+		t.Fatalf("no-work guard recorded claim/ranking side effects: effects=%+v err=%v", effects, err)
+	}
+	state, _, _, err := backend.Read(context.Background())
+	if err != nil || len(state.Leases) != 0 || len(state.Reservations) != 0 {
+		t.Fatalf("no-work guard changed lease state: state=%+v err=%v", state, err)
+	}
+}
+
 func TestAgentRankingIsBoundedToEligibleCandidates(t *testing.T) {
 	ctx := context.Background()
 	base := time.Now()
