@@ -756,6 +756,8 @@ confirmed expiry. The exact trusted maintainer command was processed by
 [coordinator run 50721299123](https://github.com/SkinyFlash/test/actions/runs/50721299123),
 job `156513946815`, success. Active lease/reservation are now absent; no
 coordinator file was edited directly. PR #5 remains closed and unchanged.
+The authoritative post-reconcile coordinator ref is
+`5d58b999657b6d37fc12cbb16355168175c36e83`.
 PR #6 remains open, draft, unmerged, at head
 `d914134e438b5af6572f375ad4bb3a61832c4e76`, for run
 `run_b0de8cdafb6c47babbd6a7743ac66e06`. The safe projection is

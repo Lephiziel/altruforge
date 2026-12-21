@@ -38,6 +38,7 @@
     "url": "https://github.com/SkinyFlash/test/actions/runs/50721299123"
   },
   "after": {
+    "coordinator_state_commit": "5d58b999657b6d37fc12cbb16355168175c36e83",
     "active_leases": 0,
     "reservations": 0,
     "published_pr_6_unchanged": true,
