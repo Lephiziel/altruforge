@@ -44,6 +44,7 @@ execution:
   cpus: 2
   memory_mb: 4096
 checks:
+# The runtime supplies ALTRUFORGE_TASK_ID from the trusted selected-task record.
 - id: tests
   argv:
   - go
