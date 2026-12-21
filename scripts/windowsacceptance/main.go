@@ -14,13 +14,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Lephiziel/altruforge/internal/coordinator"
 	"github.com/Lephiziel/altruforge/internal/manifest"
+	"github.com/Lephiziel/altruforge/internal/store"
 	"github.com/Lephiziel/altruforge/internal/workspace"
 )
 
@@ -63,6 +68,9 @@ type report struct {
 	CLIError            string                         `json:"cli_error_category,omitempty"`
 	NativePolicy        string                         `json:"native_policy_digest,omitempty"`
 	VerificationFailure *verificationFailureProjection `json:"verification_failure,omitempty"`
+	NoWorkFixture       *noWorkSnapshot                `json:"no_work_fixture,omitempty"`
+	NoWorkEvents        []string                       `json:"no_work_event_types,omitempty"`
+	NoWorkSideEffects   int                            `json:"no_work_side_effects,omitempty"`
 }
 
 type capture struct {
@@ -71,6 +79,24 @@ type capture struct {
 	hash   io.Writer
 	digest interface{ Sum([]byte) []byte }
 	limit  int
+}
+
+const noWorkCoordinatorSHA = "c168b17b685d86fae03f10a10e126dbe84cedcda"
+
+type noWorkPull struct {
+	Number  int    `json:"number"`
+	State   string `json:"state"`
+	Draft   bool   `json:"draft"`
+	BaseSHA string `json:"base_sha"`
+	HeadSHA string `json:"head_sha"`
+	Body    string `json:"body"`
+}
+
+type noWorkSnapshot struct {
+	MainSHA        string       `json:"main_sha"`
+	CoordinatorSHA string       `json:"coordinator_sha"`
+	EligibleIssues []int        `json:"open_agent_ready_issues"`
+	PullRequests   []noWorkPull `json:"tracked_pull_requests"`
 }
 
 func newCapture() *capture { h := sha256.New(); return &capture{hash: h, digest: h, limit: 64 << 10} }
@@ -159,8 +185,9 @@ func execute(r *report, name string, timeout time.Duration, public bool, binary 
 
 func validRequest(q request) bool {
 	return regexp.MustCompile(`^windows-[a-z0-9-]{1,60}$`).MatchString(q.ID) &&
-		(q.Phase == "preflight" || q.Phase == "live" || q.Phase == "inspect") && q.Repository == "SkinyFlash/test" &&
+		(q.Phase == "preflight" || q.Phase == "live" || q.Phase == "inspect" || q.Phase == "no_work") && q.Repository == "SkinyFlash/test" &&
 		q.Duration > 0 && q.Duration <= 1200 && q.Attempts == 1 && q.Issue >= 0 && (q.Phase != "live" || q.Issue > 0) &&
+		(q.Phase != "no_work" || (q.ID == "windows-no-work-20261221-08" && q.Issue == 0 && q.Duration <= 120)) &&
 		(q.Phase != "inspect" || ((q.ID == "windows-wsl-inspect-20261220-04" || q.ID == "windows-wsl-inspect-20261220-06") && q.Issue == 4))
 }
 func trustedEnvironment() bool {
@@ -218,6 +245,10 @@ func acceptance(r *report, private string) {
 	for _, key := range []string{"ALTRUFORGE_CODEX_LIVE", "ALTRUFORGE_LIVE_CODEX_REVIEW", "ALTRUFORGE_PUBLISH_LIVE",
 		"ALTRUFORGE_GITHUB_CAS_TEST", "ALTRUFORGE_GH_API_INTEGRATION", "ALTRUFORGE_GITHUB_TASK_SOURCE_TEST"} {
 		_ = os.Unsetenv(key)
+	}
+	if r.Request.Phase == "no_work" {
+		noWork(r, private)
+		return
 	}
 	_ = os.Setenv("ALTRUFORGE_DOCKER_WSL_DEBUG", "1")
 	for _, tool := range []struct {
@@ -353,6 +384,264 @@ func acceptance(r *report, private string) {
 		return
 	}
 	live(r, private)
+}
+
+// noWork exercises the production selector against a frozen empty eligible
+// queue. The preflight proves that issues #1 and #4 are excluded by their exact
+// tracked publications; the CLI then performs its own discovery and persists
+// no_work. No ranker, claim, worker, implementation, or publisher is invoked.
+func noWork(r *report, private string) {
+	if !noWorkFixtureIdentity(r) {
+		return
+	}
+	before, ok := readNoWorkSnapshot(r)
+	if !ok {
+		return
+	}
+	r.NoWorkFixture = &before
+	r.Capabilities["no_work_fixture_identity_verified"] = true
+
+	receipts := filepath.Join(os.Getenv("LOCALAPPDATA"), "Altruforge", "acceptance-receipts")
+	if err := os.MkdirAll(receipts, 0700); err != nil {
+		r.Blockers = append(r.Blockers, "no-work receipt directory unavailable")
+		return
+	}
+	receipt, err := os.OpenFile(filepath.Join(receipts, r.Request.ID+".json"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		r.Blockers = append(r.Blockers, "no-work request already spent or receipt unavailable")
+		return
+	}
+	writeErr := json.NewEncoder(receipt).Encode(map[string]string{"source_sha": r.Source, "workflow_run": r.URL})
+	syncErr := receipt.Sync()
+	closeErr := receipt.Close()
+	if writeErr != nil || syncErr != nil || closeErr != nil {
+		r.Blockers = append(r.Blockers, "no-work receipt could not be durably recorded; request remains spent")
+		return
+	}
+	r.Capabilities["no_work_request_receipt_claimed"] = true
+
+	config := filepath.Join(private, "controller-state")
+	_ = os.Setenv("XDG_CONFIG_HOME", config)
+	out, stderr, code := execute(r, "production CLI no-work run without TTY", time.Duration(r.Request.Duration+120)*time.Second,
+		false, "altruforge", "run", r.Request.Repository,
+		fmt.Sprintf("--max-duration=%ds", r.Request.Duration), "--max-attempts=1", "--json")
+	var result struct {
+		Error struct {
+			Code int `json:"code"`
+		} `json:"error"`
+		Details struct {
+			RunID  string `json:"run_id"`
+			State  string `json:"state"`
+			Reason string `json:"reason"`
+		} `json:"details"`
+	}
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		r.Blockers = append(r.Blockers, "production CLI did not return structured no-work JSON")
+		return
+	}
+	r.RunID, r.State = result.Details.RunID, result.Details.State
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.HasPrefix(line, "Progress: ") {
+			r.Progress = append(r.Progress, redact(line))
+		}
+	}
+	if code != 3 || result.Error.Code != 3 || result.Details.State != "no_work" ||
+		result.Details.Reason != "no_work" || !regexp.MustCompile(`^run_[a-f0-9]{32}$`).MatchString(r.RunID) ||
+		!containsProgress(r.Progress, "Progress: No eligible work was found.") ||
+		containsProgressPrefix(r.Progress, "Progress: Selected task") ||
+		containsProgress(r.Progress, "Progress: Implementation started.") {
+		r.Blockers = append(r.Blockers, "production CLI did not exit 3 with a durable no_work result and no worker progress")
+		return
+	}
+
+	statusOut, _, statusCode := execute(r, "persisted no-work status for the same run", 30*time.Second, true,
+		"altruforge", "status", r.RunID, "--json")
+	var status struct {
+		Runs []struct {
+			RunID       string `json:"run_id"`
+			State       string `json:"state"`
+			Attempts    int    `json:"attempts"`
+			MaxAttempts int    `json:"max_attempts"`
+		} `json:"runs"`
+	}
+	if statusCode != 0 || json.Unmarshal([]byte(statusOut), &status) != nil || len(status.Runs) != 1 ||
+		status.Runs[0].RunID != r.RunID || status.Runs[0].State != "no_work" ||
+		status.Runs[0].Attempts != 0 || status.Runs[0].MaxAttempts != 1 {
+		r.Blockers = append(r.Blockers, "persisted status does not confirm the same no_work run with zero attempts")
+		return
+	}
+
+	if !verifyNoWorkJournal(r, config, r.RunID) {
+		return
+	}
+	out, _, code = execute(r, "scan all pull requests for this run marker", 30*time.Second, true,
+		"gh", "api", "--paginate", "repos/SkinyFlash/test/pulls?state=all&per_page=100",
+		"--jq", fmt.Sprintf(`[.[] | select(.body | contains("<!-- altruforge-run:%s -->")) | .number]`, r.RunID))
+	if code != 0 || strings.TrimSpace(out) != "[]" {
+		r.Blockers = append(r.Blockers, "a pull request matching the no-work run was found or could not be ruled out")
+		return
+	}
+	after, ok := readNoWorkSnapshot(r)
+	if !ok {
+		return
+	}
+	r.NoWorkFixture = &after
+	if !reflect.DeepEqual(before, after) {
+		r.Blockers = append(r.Blockers, "eligible-task, publication, base, or coordinator identity changed during no-work run")
+		return
+	}
+	r.Capabilities["no_work_persisted_same_run_id"] = true
+	r.Capabilities["no_work_zero_attempts"] = true
+	r.Capabilities["no_ranking_claim_implementation_or_publication"] = true
+	r.Live = "native_no_eligible_work_confirmed"
+}
+
+func noWorkFixtureIdentity(r *report) bool {
+	out, _, code := execute(r, "verify supported GitHub account", 30*time.Second, true,
+		"gh", "api", "user", "--jq", ".login")
+	if code != 0 || strings.TrimSpace(out) != "Lephiziel" {
+		r.Blockers = append(r.Blockers, "expected contributor GitHub account is not signed in")
+		return false
+	}
+	return true
+}
+
+func readNoWorkSnapshot(r *report) (noWorkSnapshot, bool) {
+	fail := func(reason string) (noWorkSnapshot, bool) {
+		r.Blockers = append(r.Blockers, reason)
+		return noWorkSnapshot{}, false
+	}
+	var snapshot noWorkSnapshot
+	out, _, code := execute(r, "verify frozen target main", 30*time.Second, true,
+		"gh", "api", "repos/SkinyFlash/test/branches/main", "--jq", ".commit.sha")
+	if code != 0 || strings.TrimSpace(out) != "6bbd113b14286c49027edae4211e44d52345c049" {
+		return fail("target main no longer matches the frozen fixture base")
+	}
+	snapshot.MainSHA = strings.TrimSpace(out)
+
+	out, _, code = execute(r, "enumerate open agent-ready issues", 30*time.Second, true,
+		"gh", "api", "--paginate", "repos/SkinyFlash/test/issues?state=open&labels=agent-ready&per_page=100",
+		"--jq", ".[] | select(has(\"pull_request\")|not) | .number")
+	if code == 0 {
+		for _, field := range strings.Fields(out) {
+			number, parseErr := strconv.Atoi(field)
+			if parseErr != nil {
+				return fail("open agent-ready issue inventory was malformed")
+			}
+			snapshot.EligibleIssues = append(snapshot.EligibleIssues, number)
+		}
+		sort.Ints(snapshot.EligibleIssues)
+	}
+	if code != 0 ||
+		!reflect.DeepEqual(snapshot.EligibleIssues, []int{1, 4}) {
+		return fail("open agent-ready issue inventory changed or could not be read")
+	}
+
+	for _, number := range []int{6, 7} {
+		out, _, code = execute(r, fmt.Sprintf("verify exact existing Draft PR #%d", number), 30*time.Second, true,
+			"gh", "api", fmt.Sprintf("repos/SkinyFlash/test/pulls/%d", number),
+			"--jq", "{number,state,draft,base_sha:.base.sha,head_sha:.head.sha,body:.body}")
+		var pull noWorkPull
+		if code != 0 || json.Unmarshal([]byte(out), &pull) != nil ||
+			pull.Number != number || pull.State != "open" || !pull.Draft ||
+			pull.BaseSHA != "6bbd113b14286c49027edae4211e44d52345c049" {
+			return fail(fmt.Sprintf("existing Draft PR #%d identity changed or could not be read", number))
+		}
+		expectedIssue, expectedRun, expectedHead := 1, "run_b0de8cdafb6c47babbd6a7743ac66e06", "d914134e438b5af6572f375ad4bb3a61832c4e76"
+		if number == 7 {
+			expectedIssue, expectedRun, expectedHead = 4, "run_e87316dfa02b4efab0dad40dc5986391", "3068fc4f1b0b9bdddc896c3d63cb8e7cf816f610"
+		}
+		if pull.HeadSHA != expectedHead ||
+			!strings.Contains(pull.Body, "<!-- altruforge-run:"+expectedRun+" -->") ||
+			!strings.Contains(pull.Body, fmt.Sprintf("<!-- altruforge-task:github:SkinyFlash/test#%d -->", expectedIssue)) {
+			return fail(fmt.Sprintf("existing Draft PR #%d does not match the frozen task/run/result identity", number))
+		}
+		snapshot.PullRequests = append(snapshot.PullRequests, pull)
+	}
+
+	backend := &coordinator.GitHubBackend{Owner: "SkinyFlash", Repository: "test"}
+	state, sha, _, err := backend.Read(context.Background())
+	if err != nil {
+		return fail("authoritative coordinator state could not be read")
+	}
+	if sha != noWorkCoordinatorSHA || len(state.Leases) != 0 || len(state.Reservations) != 0 ||
+		len(state.Published) != 2 ||
+		!matchesNoWorkPublication(state.Published[6], 1, "run_b0de8cdafb6c47babbd6a7743ac66e06", "d914134e438b5af6572f375ad4bb3a61832c4e76") ||
+		!matchesNoWorkPublication(state.Published[7], 4, "run_e87316dfa02b4efab0dad40dc5986391", "3068fc4f1b0b9bdddc896c3d63cb8e7cf816f610") {
+		return fail("authoritative coordinator identity changed or contains unexpected active/publication state")
+	}
+	snapshot.CoordinatorSHA = sha
+	return snapshot, true
+}
+
+func matchesNoWorkPublication(pull coordinator.PullRequest, issue int, runID, resultSHA string) bool {
+	pr := 6
+	if issue == 4 {
+		pr = 7
+	}
+	return pull.Number == pr && pull.TaskID == fmt.Sprintf("github:SkinyFlash/test#%d", issue) &&
+		pull.RunID == runID && pull.ResultCommit == resultSHA
+}
+
+func verifyNoWorkJournal(r *report, config, runID string) bool {
+	db, err := store.Open(filepath.Join(config, "altruforge", "runs.sqlite"))
+	if err != nil {
+		r.Blockers = append(r.Blockers, "no-work local run journal could not be opened")
+		return false
+	}
+	defer db.Close()
+	ctx := context.Background()
+	run, err := db.Get(ctx, runID)
+	if err != nil || run.State != store.NoWork || run.Attempts != 0 || run.MaxAttempts != 1 {
+		r.Blockers = append(r.Blockers, "no-work local run journal does not match persisted status")
+		return false
+	}
+	events, err := db.Events(ctx, runID, 0)
+	if err != nil {
+		r.Blockers = append(r.Blockers, "no-work local events could not be read")
+		return false
+	}
+	foundNoWork := false
+	for _, event := range events {
+		r.NoWorkEvents = append(r.NoWorkEvents, event.Type)
+		if event.Type == "task.selected" || strings.Contains(event.Type, "claim") ||
+			strings.Contains(event.Type, "implementation") || strings.Contains(event.Type, "publication") {
+			r.Blockers = append(r.Blockers, "no-work journal unexpectedly records selection, claim, implementation, or publication")
+			return false
+		}
+		if event.Type == "run.state_changed" && strings.Contains(string(event.Data), `"state":"no_work"`) {
+			foundNoWork = true
+		}
+	}
+	effects, err := db.SideEffects(ctx, runID)
+	if err != nil {
+		r.Blockers = append(r.Blockers, "no-work side effects could not be read")
+		return false
+	}
+	r.NoWorkSideEffects = len(effects)
+	if len(effects) != 0 || !foundNoWork {
+		r.Blockers = append(r.Blockers, "no-work journal contains side effects or lacks its durable no_work event")
+		return false
+	}
+	return true
+}
+
+func containsProgress(lines []string, value string) bool {
+	for _, line := range lines {
+		if line == value {
+			return true
+		}
+	}
+	return false
+}
+
+func containsProgressPrefix(lines []string, prefix string) bool {
+	for _, line := range lines {
+		if strings.HasPrefix(line, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func inspectNativePinnedPolicy(
