@@ -450,7 +450,7 @@ func (v runtimeVerifier) Verify(ctx context.Context, prepared orchestrator.Prepa
 		PolicySHA: prepared.Policy,
 		Policy:    data.Policy.Manifest.Policy,
 		Checks:    data.Policy.Manifest.Checks,
-		Runner:    verify.ExecutorRunner{Executor: v.Executor, Workspace: ws, Prepared: execution},
+		Runner:    verify.ExecutorRunner{Executor: v.Executor, Workspace: ws, Prepared: execution, TaskID: data.Scope.TaskID},
 		Source:    verify.GitWorkspace{Dir: prepared.Workspace, Base: prepared.Base},
 		Review:    codex.Reviewer{Agent: v.Agent, Store: v.Store, Budget: minDuration(budget/3, 5*time.Minute)},
 	}

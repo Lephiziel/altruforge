@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"os"
@@ -82,6 +83,85 @@ func TestFinalizeCandidateCreatesImmutableCommitFromRawWorkspace(t *testing.T) {
 	recovered, err := workspace.FinalizeCandidate(context.Background(), "run_0123456789abcdef0123456789abcdef")
 	if err != nil || recovered != candidate {
 		t.Fatalf("recovered candidate=%s err=%v; want same immutable commit %s", recovered, err, candidate)
+	}
+}
+
+func TestFinalizeCandidateOracleSelectionUsesImmutableTaskFileDiff(t *testing.T) {
+	tests := []struct {
+		name          string
+		taskFile      string
+		candidateFile string
+	}{
+		{name: "rune truncation", taskFile: "pilot/src/truncate_runes.go", candidateFile: "pilot/src/truncate_runes.go"},
+		{name: "whitespace normalization", taskFile: "pilot/src/normalize_whitespace.go", candidateFile: "pilot/src/normalize_whitespace.go"},
+		{name: "page range parsing", taskFile: "pilot/src/parse_page_range.go", candidateFile: "pilot/src/parse_page_range.go"},
+		{name: "unrelated pilot source", taskFile: "pilot/src/truncate_runes.go", candidateFile: "pilot/src/normalize_whitespace.go"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := t.TempDir()
+			gt(t, d, "init", "-q")
+			gt(t, d, "config", "user.email", "test@example.invalid")
+			gt(t, d, "config", "user.name", "test")
+			for _, name := range []string{
+				"pilot/src/truncate_runes.go",
+				"pilot/src/normalize_whitespace.go",
+				"pilot/src/parse_page_range.go",
+				".altruforge/pilot/oracles/frozen_test.go",
+			} {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(d, name)), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(d, name), []byte("base "+name+"\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gt(t, d, "add", "-A")
+			gt(t, d, "commit", "-qm", "base")
+			base := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD")))
+
+			oraclePath := filepath.Join(d, ".altruforge/pilot/oracles/frozen_test.go")
+			oracleBefore, err := os.ReadFile(oraclePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(d, filepath.FromSlash(tt.candidateFile))
+			candidateSource := []byte("candidate " + tt.candidateFile + "\n")
+			if err = os.WriteFile(target, candidateSource, 0600); err != nil {
+				t.Fatal(err)
+			}
+			workspace := GitWorkspace{Dir: d, Base: base}
+			candidate, err := workspace.FinalizeCandidate(context.Background(), "run_2123456789abcdef0123456789abcdef")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.TrimSpace(string(gt(t, d, "rev-parse", "HEAD"))); got != candidate {
+				t.Fatalf("HEAD=%s, candidate=%s", got, candidate)
+			}
+			if got := strings.TrimSpace(string(gt(t, d, "rev-parse", candidate+"^"))); got != base {
+				t.Fatalf("candidate parent=%s, want pinned base %s", got, base)
+			}
+
+			// A post-finalization working-tree diff is empty. Oracle selection
+			// must instead inspect the immutable candidate against its parent.
+			if got := strings.TrimSpace(string(gt(t, d, "diff", "--name-only", "HEAD", "--", "pilot/src"))); got != "" {
+				t.Fatalf("post-finalization working-tree diff unexpectedly reports %q", got)
+			}
+			changed := strings.Fields(string(gt(t, d, "diff", "--name-only", "HEAD^", "HEAD", "--", "pilot/src")))
+			if len(changed) != 1 || changed[0] != tt.candidateFile {
+				t.Fatalf("candidate source diff=%q, want only %q", changed, tt.candidateFile)
+			}
+			selected := len(changed) == 1 && changed[0] == tt.taskFile
+			if selected != (tt.taskFile == tt.candidateFile) {
+				t.Fatalf("candidate source %q selected task oracle for %q = %t", tt.candidateFile, tt.taskFile, selected)
+			}
+			if got, readErr := os.ReadFile(target); readErr != nil || !bytes.Equal(got, candidateSource) {
+				t.Fatalf("candidate source changed after finalization: content=%q err=%v", got, readErr)
+			}
+			if got, readErr := os.ReadFile(oraclePath); readErr != nil || !bytes.Equal(got, oracleBefore) {
+				t.Fatalf("protected oracle changed after finalization: content=%q err=%v", got, readErr)
+			}
+		})
 	}
 }
 

@@ -29,16 +29,31 @@ type ExecutorRunner struct {
 	Executor  executor.Executor
 	Workspace *executor.Workspace
 	Prepared  *executor.PreparedExecution
+	TaskID    string
 }
 
 func (r ExecutorRunner) Run(ctx context.Context, argv []string, d time.Duration) (int, bool, error) {
 	if r.Workspace == nil || r.Prepared == nil || d <= 0 {
 		return 0, false, errors.New("prepared executor and workspace are required")
 	}
+	env, err := taskIdentityEnvironment(r.TaskID)
+	if err != nil {
+		return 0, false, err
+	}
 	c, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
-	got, err := r.Executor.Run(c, r.Workspace, r.Prepared, argv, nil)
+	got, err := r.Executor.Run(c, r.Workspace, r.Prepared, argv, env)
 	return got.ExitCode, got.TimedOut || errors.Is(c.Err(), context.DeadlineExceeded), err
+}
+
+func taskIdentityEnvironment(taskID string) (map[string]string, error) {
+	if taskID == "" {
+		return nil, nil
+	}
+	if strings.ContainsAny(taskID, "\x00\r\n") || len(taskID) > 2048 {
+		return nil, errors.New("selected task identity is invalid")
+	}
+	return map[string]string{"ALTRUFORGE_TASK_ID": taskID}, nil
 }
 
 type ReviewInput struct {

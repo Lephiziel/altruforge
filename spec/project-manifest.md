@@ -30,7 +30,7 @@ Instruction paths refer only to files in the pinned repository. They cannot load
 
 The executor must support the declared platform, network policy, resources, and lifecycle. Resolve an image tag to an immutable digest before executing; persist digest and platform for resume.
 
-Check commands are argument arrays, not shell strings. They execute in the controlled environment. Required checks need exit code zero, no timeout, and complete result metadata.
+Check commands are argument arrays, not shell strings. They execute in the controlled environment. The trusted runtime supplies the persisted selected-task identity as `ALTRUFORGE_TASK_ID`; projects cannot derive this value from untrusted issue text or override it through manifest configuration. Required checks need exit code zero, no timeout, and complete result metadata.
 
 Independent review is required in the MVP and cannot override a failed required command. Project and contributor budgets combine by taking the stricter constraint.
 
