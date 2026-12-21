@@ -29,7 +29,7 @@ Read-only checks on the Linux/amd64 workbench on 2026-12-21 returned:
 | Check | Result |
 | --- | --- |
 | `go version` | `go1.27.5-X:nodwarf5 linux/amd64` |
-| `docker version --format '{{.Client.Version}}|{{.Server.Version}}'` | `29.10.2|29.10.2` |
+| `docker version --format '{{.Client.Version}}\|{{.Server.Version}}'` | `29.10.2\|29.10.2` |
 | `codex --version` | `codex-cli 0.178.0` |
 | `codex login status` | Logged in using ChatGPT |
 
