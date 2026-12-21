@@ -213,7 +213,11 @@ cannot grant a lease with its current pinned action reference.
 | Execution order | Pair/task/treatment | Result |
 | ---: | --- | --- |
 | 1 | Pair 1, issue #2, Altruforge-assisted | Failed before model invocation while awaiting the trusted coordinator claim |
-| 2–6 | Frozen remaining order | Not run; stopped because the pinned coordinator protocol is unavailable |
+| 2 | Pair 1, issue #2, Direct Codex | Not started; 0 seconds consumed |
+| 3 | Pair 2, issue #3, Direct Codex | Not started; 0 seconds consumed |
+| 4 | Pair 2, issue #3, Altruforge-assisted | Not started; 0 seconds consumed |
+| 5 | Pair 3, issue #4, Altruforge-assisted | Not started; 0 seconds consumed |
+| 6 | Pair 3, issue #4, Direct Codex | Not started; 0 seconds consumed |
 
 ### Branch 1: Altruforge-assisted issue #2
 
