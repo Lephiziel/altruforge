@@ -773,22 +773,40 @@ The next request is frozen in [live-plan-20261221.md](windows/live-plan-20261221
 and one implementation attempt. The earlier measured CLI wall times of
 60.416 and 163.964 seconds remain charged, giving a series maximum of
 1124.380 seconds. The frozen base/policy, exact acceptance criteria and native
-Windows-to-WSL route are unchanged. This request is pending protected-main
-review and required CI; no new model turn has run yet.
+Windows-to-WSL route were unchanged. After PR #64 merged to protected main at
+`5ed1f9864c38595ed7045036b858a6fc5ce7024d`, workflow
+[50726034973](https://github.com/Lephiziel/altruforge/actions/runs/50726034973)
+ran once on `WINDOWS-ALTRUFORGE`. Its authorize and Windows jobs passed.
+The exact report and independently verified artifact provenance are stored in
+[stand-live-20261221-07.json](windows/stand-live-20261221-07.json) and
+[stand-live-20261221-07.provenance.json](windows/stand-live-20261221-07.provenance.json).
+
+The report records the requested 900-second/one-attempt limit, exact pinned
+policy digest, no blockers, and run `run_e87316dfa02b4efab0dad40dc5986391`
+with one attempt and 137.443 seconds elapsed. The native Windows/WSL Docker
+executor integration and cancellation test passed in this run. Local
+verification passed, and exactly one Draft PR was created:
+[SkinyFlash/test#7](https://github.com/SkinyFlash/test/pull/7), based on
+`6bbd113b14286c49027edae4211e44d52345c049`, with result commit
+`3068fc4f1b0b9bdddc896c3d63cb8e7cf816f610`. Independent inspection confirmed
+that only `README.md` changed by one line and that the required marker occurs
+once. Coordinator generation 4 records the same run, lease, policy, and PR;
+the active lease and reservation are absent. PR #7 remains open as a Draft.
+Upstream checks and final maintainer review have not yet been assessed.
 
 ## Remaining gate matrix
 
 | Requirement | Existing evidence | Missing action | Result |
 | --- | --- | --- | --- |
-| No-TTY CLI JSON, exit codes and progress | Native Windows CLI evidence, captured `doctor --json`, process tests | Successful full run plus persisted same-run `status --json` on Windows | Open |
+| No-TTY CLI JSON, exit codes and progress | Native Windows live request and persisted same-run `status --json` | None for this bounded task-to-handoff path | Passed for this path |
 | No eligible tasks | Selector/no-work local tests | Controlled Windows no-work scenario with actual status | Open |
 | Quota pause/resume | Orchestrator/reviewer quota-resume tests | Real supported non-billed Windows provider quota/recovery observation | Open |
-| Active interruption and worker stop | Native process-tree tests and Windows Docker executor cancellation integration | Cancel a full live task and observe worker/process/container termination and durable state | Open |
+| Active interruption and worker stop | Native process-tree tests and Windows Docker executor cancellation integration passed in this live request | Cancel a full live task and observe durable interruption state | Partial |
 | Failure recovery | Store/orchestrator recovery tests and trusted coordinator reconciliation above | Restart/recover/resume a native Windows run without repeating implementation | Partial; application recovery open |
 | Provider interruption/recovery | Codex interruption/resume unit tests | Supported live Windows provider interruption and explicit resume within a fixed budget | Open |
-| Publication and lost response | Publisher tests/fixtures and live Linux PR #6 | Successful Windows live publication and immutable coordinator identity; a distinct safe lost-response observation if it can be induced without duplicate creation | Open |
-| Duplicate prevention | Publisher idempotency tests and current PR inventory | Search open and closed PRs after the new run using its stable marker | Pending |
-| Native sandbox/WSL prerequisites | Previous real host/child/WSL/Docker boundary probes | Fresh prerequisite rerun on protected live source before model execution | Previously passed; fresh run required |
+| Publication and lost response | Windows PR #7 and matching immutable coordinator identity | A distinct safe lost-response observation if it can be induced without duplicate creation | Partial; lost-response behavior open |
+| Duplicate prevention | Search of open and closed PRs found exactly one PR for run `run_e87316dfa02b4efab0dad40dc5986391` | None for this run | Passed for this run |
+| Native sandbox/WSL prerequisites | Fresh protected-main host/child/WSL/Docker and native policy probes in report 07 | None for this run | Passed for this run |
 | Hosted Windows Docker timeout, Issue #42 | Existing isolated issue evidence | Separate hosted-runner investigation | Open; not closed by self-hosted results |
 
 Unit tests and local fixtures are not live-host proof. A skipped upstream check
