@@ -2,14 +2,17 @@
 
 ## Status
 
-Preparation only. A separate owner-controlled private Go fixture now has a
-Draft setup PR, a disabled project manifest, three fresh labeled code-task
-issues, and pre-authored independent acceptance oracles. No task was claimed,
-no Codex turn was started, and no contribution PR was published. The maintainer
-must review and merge/enable the fixture before any run; the disabled manifest
-currently prevents work from starting. The earlier opt-in fixture with several
-open Draft outputs and previously assigned helper tasks was not reused. The
-public README-marker fixture is not a source-quality target.
+Preparation only. The private fixture remains private and is not the pilot
+target. A separate public upstream
+`SkinyFlash/altruforge-mvp15-quality-pilot` and contributor-owned fork
+`Lephiziel/altruforge-mvp15-quality-pilot` now exist. Draft setup PR #1 in the
+upstream proposes the disabled project manifest, independent oracles, and
+trusted coordinator workflow. Public task issues #2–#4 are labeled
+`pilot-ready`. No task was claimed, no Codex turn was started, no coordinator
+lease was created, and no contribution PR was published. Keep the manifest
+disabled until maintainers review the setup, task-identity binding, and real
+finalization integration regressions. The public README-marker fixture is not a
+source-quality target.
 
 ## Prospective task requirements
 
@@ -32,33 +35,55 @@ The three prepared task scopes are:
 | Unicode whitespace normalization | Implement `NormalizeWhitespace(text)` in one source file | ASCII/Unicode whitespace, trimming, collapse, and empty input |
 | Bounded page-range parsing | Implement `ParsePageRange(input)` in one source file | Single pages, inclusive ranges, whitespace, malformed/descending/duplicate/overlap cases, and numeric bounds |
 
-The three issue bodies and task IDs are frozen in the private fixture, while
-the disabled manifest and oracle files are in its setup PR for maintainer
-review. Each oracle is stored outside the allowed write paths and was
-smoke-tested against a temporary implementation in an isolated worktree. These
-smoke tests validate the oracle wiring only; they are not pilot results.
+The current issue-criterion-to-oracle mapping is:
+
+| Issue criterion | Independent oracle evidence |
+| --- | --- |
+| Truncate by Unicode code point without splitting UTF-8 | ASCII prefix and multibyte boundary cases |
+| Non-positive limit returns empty; short input stays intact | Negative, zero, empty, and limit-beyond-length cases |
+| Collapse Unicode whitespace to one ASCII space; trim edges | ASCII trim/collapse, Unicode whitespace, whitespace-only, and empty cases |
+| Preserve non-whitespace runes and order | Mixed ASCII/emoji preservation case |
+| Parse positive ASCII pages and inclusive ranges; preserve listed order | Single/range and `5,2-3,1` cases |
+| Trim Unicode whitespace around entries and endpoints | ASCII and Unicode whitespace cases |
+| Reject malformed/empty/zero/descending/duplicate/overlapping input | Empty, empty item/endpoint, malformed, signed, zero, descending, duplicate, overlap, and non-ASCII digit cases |
+| Enforce the page bound and bounded expansion | `10000`, rejected `10001`, and maximum valid `1-10000` expansion |
+| Return an error for invalid input | Every negative parser case asserts a non-nil error |
+| Modify only the assigned source file | Pending real finalize integration regression for candidate changed paths |
+
+The replacement issue mapping is private #2 → public #2 (rune truncation),
+private #3 → public #3 (whitespace normalization), and private #4 → public #4
+(page-range parsing). The matching numbers do not make the issues identical;
+the public issue bodies are frozen independently. Each oracle is stored outside
+the allowed write paths. Selection now uses the finalized candidate's
+first-parent diff, fixing the clean-working-tree failure, but trusted selected
+task identity is not yet bound. Integration regressions must use the real
+`verify.GitWorkspace.FinalizeCandidate` path for all three tasks, prove wrong
+task/source edits cannot select another oracle, and confirm candidate/oracle
+files remain unchanged before this plan is ready. Oracle smoke tests are wiring
+checks, not pilot results.
 
 ## Comparison and budgets
 
 Use paired runs from the same immutable base: each of the three tasks gets one
 harness-assisted attempt and one direct Codex attempt in a separate clean
-worktree. Randomize which treatment runs first per task. Keep the Codex CLI,
-model selection, sign-in mode, host, toolchain, acceptance commands, and
-time budget identical. Record exact versions and base/tool configuration.
+worktree. Freeze pair order before execution. Keep the Codex CLI, model,
+configuration, supported sign-in mode, host, toolchain, base, and acceptance
+commands identical. Record exact versions and revisions. Measure orchestration
+overhead separately; do not extend a task's budget to hide it.
 
 | Budget | Per execution | Series ceiling |
 | --- | ---: | ---: |
-| Implementation wall time | 300 seconds, one attempt, no automatic retry | 6 executions / 1,800 seconds |
-| Independent Codex review | 180 seconds, one fresh reviewer session per result | 6 reviews / 1,080 seconds |
-| Maintainer review | 15 minutes per result | 6 results / 90 minutes |
-| Setup | 30 minutes before freezing the base | 30 minutes |
+| Complete task/branch budget, including checks and review | 300 seconds, one implementation attempt, no retry | 6 branches / 1,800 seconds |
+| Setup | Separate, recorded before freezing the base | Not part of execution cap |
 
-These are caps, not targets. Do not fall back to API-key billing. If the
+The 300-second cap is inclusive: implementation, acceptance checks, and review
+must all fit within it. These are caps, not targets. Do not add hidden retries
+or separate review time/budget. Do not fall back to API-key billing. If the
 subscriber provider reports quota/auth interruption, capture the real
 observation and stop within the frozen budget; do not fabricate or induce
 quota exhaustion. A failed implementation remains a result and is not
-silently retried. Any infrastructure rerun must be separately recorded and
-must not exceed the same series ceiling.
+silently retried. Infrastructure failure is reported as a failed/blocked branch,
+not rerun outside the six-branch, 1,800-second ceiling.
 
 ## Measurements
 
@@ -73,10 +98,14 @@ support statistical claims.
 
 ## Readiness and validation
 
-Linux amd64 readiness probes previously observed Go `1.27.5-X:nodwarf5`,
-Docker `29.10.2`, Codex CLI `0.178.0`, and ChatGPT sign-in. These are
-availability observations only; no model turn or Docker worker has run for
-this plan.
+The required pinned Codex CLI is `0.171.0` with supported ChatGPT sign-in. The
+currently observed CLI `0.178.0` does not satisfy that requirement. Verify
+readiness without a model turn and without copying credentials. The fixture
+manifest pins image digest
+`sha256:5a0078de6b5bce207164a4930446271fca95c88fb8ffd14f8260aaa3154c704c`,
+observed locally as Go `1.27.3 linux/amd64`; its public distribution and
+reproducible provenance still need confirmation. No pilot model turn or Docker
+worker has run for this plan.
 
 Before enabling the manifest, recheck the selected repository's protected
 base, allowed paths, independent test command, task/PR capacity, active leases,

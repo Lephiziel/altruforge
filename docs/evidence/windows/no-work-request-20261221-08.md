@@ -1,7 +1,7 @@
 # Controlled native Windows no-work request 08
 
-Status: request and supervisor prepared; native protected-main execution has not
-run. This record is not a pass.
+Status: native protected-main no-work acceptance passed. The one frozen request
+completed; it was not rerun.
 
 ## Frozen request
 
@@ -45,18 +45,20 @@ claim, implementation, or publication.
 
 Protected-main workflow run
 [50759558174](https://github.com/Lephiziel/altruforge/actions/runs/50759558174)
-was triggered once after PR #66 merged. The `authorize` job passed, but its
-Windows job is still queued and has not run because the designated runner is
-offline. No second request or manual workflow dispatch was created. Until the
-native artifact is uploaded and independently checked, the no-eligible-tasks
-gate remains open.
+was triggered once after PR #66 merged. Both `authorize` and `windows`
+completed successfully on the designated native runner. The production CLI
+returned exit code 3 and persisted `state: no_work` with the same run ID
+`run_9d459abcb7f64eea9c5e196bc2001083`, zero attempts, and one allowed attempt.
+The paginated PR-marker scan returned an empty list. The report records no
+ranking, claim, implementation, publication, or blockers. Its local SHA-256 is
+`9204cb5eae1c60a3c79203f118b5812dafa2d011a2802a920d5c11b6e1627600`; the
+artifact is `windows-acceptance-windows-no-work-20261221-08-1`. The request's
+no-eligible-work gate is now satisfied. No second request or manual dispatch
+was created.
 
 ## Runner availability check
 
-On 2026-12-21, the read-only request
-`gh api repos/Lephiziel/altruforge/actions/runners` reported
-`WINDOWS-ALTRUFORGE` with labels `self-hosted`, `Windows`, `X64`,
-`altruforge-live` and status `offline`. The hosted Windows application CI is
-not a substitute for this designated native runner. No protected-main
-acceptance was assigned to the native job queue, but no Windows job started
-while the required runner was offline.
+The completed run records the designated runner as `WINDOWS-ALTRUFORGE`. The
+maintainer SSH alias for separate read-only host checks is `windows-dev`; these
+names are not interchangeable. This native run is distinct from hosted Windows
+application CI and is the required execution evidence.
