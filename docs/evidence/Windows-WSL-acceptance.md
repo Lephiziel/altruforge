@@ -799,7 +799,7 @@ Upstream checks and final maintainer review have not yet been assessed.
 | Requirement | Existing evidence | Missing action | Result |
 | --- | --- | --- | --- |
 | No-TTY CLI JSON, exit codes and progress | Native Windows live request and persisted same-run `status --json` | None for this bounded task-to-handoff path | Passed for this path |
-| No eligible tasks | Selector/no-work local tests | Controlled Windows no-work scenario with actual status | Open |
+| No eligible tasks | Selector/no-work local tests and current issue/PR/coordinator identity check | Protected-main request 08, introduced separately in [PR #66](https://github.com/Lephiziel/altruforge/pull/66), with actual status | Request prepared; named native runner offline, live result open |
 | Quota pause/resume | Orchestrator/reviewer quota-resume tests | Real supported non-billed Windows provider quota/recovery observation | Open |
 | Active interruption and worker stop | Native process-tree tests and Windows Docker executor cancellation integration passed in this live request | Cancel a full live task and observe durable interruption state | Partial |
 | Failure recovery | Store/orchestrator recovery tests and trusted coordinator reconciliation above | Restart/recover/resume a native Windows run without repeating implementation | Partial; application recovery open |
@@ -813,3 +813,32 @@ Unit tests and local fixtures are not live-host proof. A skipped upstream check
 is not a pass. The marker fixture proves only its specific Windows handoff, not
 quality across tasks, human maintainer acceptance, or full MVP-15 completion.
 The accepted Linux-first scope and macOS deferral remain unchanged.
+
+### Request 08 availability
+
+The read-only GitHub Actions runner inventory on 2026-12-21 returned
+`WINDOWS-ALTRUFORGE` (`self-hosted`, `Windows`, `X64`, `altruforge-live`) with
+status `offline`. Therefore the request 08 workflow was not dispatched. The
+hosted Windows CI result is not a substitute for this named native runner.
+
+### Remaining live-request preparation
+
+These are bounded request specifications, not executable requests: the current
+fixture has no eligible task and both project publication slots are occupied by
+PRs #6/#7. Do not assign frozen issue #4, issue #1, or mutate their PRs. Before
+freezing any request below, the maintainer must supply an opted-in disposable
+target with an eligible issue and available publication capacity; the
+designated Windows runner must also be online. Each eventual request must pin
+the target/base/policy/issue and use a new single-use ID.
+
+| Proposed ID | Scenario and hard budget | Required observation | Current disposition |
+| --- | --- | --- | --- |
+| `windows-interrupt-recovery-20261221-09` | One 900-second run, one implementation attempt; no automatic retry | Cancel only after a real implementation worker starts; verify worker/process/container termination, durable cancelled/paused status, restart, and explicit resume of the same run without a second implementation attempt | Not frozen: no task, no PR slot, runner offline |
+| `windows-provider-resume-20261221-10` | One run, 300 seconds total, one implementation attempt; no automatic retry or API-key fallback | Interrupt the supported Codex subscriber session during a real task and explicitly resume the same durable run within the total budget | Not frozen: no task, no PR slot, runner offline |
+| `windows-quota-observation-20261221-11` | One run, at most 120 seconds and one implementation attempt; no automatic retry | Record only a real provider quota response if one naturally occurs. Do not inject a fake provider response or intentionally exhaust quota. If the task completes or no quota is returned, the quota gate stays open | Not frozen: no task, no PR slot, runner offline |
+
+The existing live lost-response evidence is MVP-12's PR #5 scenario on Linux.
+Do not repeat it solely for coverage. A Windows-specific lost-response
+observation needs a separate disposable target/slot and an independently
+observable safe way to discard one successful response without creating a
+second PR; neither is currently available.
