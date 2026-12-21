@@ -149,6 +149,7 @@ same immutable public `main` base:
 | API-key billing | `OPENAI_API_KEY` absent; no API-key billing or credential override configured |
 | Preparation host | Linux/x86_64, kernel `7.3.9-arch1-1`, Go `go1.27.5-X:nodwarf5`, Docker client/server `29.10.2` / `29.10.2`; recheck at launch |
 | Issue snapshot | On 2026-12-21, #2–#4 were open and `pilot-ready`, unassigned, and had no comments; recheck each before use |
+| Coordinator workflow warning | PR-close events `50864606326` and `50872798016` ended `startup_failure` with no jobs. The `issue_comment` claim path remains unverified; do not treat these runs as leases or manually create lease state. |
 
 ### Frozen tasks and branch order
 
