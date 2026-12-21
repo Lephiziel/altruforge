@@ -34,7 +34,8 @@ Use [the handoff template](../agents/HANDOFF.md). All changes and reports must b
 
 ## Bounded continuation
 
-- Map each unchecked criterion to existing evidence and the exact missing observation. Reuse accepted MVP-12 lost-publication-response and MVP-13 Linux/process evidence where applicable; do not repeat it solely because a dependency was squash-merged.
+- [Linux-first evidence mapping and retrospective quality audit](../evidence/MVP-15-linux-mapping.md) maps each criterion to existing evidence and its exact missing observation. It reuses accepted MVP-12 lost-publication-response and MVP-13 Linux evidence instead of repeating them solely because a dependency was squash-merged.
+- [Linux contribution-quality pilot plan](../evidence/MVP-15-linux-pilot-plan.md) freezes the paired comparison design and series budgets, but execution remains blocked until a clean opted-in fixture and three available task/PR slots are confirmed.
 - Prepare and freeze the bounded task set, acceptance checks, comparison method, and per-run/series budgets before evaluating it. Record unsuccessful attempts and manual intervention. Do not infer patch quality from a README-marker fixture or a `go version` check.
 - Retain the remaining cancellation/recovery, quota/auth, lease, publication, credential-boundary, and maintainer-review requirements. Identify controlled failure fixtures explicitly; never relabel them as live platform evidence.
 - Continue preparation and the authorized Linux work without requiring Windows/macOS machines, account provisioning on unavailable hosts, VM repair, or hardware purchases. The platform scope change does not authorize new spending, API billing, or unlimited runs.
