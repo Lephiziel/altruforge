@@ -8,11 +8,12 @@ target. A separate public upstream
 `Lephiziel/altruforge-mvp15-quality-pilot` now exist. Draft setup PR #1 in the
 upstream proposes the disabled project manifest, independent oracles, and
 trusted coordinator workflow. Public task issues #2–#4 are labeled
-`pilot-ready`. No task was claimed, no Codex turn was started, no coordinator
-lease was created, and no contribution PR was published. Keep the manifest
-disabled until maintainers review the setup, task-identity binding, and real
-finalization integration regressions. The public README-marker fixture is not a
-source-quality target.
+`pilot-ready`. Altruforge PR #69 proposes trusted task-ID injection and real
+finalization/oracle integration regressions; its CI and review are pending. No
+task was claimed, no Codex turn was started, no coordinator lease was created,
+and no contribution PR was published. Keep the manifest disabled until
+maintainers review the setup and runtime fix. The public README-marker fixture
+is not a source-quality target.
 
 ## Prospective task requirements
 
@@ -48,19 +49,20 @@ The current issue-criterion-to-oracle mapping is:
 | Reject malformed/empty/zero/descending/duplicate/overlapping input | Empty, empty item/endpoint, malformed, signed, zero, descending, duplicate, overlap, and non-ASCII digit cases |
 | Enforce the page bound and bounded expansion | `10000`, rejected `10001`, and maximum valid `1-10000` expansion |
 | Return an error for invalid input | Every negative parser case asserts a non-nil error |
-| Modify only the assigned source file | Pending real finalize integration regression for candidate changed paths |
+| Modify only the assigned source file | Real-finalize integration rejects cross-task file changes and checks immutable candidate paths |
 
 The replacement issue mapping is private #2 → public #2 (rune truncation),
 private #3 → public #3 (whitespace normalization), and private #4 → public #4
 (page-range parsing). The matching numbers do not make the issues identical;
 the public issue bodies are frozen independently. Each oracle is stored outside
-the allowed write paths. Selection now uses the finalized candidate's
-first-parent diff, fixing the clean-working-tree failure, but trusted selected
-task identity is not yet bound. Integration regressions must use the real
-`verify.GitWorkspace.FinalizeCandidate` path for all three tasks, prove wrong
-task/source edits cannot select another oracle, and confirm candidate/oracle
-files remain unchanged before this plan is ready. Oracle smoke tests are wiring
-checks, not pilot results.
+the allowed write paths. The current fix uses the finalized candidate's
+first-parent diff and a trusted `ALTRUFORGE_TASK_ID` injected from the selected
+task checkpoint. PR #69 tests all three correct implementations, all three
+wrong implementations, and a cross-task source edit through the real
+`verify.GitWorkspace.FinalizeCandidate` path; each case checks that candidate
+and protected oracle files remain unchanged. The tests passed locally on Linux
+amd64, but PR checks and independent review remain pending. These are regression
+tests, not pilot results.
 
 ## Comparison and budgets
 
@@ -101,11 +103,12 @@ support statistical claims.
 The required pinned Codex CLI is `0.171.0` with supported ChatGPT sign-in. The
 currently observed CLI `0.178.0` does not satisfy that requirement. Verify
 readiness without a model turn and without copying credentials. The fixture
-manifest pins image digest
-`sha256:5a0078de6b5bce207164a4930446271fca95c88fb8ffd14f8260aaa3154c704c`,
-observed locally as Go `1.27.3 linux/amd64`; its public distribution and
-reproducible provenance still need confirmation. No pilot model turn or Docker
-worker has run for this plan.
+manifest now pins public image
+`docker.io/library/golang:1.27.3-bookworm@sha256:025eefc1e8dbe63201734a72aaa0a55d7a077f2d8410432f8ae2f3e939f32871`
+for `linux/amd64`. Docker pulled that exact registry digest; a network-disabled,
+read-only worker probe observed Go `1.27.3` and Git `2.39.5`, and the fixture's
+Go tests passed in that image. No pilot model turn or task worker has run for
+this plan.
 
 Before enabling the manifest, recheck the selected repository's protected
 base, allowed paths, independent test command, task/PR capacity, active leases,
