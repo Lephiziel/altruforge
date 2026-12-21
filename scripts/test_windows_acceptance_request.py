@@ -39,3 +39,31 @@ class TrustedRequestTests(unittest.TestCase):
         for change in (dict(id="windows-other-inspection"), dict(expected_issue=7)):
             with self.assertRaises(ValueError):
                 validate(dict(request, **change), self.env)
+
+    def test_no_work_request_is_bound_to_a_unique_short_empty_queue_run(self):
+        request = dict(
+            self.request,
+            id="windows-no-work-20261221-08",
+            phase="no_work",
+            max_duration_seconds=120,
+            expected_issue=0,
+        )
+        validate(request, self.env)
+        validate(request, dict(self.env, GITHUB_EVENT_NAME="workflow_dispatch"))
+        validate(request, dict(self.env, ALTRUFORGE_ACCEPTANCE_MODE="no_work"))
+        with self.assertRaises(ValueError):
+            validate(request, dict(self.env, ALTRUFORGE_ACCEPTANCE_MODE="standard"))
+        for change in (
+            dict(id="windows-wsl-live-20261221-07"),
+            dict(expected_issue=4),
+            dict(max_duration_seconds=121),
+            dict(max_attempts=2),
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate(dict(request, **change), self.env)
+
+    def test_workflow_modes_keep_request_paths_separate(self):
+        live = dict(self.request, id="windows-wsl-live-20261221-07", phase="live", expected_issue=4)
+        validate(live, dict(self.env, ALTRUFORGE_ACCEPTANCE_MODE="standard"))
+        with self.assertRaises(ValueError):
+            validate(live, dict(self.env, ALTRUFORGE_ACCEPTANCE_MODE="no_work"))

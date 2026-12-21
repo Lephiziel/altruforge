@@ -122,11 +122,12 @@ func (s runtimeSelector) Select(ctx context.Context, req orchestrator.SelectionR
 		Repository: input.Repository,
 	}
 	selector := task.Selector{
-		Source:  task.GitHubSource{Repository: input.Repository},
-		Backend: githubBackend,
-		Claimer: task.GitHubCommentClaimer{Repository: input.Repository, Backend: githubBackend},
-		Journal: s.Store,
-		Ranker:  ranker,
+		Source:     task.GitHubSource{Repository: input.Repository},
+		Backend:    githubBackend,
+		Claimer:    task.GitHubCommentClaimer{Repository: input.Repository, Backend: githubBackend},
+		Journal:    s.Store,
+		Ranker:     ranker,
+		NoWorkOnly: os.Getenv("ALTRUFORGE_ACCEPTANCE_NO_WORK_ONLY") == "1",
 	}
 	result, err := selector.Select(ctx, task.Request{
 		RunID:        req.RunID,

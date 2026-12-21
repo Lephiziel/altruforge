@@ -26,15 +26,16 @@ const (
 )
 
 var (
-	ErrRankingUnavailable   = errors.New("agent-ranked selection requires a ranking provider")
-	ErrRankingInvalid       = errors.New("ranker selected an issue outside the eligible candidate set")
-	ErrSelectionBudget      = errors.New("task selection claim budget exhausted")
-	criteriaHeading         = regexp.MustCompile(`(?i)^#{1,6}\s+acceptance\s+criteria\s*$`)
-	criteriaBullet          = regexp.MustCompile(`^\s*(?:[-*+]\s+|\d+[.)]\s+)(.*)$`)
-	criteriaCheckbox        = regexp.MustCompile(`^\[[ xX]\]\s*`)
-	harnessRunMarker        = regexp.MustCompile(`<!--\s*altruforge-run:(run_[0-9a-f]{32})\s*-->`)
-	harnessTaskMarker       = regexp.MustCompile(`<!--\s*altruforge-task:(github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*)\s*-->`)
-	placeholderCriteriaText = map[string]bool{
+	ErrRankingUnavailable     = errors.New("agent-ranked selection requires a ranking provider")
+	ErrRankingInvalid         = errors.New("ranker selected an issue outside the eligible candidate set")
+	ErrSelectionBudget        = errors.New("task selection claim budget exhausted")
+	ErrUnexpectedEligibleTask = errors.New("no-work acceptance found eligible work; refusing to rank or claim")
+	criteriaHeading           = regexp.MustCompile(`(?i)^#{1,6}\s+acceptance\s+criteria\s*$`)
+	criteriaBullet            = regexp.MustCompile(`^\s*(?:[-*+]\s+|\d+[.)]\s+)(.*)$`)
+	criteriaCheckbox          = regexp.MustCompile(`^\[[ xX]\]\s*`)
+	harnessRunMarker          = regexp.MustCompile(`<!--\s*altruforge-run:(run_[0-9a-f]{32})\s*-->`)
+	harnessTaskMarker         = regexp.MustCompile(`<!--\s*altruforge-task:(github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*)\s*-->`)
+	placeholderCriteriaText   = map[string]bool{
 		"tbd": true, "todo": true, "n/a": true, "none": true,
 		"to be determined": true, "to be defined": true, "not applicable": true,
 	}
@@ -126,6 +127,7 @@ type Selector struct {
 	MaxClaimAttempts  int
 	MaxRankCandidates int
 	RankTimeout       time.Duration
+	NoWorkOnly        bool
 }
 
 type sideEffectReader interface {
@@ -223,6 +225,9 @@ func (s *Selector) Select(ctx context.Context, req Request) (Result, error) {
 				return Result{}, err
 			}
 			return Result{NoWork: true}, nil
+		}
+		if s.NoWorkOnly {
+			return Result{}, ErrUnexpectedEligibleTask
 		}
 		selected, reason, err := s.selectCandidate(ctx, candidates, req.Policy.Tasks.Selection, req.Repository)
 		if err != nil {
