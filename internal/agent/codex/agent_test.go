@@ -58,6 +58,7 @@ type fakeClient struct {
 	thread   string
 	status   string
 	message  string
+	prompt   string
 	profile  string
 	resumed  bool
 	calls    []string
@@ -70,7 +71,7 @@ func newFake() *fakeClient {
 func (f *fakeClient) notifications() <-chan rpcMessage { return f.notes }
 func (f *fakeClient) failures() <-chan error           { return f.failed }
 func (f *fakeClient) send(any) error                   { return nil }
-func (f *fakeClient) call(_ context.Context, method string, _ any) (json.RawMessage, error) {
+func (f *fakeClient) call(_ context.Context, method string, params any) (json.RawMessage, error) {
 	f.calls = append(f.calls, method)
 	switch method {
 	case "initialize":
@@ -81,6 +82,11 @@ func (f *fakeClient) call(_ context.Context, method string, _ any) (json.RawMess
 		f.resumed = true
 		return json.Marshal(map[string]any{"thread": map[string]string{"id": f.thread}, "activePermissionProfile": map[string]string{"id": f.profile}})
 	case "turn/start":
+		if request, ok := params.(map[string]any); ok {
+			if input, ok := request["input"].([]map[string]string); ok && len(input) > 0 {
+				f.prompt = input[0]["text"]
+			}
+		}
 		if f.holdTurn {
 			return json.RawMessage(`{"turn":{"id":"turn_test_01"}}`), nil
 		}
@@ -203,6 +209,57 @@ func TestReviewerStartsFreshThreadAndKeepsSeparateCheckpoint(t *testing.T) {
 		t.Fatalf("review side effect not durable: %+v %v", effects, e)
 	}
 }
+
+func TestReviewerUsesLocalPrePublicationGateWithoutWaivingPublication(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	const id = "run_0123456789abcdef0123456789abcdef"
+	if _, err = s.Create(ctx, id, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+
+	f := newFake()
+	f.message = `{"blocked":false,"summary":"The local README diff and fixture-check pass. Draft PR existence is a later publication gate and was not assessed."}`
+	reviewer := Reviewer{Agent: testAgent(f, &memoryCheckpoints{}), Store: s, Budget: time.Second}
+	result, err := reviewer.Review(ctx, verify.ReviewInput{
+		RunID: id, Workspace: "/implementation", Task: "Add the marker. Later, create exactly one Draft PR targeting the fixture repository.",
+		Diff: "README-only candidate diff", Evidence: []verify.CheckResult{{ID: "fixture-check", Required: true, ExitCode: intPtr(0), Passed: true}},
+		Base: "1111111111111111111111111111111111111111", PolicySHA: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	})
+	if err != nil || result.Blocked || result.Summary == "" {
+		t.Fatalf("local candidate review failed: %+v %v", result, err)
+	}
+	var reviewData struct {
+		Phase  string               `json:"phase"`
+		Task   string               `json:"task"`
+		Checks []verify.CheckResult `json:"checks"`
+	}
+	const marker = "REVIEW_DATA_JSON:\n"
+	_, encoded, ok := strings.Cut(f.prompt, marker)
+	if !ok {
+		t.Fatalf("review prompt omitted structured candidate data: %q", f.prompt)
+	}
+	if err := json.Unmarshal([]byte(encoded), &reviewData); err != nil {
+		t.Fatalf("decode review data: %v", err)
+	}
+	if reviewData.Phase != "local_pre_publication_candidate_review" ||
+		!strings.Contains(reviewData.Task, "exactly one Draft PR") ||
+		len(reviewData.Checks) != 1 || reviewData.Checks[0].ID != "fixture-check" ||
+		!reviewData.Checks[0].Passed {
+		t.Fatalf("review did not receive staged local evidence and the unwaived task: %+v", reviewData)
+	}
+	if !strings.Contains(f.prompt, "Do not require a Draft PR") ||
+		!strings.Contains(f.prompt, "remain mandatory") ||
+		!strings.Contains(f.prompt, "not assessed") {
+		t.Fatalf("review prompt does not distinguish local review from later publication: %q", f.prompt)
+	}
+}
+
+func intPtr(value int) *int { return &value }
 
 func TestLiveIndependentReviewer(t *testing.T) {
 	if os.Getenv("ALTRUFORGE_LIVE_CODEX_REVIEW") != "1" {

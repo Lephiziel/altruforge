@@ -1,0 +1,63 @@
+{
+  "schema_version": "0.1",
+  "request": {
+    "id": "windows-wsl-inspect-20261220-06",
+    "phase": "inspect",
+    "repository": "SkinyFlash/test",
+    "max_duration_seconds": 1200,
+    "max_attempts": 1,
+    "expected_issue": 4
+  },
+  "source_sha": "ef2ec91a8a785a0bcf7bd977e692665d5580f971",
+  "workflow_run": "https://github.com/Lephiziel/altruforge/actions/runs/50583219080",
+  "runner": "WINDOWS-ALTRUFORGE",
+  "host": "windows/amd64",
+  "started_at": "2026-12-20T04:56:39.8823011Z",
+  "finished_at": "2026-12-20T04:56:39.8868123Z",
+  "checks": [],
+  "doctor_capabilities": {
+    "failed_verification_read_only_inspection": true
+  },
+  "blockers": [],
+  "live_result": "not_run",
+  "verification_failure": {
+    "run_id": "run_b9847328f7db437587cf3c2759d904ac",
+    "source_sha": "4bfdbe0d649d084b7b0b81a1bb6198cc3b2035d9",
+    "workflow_run": "https://github.com/Lephiziel/altruforge/actions/runs/50580709030",
+    "state": "failed",
+    "attempts": 1,
+    "elapsed_seconds": 148.86613,
+    "limit_seconds": 1130,
+    "failure_reason": "verification_failed",
+    "verification_result_recorded": true,
+    "verification_passed": false,
+    "verification_reason": "independent_review_blocked",
+    "candidate_sha": "30db4de10bd5d1c3ca0810e9c51eb5e12ef110d3",
+    "changed_path_count": 1,
+    "changed_paths_only_readme": true,
+    "checks": [
+      {
+        "id": "fixture-check",
+        "required": true,
+        "exit_code": 0,
+        "timed_out": false,
+        "passed": true
+      }
+    ],
+    "review_blocked": true,
+    "review_evidence_present": true,
+    "review_summary": "README content and marker meet the criteria. fixture-check passed with exit code 0. Missing evidence of exactly one Draft PR targeting SkinyFlash/test from the contributor-owned fork.",
+    "review_phase": "session",
+    "readme": {
+      "available": true,
+      "bytes": 245,
+      "sha256": "fe594b5cbf0171e9c0ec40ea486a96114aae2abcd040bc1bc4c06fd00192d64d",
+      "valid_utf8": true,
+      "utf8_bom": false,
+      "marker_lines": 1,
+      "original_prefix_preserved": true,
+      "lf_normalized_original_prefix_preserved": true,
+      "lf_normalized_expected_append": true
+    }
+  }
+}

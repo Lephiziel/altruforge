@@ -717,3 +717,74 @@ are excluded. SQLite opens with `mode=ro`; the README projection reads
 only the fixed owned workspace through an OS root boundary. No provider,
 forge command, model turn, run-state edit or publication occurs. The request
 does not close a Windows or public-release gate.
+
+## Review-stage correction and next bounded live request
+
+The inspection report confirmed the failed candidate changed only `README.md`,
+preserved the original text, contained its marker exactly once, had valid
+UTF-8 without a BOM, and passed the required `fixture-check` with exit 0 and
+no timeout. The structured independent reviewer nevertheless blocked because
+the current run's Draft PR did not exist yet. That PR is created only after the
+local verification gate, so this was a circular stage dependency; the failed
+result remains failed.
+
+The reviewer now receives an explicit local pre-publication phase and is
+instructed to assess correctness, security, scope, and actual local checks
+without requiring a Draft PR, upstream checks, or final handoff prematurely.
+Later-stage requirements remain mandatory and must be reported as not assessed.
+The trusted publisher still independently validates PR identity, immutable
+result, and retry reconciliation. See [the updated normative contract](../../spec/verification.md).
+
+Inspection 06 was retrieved from the original artifact, not reconstructed:
+source `ef2ec91a8a785a0bcf7bd977e692665d5580f971`, Actions run
+[50583219080](https://github.com/Lephiziel/altruforge/actions/runs/50583219080),
+job `156080797134`, artifact `17347704444`. Its ZIP SHA-256 was independently
+verified as
+`1b4cde17b5a04dee0745f56b930e284856074caab38b74cd9c9eb45f6780f8a8`.
+The exact extracted report and its provenance are stored in
+[stand-inspect-20261220-06.json](windows/stand-inspect-20261220-06.json) and
+[stand-inspect-20261220-06.provenance.json](windows/stand-inspect-20261220-06.provenance.json).
+
+Before any new run, the current authoritative state was inspected. It still
+contained only the expected expired lease/reservation for run
+`run_b9847328f7db437587cf3c2759d904ac`, generation 3, task #4, holder
+`Lephiziel` / 177397428, base
+`6bbd113b14286c49027edae4211e44d52345c049`, policy
+`sha256:bc87c90b059c264f7728f1811630b55014d73f497c5538d164ef1a926ec2e541`,
+state commit `a06811d324d29d6b8f27c29f758ecb9da5790907`. GitHub server time
+confirmed expiry. The exact trusted maintainer command was processed by
+[coordinator run 50721299123](https://github.com/SkinyFlash/test/actions/runs/50721299123),
+job `156513946815`, success. Active lease/reservation are now absent; no
+coordinator file was edited directly. PR #5 remains closed and unchanged.
+PR #6 remains open, draft, unmerged, at head
+`d914134e438b5af6572f375ad4bb3a61832c4e76`, for run
+`run_b0de8cdafb6c47babbd6a7743ac66e06`. The safe projection is
+[claim-reconcile-20261221-08.json](windows/claim-reconcile-20261221-08.json).
+
+The next request is frozen in [live-plan-20261221.md](windows/live-plan-20261221.md):
+`windows-wsl-live-20261221-07`, phase `live`, issue #4, maximum 900 seconds
+and one implementation attempt. The earlier measured CLI wall times of
+60.416 and 163.964 seconds remain charged, giving a series maximum of
+1124.380 seconds. The frozen base/policy, exact acceptance criteria and native
+Windows-to-WSL route are unchanged. This request is pending protected-main
+review and required CI; no new model turn has run yet.
+
+## Remaining gate matrix
+
+| Requirement | Existing evidence | Missing action | Result |
+| --- | --- | --- | --- |
+| No-TTY CLI JSON, exit codes and progress | Native Windows CLI evidence, captured `doctor --json`, process tests | Successful full run plus persisted same-run `status --json` on Windows | Open |
+| No eligible tasks | Selector/no-work local tests | Controlled Windows no-work scenario with actual status | Open |
+| Quota pause/resume | Orchestrator/reviewer quota-resume tests | Real supported non-billed Windows provider quota/recovery observation | Open |
+| Active interruption and worker stop | Native process-tree tests and Windows Docker executor cancellation integration | Cancel a full live task and observe worker/process/container termination and durable state | Open |
+| Failure recovery | Store/orchestrator recovery tests and trusted coordinator reconciliation above | Restart/recover/resume a native Windows run without repeating implementation | Partial; application recovery open |
+| Provider interruption/recovery | Codex interruption/resume unit tests | Supported live Windows provider interruption and explicit resume within a fixed budget | Open |
+| Publication and lost response | Publisher tests/fixtures and live Linux PR #6 | Successful Windows live publication and immutable coordinator identity; a distinct safe lost-response observation if it can be induced without duplicate creation | Open |
+| Duplicate prevention | Publisher idempotency tests and current PR inventory | Search open and closed PRs after the new run using its stable marker | Pending |
+| Native sandbox/WSL prerequisites | Previous real host/child/WSL/Docker boundary probes | Fresh prerequisite rerun on protected live source before model execution | Previously passed; fresh run required |
+| Hosted Windows Docker timeout, Issue #42 | Existing isolated issue evidence | Separate hosted-runner investigation | Open; not closed by self-hosted results |
+
+Unit tests and local fixtures are not live-host proof. A skipped upstream check
+is not a pass. The marker fixture proves only its specific Windows handoff, not
+quality across tasks, human maintainer acceptance, or full MVP-15 completion.
+The accepted Linux-first scope and macOS deferral remain unchanged.
