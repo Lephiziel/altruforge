@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -126,6 +127,40 @@ func TestStartCompletesBoundedFlowAndPersistsHandoffCheckpoint(t *testing.T) {
 	}
 	if _, err = o.Start(ctx, cfg); err == nil {
 		t.Fatal("existing run resumed implicitly")
+	}
+}
+
+func TestPassingLocalReviewStopsAtPublicationHandoff(t *testing.T) {
+	ctx := context.Background()
+	const id = "run_3123456789abcdef0123456789abcdef"
+	o, db, cfg := newHarness(t, id)
+	var stages []string
+	o.Agent = agentFunc(func(context.Context, string, Selection, Prepared, time.Duration) (AgentResult, error) {
+		stages = append(stages, "implementation")
+		return AgentResult{ProviderID: "thread-1", Checkpoint: json.RawMessage(`{"turn":"t1"}`)}, nil
+	})
+	o.Verifier = verifyFunc(func(ctx context.Context, _ Prepared, _ time.Duration) (Verification, error) {
+		stages = append(stages, "local_checks_and_independent_review")
+		run, err := db.Get(ctx, id)
+		if err != nil {
+			return Verification{}, err
+		}
+		if run.State != store.Verifying {
+			t.Fatalf("local review ran in %s, want verifying", run.State)
+		}
+		return Verification{Passed: true, Data: json.RawMessage(`{"checks":[{"id":"fixture-check","passed":true}],"review":{"blocked":false,"summary":"Local candidate accepted; publication requirements remain pending."}}`)}, nil
+	})
+
+	out, err := o.Start(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := len(stages), 2; got != want || stages[0] != "implementation" || stages[1] != "local_checks_and_independent_review" {
+		t.Fatalf("stage order = %v, want implementation then local review", stages)
+	}
+	if out.Run.State != store.Paused || out.Reason != "verification_complete_publication_pending" ||
+		!out.Verification.Passed || !strings.Contains(string(out.Verification.Data), "publication requirements remain pending") {
+		t.Fatalf("local review incorrectly claimed publication or skipped handoff: %+v", out)
 	}
 }
 

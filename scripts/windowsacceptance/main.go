@@ -43,25 +43,25 @@ type observation struct {
 	PublicOutput string   `json:"public_output,omitempty"`
 }
 type report struct {
-	Schema       string          `json:"schema_version"`
-	Request      request         `json:"request"`
-	Source       string          `json:"source_sha"`
-	URL          string          `json:"workflow_run"`
-	Runner       string          `json:"runner"`
-	Host         string          `json:"host"`
-	Started      time.Time       `json:"started_at"`
-	Finished     time.Time       `json:"finished_at"`
-	Checks       []observation   `json:"checks"`
-	Capabilities map[string]bool `json:"doctor_capabilities"`
-	Blockers     []string        `json:"blockers"`
-	Live         string          `json:"live_result"`
-	RunID        string          `json:"run_id,omitempty"`
-	State        string          `json:"state,omitempty"`
-	Progress     []string        `json:"progress,omitempty"`
-	ForkApproval string          `json:"fork_workflow_approval,omitempty"`
-	Previous     *previousRun    `json:"previous_run,omitempty"`
-	CLIError     string          `json:"cli_error_category,omitempty"`
-	NativePolicy string          `json:"native_policy_digest,omitempty"`
+	Schema              string                         `json:"schema_version"`
+	Request             request                        `json:"request"`
+	Source              string                         `json:"source_sha"`
+	URL                 string                         `json:"workflow_run"`
+	Runner              string                         `json:"runner"`
+	Host                string                         `json:"host"`
+	Started             time.Time                      `json:"started_at"`
+	Finished            time.Time                      `json:"finished_at"`
+	Checks              []observation                  `json:"checks"`
+	Capabilities        map[string]bool                `json:"doctor_capabilities"`
+	Blockers            []string                       `json:"blockers"`
+	Live                string                         `json:"live_result"`
+	RunID               string                         `json:"run_id,omitempty"`
+	State               string                         `json:"state,omitempty"`
+	Progress            []string                       `json:"progress,omitempty"`
+	ForkApproval        string                         `json:"fork_workflow_approval,omitempty"`
+	Previous            *previousRun                   `json:"previous_run,omitempty"`
+	CLIError            string                         `json:"cli_error_category,omitempty"`
+	NativePolicy        string                         `json:"native_policy_digest,omitempty"`
 	VerificationFailure *verificationFailureProjection `json:"verification_failure,omitempty"`
 }
 
@@ -346,21 +346,36 @@ func acceptance(r *report, private string) {
 			r.Blockers = append(r.Blockers, "bounded continuation requires the prior zero-attempt failure and remaining series budget")
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-		project, err := (workspace.Preparer{}).Inspect(ctx, "SkinyFlash/test", manifest.ContributorLimits{})
-		cancel()
-		if err != nil || project.Effective == nil || project.Effective.BaseCommit != fixtureBase {
-			r.Blockers = append(r.Blockers, "native pinned policy inspection failed before continuation")
-			return
-		}
-		r.NativePolicy = "sha256:" + project.Effective.PolicyDigest
-		if r.NativePolicy != fixturePolicy {
-			r.Blockers = append(r.Blockers, "native pinned policy differs from the frozen coordinator policy")
-			return
-		}
-		r.Capabilities["native_pinned_policy_matches_coordinator"] = true
+	}
+	if r.Request.Phase == "live" && !inspectNativePinnedPolicy(r, func(ctx context.Context, repository string, limits manifest.ContributorLimits) (workspace.TrustedProject, error) {
+		return (workspace.Preparer{}).Inspect(ctx, repository, limits)
+	}) {
+		return
 	}
 	live(r, private)
+}
+
+func inspectNativePinnedPolicy(
+	r *report,
+	inspect func(context.Context, string, manifest.ContributorLimits) (workspace.TrustedProject, error),
+) bool {
+	if r == nil || inspect == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	project, err := inspect(ctx, r.Request.Repository, manifest.ContributorLimits{})
+	cancel()
+	if err != nil || project.Effective == nil || project.Effective.BaseCommit != fixtureBase {
+		r.Blockers = append(r.Blockers, "native pinned policy inspection failed before continuation")
+		return false
+	}
+	r.NativePolicy = "sha256:" + project.Effective.PolicyDigest
+	if r.NativePolicy != fixturePolicy {
+		r.Blockers = append(r.Blockers, "native pinned policy differs from the frozen coordinator policy")
+		return false
+	}
+	r.Capabilities["native_pinned_policy_matches_coordinator"] = true
+	return true
 }
 
 func live(r *report, private string) {
@@ -389,7 +404,7 @@ func live(r *report, private string) {
 		return
 	}
 	r.Capabilities["live_request_receipt_claimed"] = true
-	if r.Request.ID == "windows-wsl-live-20261220-05" && !probeClaimAPI(r) {
+	if !probeClaimAPI(r) {
 		return
 	}
 	if !prepareFixture(r) {
@@ -417,6 +432,7 @@ func live(r *report, private string) {
 			r.State = result.Details.State
 		}
 	}
+	projectCurrentFailedRun(r, private)
 	for _, line := range strings.Split(stderr, "\n") {
 		if strings.HasPrefix(line, "Progress: ") {
 			r.Progress = append(r.Progress, redact(line))

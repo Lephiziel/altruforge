@@ -6,6 +6,8 @@ Before a Draft PR is published, the runtime MUST confirm that the diff stays wit
 
 A check result includes its ID, observed exit code, timeout state, and pass/fail result. Missing output or a model-written claim cannot substitute for a check result.
 
+The independent review is a local pre-publication gate. It evaluates the immutable local candidate, task criteria that can be assessed from that candidate, scope, security, and observed local checks. It MUST NOT require the current run's Draft PR, upstream check results, or final publication handoff to exist: those side effects have not occurred yet. This boundary does not waive any task criterion. The review must identify later-stage criteria as not assessed, and the trusted publication stage MUST subsequently verify its own required PR identity and handoff conditions before recording success.
+
 The verifier MUST derive changed paths and candidate content identity from the pinned base tree and raw workspace files, not from a contributor-writable Git index or checkout-selected filters. The workspace MUST match the immutable candidate commit being verified. Durable passing evidence binds the candidate commit SHA and tree digest to the pinned base and policy digest. An `awaiting_review` report MUST match the persisted candidate SHA, tree digest, and policy/base identity to the immutable result metadata.
 
 The agent cannot change the pinned verifier policy. Changes to existing tests require review and an explanation; removing evidence to obtain a green result is not completion.
@@ -21,5 +23,7 @@ Never execute untrusted PR code with a privileged upstream token through `pull_r
 ## Publication
 
 The trusted publisher uses the contributor's GitHub identity. It rechecks current lease authority and the immutable result, records publication intent durably, and reconciles existing PRs on retries.
+
+Publication follows only a passing local verification and independent review. The publisher, not the pre-publication reviewer, is responsible for observing the resulting Draft PR and checking publication-stage criteria such as repository, fork, author, base, run marker, immutable result commit, and duplicate reconciliation. A local review verdict cannot establish that a PR exists or that an upstream check passed.
 
 The PR is a draft. Its description includes the task, resulting behavior, observed checks, scope, limitations, base/result references, policy digest, and stable run ID. It must disclose AI assistance without claiming provider endorsement.

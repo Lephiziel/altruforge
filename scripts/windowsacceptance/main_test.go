@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/Lephiziel/altruforge/internal/manifest"
+	"github.com/Lephiziel/altruforge/internal/workspace"
 )
 
 func TestCaptureRemainsBoundedAndHashesCompleteOutput(t *testing.T) {
@@ -52,6 +56,38 @@ func TestLiveRequestRequiresFrozenTargetAndBudget(t *testing.T) {
 		if validRequest(bad) {
 			t.Fatalf("accepted unsafe request: %+v", bad)
 		}
+	}
+}
+
+func TestLivePreflightRequiresExactNativeBaseAndPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		base       string
+		digest     string
+		wantPassed bool
+	}{
+		{name: "exact fixture", base: fixtureBase, digest: strings.TrimPrefix(fixturePolicy, "sha256:"), wantPassed: true},
+		{name: "changed base", base: strings.Repeat("a", 40), digest: strings.TrimPrefix(fixturePolicy, "sha256:")},
+		{name: "changed policy", base: fixtureBase, digest: strings.Repeat("b", 64)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &report{Request: request{Repository: "SkinyFlash/test"}, Capabilities: map[string]bool{}}
+			called := false
+			passed := inspectNativePinnedPolicy(r, func(_ context.Context, repository string, _ manifest.ContributorLimits) (workspace.TrustedProject, error) {
+				called = true
+				if repository != "SkinyFlash/test" {
+					t.Fatalf("inspected unexpected repository %q", repository)
+				}
+				return workspace.TrustedProject{Effective: &manifest.Effective{BaseCommit: tc.base, PolicyDigest: tc.digest}}, nil
+			})
+			if passed != tc.wantPassed || !called {
+				t.Fatalf("native policy result passed=%t called=%t blockers=%v", passed, called, r.Blockers)
+			}
+			if passed != r.Capabilities["native_pinned_policy_matches_coordinator"] ||
+				(passed && len(r.Blockers) != 0) || (!passed && len(r.Blockers) == 0) {
+				t.Fatalf("native policy gate did not fail closed: %+v", r)
+			}
+		})
 	}
 }
 
@@ -129,8 +165,12 @@ func TestBoundaryEvidenceRequiresObservedDenialAndSuccessfulExecution(t *testing
 }
 
 func TestVerificationInspectionUsesTheFixedRequest(t *testing.T) {
- q:=request{ID:"windows-wsl-inspect-20261220-06",Phase:"inspect",Repository:"SkinyFlash/test",Duration:1200,Attempts:1,Issue:4}
- if !validRequest(q) {t.Fatal("fixed inspection rejected")}
- q.Issue=7
- if validRequest(q) {t.Fatal("inspection of another task accepted")}
+	q := request{ID: "windows-wsl-inspect-20261220-06", Phase: "inspect", Repository: "SkinyFlash/test", Duration: 1200, Attempts: 1, Issue: 4}
+	if !validRequest(q) {
+		t.Fatal("fixed inspection rejected")
+	}
+	q.Issue = 7
+	if validRequest(q) {
+		t.Fatal("inspection of another task accepted")
+	}
 }

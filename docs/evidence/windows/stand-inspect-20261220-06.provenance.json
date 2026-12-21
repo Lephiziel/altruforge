@@ -1,0 +1,12 @@
+{
+  "schema_version": "0.1",
+  "source_sha": "ef2ec91a8a785a0bcf7bd977e692665d5580f971",
+  "workflow_run": 50583219080,
+  "workflow_job": 156080797134,
+  "artifact_id": 17347704444,
+  "artifact_name": "windows-acceptance-windows-wsl-inspect-20261220-06-1",
+  "artifact_zip_sha256": "1b4cde17b5a04dee0745f56b930e284856074caab38b74cd9c9eb45f6780f8a8",
+  "report_sha256": "b10b1c5b866558e06d3571710ba9fa4fa80c0a5e41665679ef56f2fe7c2b3124",
+  "verification": "Downloaded original artifact ZIP with gh run download and gh api artifact ZIP endpoint; independently recomputed ZIP SHA-256 and confirmed it matches the previously recorded digest. Extracted report.json SHA-256 also recorded.",
+  "report_copy_method": "Exact report.json bytes extracted from original artifact ZIP; no reconstruction."
+}

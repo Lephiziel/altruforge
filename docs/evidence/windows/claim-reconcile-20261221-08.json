@@ -1,0 +1,47 @@
+{
+  "schema_version": "0.1",
+  "repository": "SkinyFlash/test",
+  "task_id": "github:SkinyFlash/test#4",
+  "command_comment_id": 7900583260,
+  "command": "/altruforge reconcile lease_8d8b493a281e06942638e40c42d5cde9 3",
+  "lease": {
+    "lease_id": "lease_8d8b493a281e06942638e40c42d5cde9",
+    "generation": 3,
+    "run_id": "run_b9847328f7db437587cf3c2759d904ac",
+    "holder_login": "Lephiziel",
+    "holder_github_user_id": 177397428,
+    "base_sha": "6bbd113b14286c49027edae4211e44d52345c049",
+    "base_ref": "main",
+    "policy_digest": "sha256:bc87c90b059c264f7728f1811630b55014d73f497c5538d164ef1a926ec2e541",
+    "state_commit": "a06811d324d29d6b8f27c29f758ecb9da5790907",
+    "issued_at": "2026-12-20T04:31:21Z",
+    "expires_at": "2026-12-20T05:01:21Z"
+  },
+  "authority_check": {
+    "github_server_time": "2026-12-21T03:27:22Z",
+    "matching_open_or_closed_prs_before_reconcile": 0,
+    "only_open_fixture_pr_before_reconcile": 6,
+    "historical_pr_5": "closed; not reopened or modified",
+    "pr_6": {
+      "state": "open",
+      "draft": true,
+      "head_sha": "d914134e438b5af6572f375ad4bb3a61832c4e76",
+      "run_id": "run_b0de8cdafb6c47babbd6a7743ac66e06"
+    }
+  },
+  "trusted_processing": {
+    "workflow_run": 50721299123,
+    "workflow_job": 156513946815,
+    "started_at": "2026-12-21T03:27:43Z",
+    "completed_at": "2026-12-21T03:28:14Z",
+    "conclusion": "success",
+    "url": "https://github.com/SkinyFlash/test/actions/runs/50721299123"
+  },
+  "after": {
+    "coordinator_state_commit": "5d58b999657b6d37fc12cbb16355168175c36e83",
+    "active_leases": 0,
+    "reservations": 0,
+    "published_pr_6_unchanged": true,
+    "coordinator_state_written_only_by_trusted_handler": true
+  }
+}

@@ -90,7 +90,33 @@ func inspectVerificationFailure(r *report) {
  r.Capabilities["failed_verification_read_only_inspection"] = true
 }
 
+// projectCurrentFailedRun exposes only the allowlisted verification projection
+// for the run that just failed. It never writes to the store or exports raw
+// checkpoint, provider conversation, account, or workspace content.
+func projectCurrentFailedRun(r *report, private string) {
+ if r == nil || r.State != "failed" ||
+  !regexp.MustCompile(`^run_[a-f0-9]{32}$`).MatchString(r.RunID) ||
+  !filepath.IsAbs(private) {
+  return
+ }
+ controller := filepath.Join(private, "controller-state", "altruforge")
+ p, err := readVerificationFailureFor(
+  filepath.Join(controller, "runs.sqlite"),
+  filepath.Join(controller, "workspaces", r.RunID),
+  r.RunID, r.Source, r.URL,
+ )
+ if err != nil {
+  return
+ }
+ r.VerificationFailure = p
+ r.Capabilities["failed_verification_read_only_inspection"] = true
+}
+
 func readVerificationFailure(path, workspace string) (*verificationFailureProjection, error) {
+ return readVerificationFailureFor(path, workspace, verificationFailureRunID, verificationFailureSource, verificationFailureWorkflow)
+}
+
+func readVerificationFailureFor(path, workspace, runID, source, workflow string) (*verificationFailureProjection, error) {
  if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
   return nil, errors.New("expected existing regular controller database")
  }
@@ -100,11 +126,10 @@ func readVerificationFailure(path, workspace string) (*verificationFailureProjec
  defer db.Close()
  ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
  defer cancel()
- p := &verificationFailureProjection{RunID: verificationFailureRunID, Source: verificationFailureSource,
-  Workflow: verificationFailureWorkflow, Checks: []verificationCheckProjection{}}
+ p := &verificationFailureProjection{RunID: runID, Source: source, Workflow: workflow, Checks: []verificationCheckProjection{}}
  var elapsed, limit int64
  var raw []byte
- err = db.QueryRowContext(ctx, `SELECT state, attempts, elapsed_ns, requested_limit_ns, checkpoint_json FROM runs WHERE id=? AND length(checkpoint_json)<=1048576`, verificationFailureRunID).
+ err = db.QueryRowContext(ctx, `SELECT state, attempts, elapsed_ns, requested_limit_ns, checkpoint_json FROM runs WHERE id=? AND length(checkpoint_json)<=1048576`, runID).
   Scan(&p.State, &p.Attempts, &elapsed, &limit, &raw)
  if err != nil || p.State != "failed" || p.Attempts != 1 {
   return nil, errors.New("expected exact terminal one-attempt verification failure")
@@ -148,7 +173,7 @@ func readVerificationFailure(path, workspace string) (*verificationFailureProjec
   p.ReviewPhase = "other"
  }
  var eventRaw []byte
- if err = db.QueryRowContext(ctx, `SELECT data_json FROM events WHERE run_id=? AND type='run.state_changed' ORDER BY sequence DESC LIMIT 1`, verificationFailureRunID).Scan(&eventRaw); err != nil { return nil, err }
+ if err = db.QueryRowContext(ctx, `SELECT data_json FROM events WHERE run_id=? AND type='run.state_changed' ORDER BY sequence DESC LIMIT 1`, runID).Scan(&eventRaw); err != nil { return nil, err }
  var event struct{ Reason string }
  if json.Unmarshal(eventRaw, &event) == nil && (event.Reason=="verification_failed" || event.Reason=="verification_checkpoint_failed") {
   p.FailureReason = event.Reason
