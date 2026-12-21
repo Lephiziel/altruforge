@@ -45,3 +45,12 @@ claim, implementation, or publication.
 
 The workflow has not yet run on the native runner. Until its artifact is
 independently checked, the no-eligible-tasks gate remains open.
+
+## Runner availability check
+
+On 2026-12-21, the read-only request
+`gh api repos/Lephiziel/altruforge/actions/runners` reported
+`WINDOWS-ALTRUFORGE` with labels `self-hosted`, `Windows`, `X64`,
+`altruforge-live` and status `offline`. The hosted Windows application CI is
+not a substitute for this designated native runner. No protected-main
+acceptance was dispatched while the required runner was offline.
