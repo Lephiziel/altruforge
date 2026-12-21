@@ -836,9 +836,16 @@ target with an eligible issue and available publication capacity; the
 designated Windows runner must also be online. Each eventual request must pin
 the target/base/policy/issue and use a new single-use ID.
 
+Request 07 used its one authorized attempt once and reported 137.443 seconds
+elapsed under its 900-second cap. That request is spent; its unused wall-time
+ceiling is not reusable. Provider usage was unavailable, so no subscription
+quota amount can be inferred. The three proposed provider scenarios below
+share a separate hard 900-second aggregate runtime ceiling (480 + 300 + 120);
+they are still one attempt each and do not authorize API-key billing.
+
 | Proposed ID | Scenario and hard budget | Required observation | Current disposition |
 | --- | --- | --- | --- |
-| `windows-interrupt-recovery-20261221-09` | One 900-second run, one implementation attempt; no automatic retry | Cancel only after a real implementation worker starts; verify worker/process/container termination, durable cancelled/paused status, restart, and explicit resume of the same run without a second implementation attempt | Not frozen: no task, no PR slot, runner offline |
+| `windows-interrupt-recovery-20261221-09` | One 480-second run, one implementation attempt; no automatic retry | Cancel only after a real implementation worker starts; verify worker/process/container termination, durable cancelled/paused status, restart, and explicit resume of the same run without a second implementation attempt | Not frozen: no task, no PR slot, runner offline |
 | `windows-provider-resume-20261221-10` | One run, 300 seconds total, one implementation attempt; no automatic retry or API-key fallback | Interrupt the supported Codex subscriber session during a real task and explicitly resume the same durable run within the total budget | Not frozen: no task, no PR slot, runner offline |
 | `windows-quota-observation-20261221-11` | One run, at most 120 seconds and one implementation attempt; no automatic retry | Record only a real provider quota response if one naturally occurs. Do not inject a fake provider response or intentionally exhaust quota. If the task completes or no quota is returned, the quota gate stays open | Not frozen: no task, no PR slot, runner offline |
 
