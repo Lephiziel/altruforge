@@ -1,6 +1,6 @@
 # MVP-16 Finalize maintainer onboarding and enable proven self-hosting
 
-Status: implementation prepared; release and self-hosting activation remain blocked pending maintainer review and release-readiness evidence.
+Status: scoped implementation PR [#79](https://github.com/Lephiziel/altruforge/pull/79) is open for maintainer review; release and self-hosting activation remain blocked pending required checks, release-readiness evidence, and maintainer decisions.
 Dependencies: [MVP-14](MVP-14.md), [MVP-15](MVP-15.md)
 
 ## Outcome

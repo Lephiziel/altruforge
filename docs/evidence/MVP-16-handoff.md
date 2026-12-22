@@ -6,7 +6,8 @@
 - Base: `81960bd1c403f2d1df2805f0cf14b347df0fdabe` (`origin/main`).
 - Tested onboarding implementation: `78399f94d905a1e46215a59ef3ebf6aac4dbbc5e`.
 - Branch: `implementation/mvp-16-onboarding`.
-- Scoped pull request: pending creation; this handoff will be linked after the PR is opened and will remain open for maintainer review.
+- Scoped PR: [#79](https://github.com/Lephiziel/altruforge/pull/79), open for maintainer review.
+- Exact PR head at initial opening: `8d55e87a60049438ea9b090ca2a443c22fe6f0ba`. This follow-up updates the handoff/task evidence; the final PR head is the branch tip shown by the PR after this commit.
 
 ## Resulting behavior
 
@@ -59,7 +60,7 @@ has the `agent-ready` label. No issue label or upstream setting was changed.
 | `npx --yes markdownlint-cli2 "**/*.md"` | Node/npm on Linux | Passed, 85 Markdown files. |
 | Local release candidate package/install smoke and SHA-256 verify | Linux amd64, Go `1.27.5-X:nodwarf5` | Passed; see [candidate record](MVP-16-onboarding-release-candidate.md). Unsigned/not notarized; not a public release. |
 | Candidate `doctor --json` | Same host; GitHub CLI/auth and Docker available; Codex `0.178.0` | Exit 4 / `ready:false` because Codex exact `0.171.0` is required. No model invocation. |
-| Required GitHub PR checks | GitHub Actions | Pending PR creation/run. Current active main ruleset requires the Ubuntu, Windows, macOS application checks and Markdown/draft contracts. |
+| Required GitHub PR checks | GitHub Actions | Initial PR head `8d55e87` started all four required checks; final result must be read from PR #79 after this handoff commit. The active main ruleset requires the Ubuntu, Windows, macOS application checks and Markdown/draft contracts. |
 
 ## Existing evidence reused
 
