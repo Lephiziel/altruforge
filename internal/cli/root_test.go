@@ -221,6 +221,26 @@ func TestInitLocalMetadataAndWriteFailureAreTruthful(t *testing.T) {
 	}
 }
 
+func TestInitRejectsWorkflowDirectorySymlink(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, ".github")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	var out bytes.Buffer
+	err := Execute([]string{"init", "--path", root, "--repository", "owner/repo", "--default-branch", "main", "--coordinator"}, &out, io.Discard)
+	if err == nil || strings.Contains(out.String(), "Created disabled manifest") {
+		t.Fatalf("symlink path result: err=%v output=%q", err, out.String())
+	}
+	if _, statErr := os.Stat(filepath.Join(root, ".altruforge", "project.yaml")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("partial manifest remained: %v", statErr)
+	}
+	entries, readErr := os.ReadDir(outside)
+	if readErr != nil || len(entries) != 0 {
+		t.Fatalf("wrote through workflow symlink: entries=%v err=%v", entries, readErr)
+	}
+}
+
 func TestInitRejectsInvalidInputsAndConflictsBeforeSuccess(t *testing.T) {
 	dir := t.TempDir()
 	var out bytes.Buffer

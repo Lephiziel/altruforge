@@ -242,6 +242,10 @@ func newInitCommand() *cobra.Command {
 		}
 		created := make([]string, 0, len(targets))
 		for _, target := range targets {
+			if err = checkSafeParent(root, target.path); err != nil {
+				removeCreatedFiles(created)
+				return fmt.Errorf("onboarding incomplete; cannot write %s: %w", target.path, err)
+			}
 			if err = os.MkdirAll(filepath.Dir(target.path), 0700); err != nil {
 				removeCreatedFiles(created)
 				return fmt.Errorf("create directory for %s: %w", target.path, err)
@@ -383,6 +387,39 @@ func removeCreatedFiles(paths []string) {
 	for _, path := range paths {
 		_ = os.Remove(path)
 	}
+}
+
+func checkSafeParent(root, target string) error {
+	relative, err := filepath.Rel(root, filepath.Dir(target))
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return errors.New("target is outside the project directory")
+	}
+	current := root
+	if info, statErr := os.Lstat(current); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("project directory is a symbolic link")
+	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		return statErr
+	}
+	if relative == "." {
+		return nil
+	}
+	for _, component := range strings.Split(relative, string(filepath.Separator)) {
+		current = filepath.Join(current, component)
+		info, statErr := os.Lstat(current)
+		if errors.Is(statErr, os.ErrNotExist) {
+			continue
+		}
+		if statErr != nil {
+			return statErr
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symbolic link", current)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s is not a directory", current)
+		}
+	}
+	return nil
 }
 
 func writeExclusive(path string, data []byte, mode os.FileMode) error {
