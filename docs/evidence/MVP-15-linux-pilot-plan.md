@@ -403,6 +403,7 @@ listed below.
 | Manifest validation | `altruforge validate --path . --json` on the updated fixture — `valid: true` |
 | Frozen Codex/model/config | Keep Codex `0.171.0`, ChatGPT sign-in, model `gpt-6-luna`, reasoning `medium`, and the same config hash unless a new reviewed plan explicitly supersedes this one |
 | Evidence PR | [PR #72](https://github.com/Lephiziel/altruforge/pull/72), merged by ordinary squash as `af63d969d143a94b980e27adbd4dc17297d40671`; no admin or required-check bypass |
+| Final-slot config amendment | Proposed in this reviewed continuation update: supersede the prior config hash for slot 6 only with `sha256:8343b2d45c337cb5822768163623fe36441550ad704ec307d548982c9abcaf5b`; retain Codex `0.171.0`, ChatGPT sign-in, `gpt-6-luna`, `medium`, and `workspace-only` |
 
 Continue the existing series; do not create a replacement series or reset its
 clock. Branch 1 remains failed on the historical base/runtime/policy recorded
@@ -440,7 +441,7 @@ The remaining sequence is:
 | 3 | #3 Direct Codex | Already failed before source inspection/change in `15.284093657` seconds; preserve result; never retry |
 | 4 | #3 Altruforge-assisted | Completed once; checks passed and Draft PR #8 was published; preserve result |
 | 5 | #4 Altruforge-assisted | Failed after one attempt with no source changes in `76.823140021` seconds; lease reservation expires naturally; never retry |
-| 6 | #4 Direct Codex | Not started: blocked pending a reviewed plan update because the current Codex config hash differs from the frozen hash; do not publish |
+| 6 | #4 Direct Codex | Not started; after this plan amendment merges, run once on the same common base under the newly accepted config hash; do not publish or claim strict config parity with slots 2–3 |
 
 Each started continuation branch retains its original maximum of 300 seconds.
 The original series ceiling remains 1,800 seconds: `189.611337429` seconds are
@@ -456,9 +457,11 @@ not the frozen `sha256:233d44fceec9a494ec3759c1072ac88df41b1da0632d2692eab5b73e9
 The observed model, reasoning level, and `workspace-only` profile still match;
 the current config also has trusted project entries for the two Altruforge
 workspaces. No snapshot exists to reconstruct the old config, and no config
-file was edited. Under the frozen plan, slot 6 must not start until a reviewed
-plan update explicitly accepts the new hash and its comparability limitation.
-For any authorized direct run, pass the frozen issue identity as
+file was edited. This plan amendment proposes accepting the new hash for slot 6
+only; the run must wait until this update is merged. Because earlier Direct
+Codex slots failed before independent evaluation and slot 5 changed no source,
+no strict quality-pair or config-parity claim will be made. For the final direct
+run, pass the frozen issue identity as
 `ALTRUFORGE_TASK_ID` and finalize the single-file candidate as a local commit
 before invoking the oracle; this is test context, not a fabricated lease. Do
 not edit lease state or use slot 5's expired reservation as a reason to retry.
