@@ -44,7 +44,7 @@ current checkout:
 git clone https://github.com/Lephiziel/altruforge.git
 cd altruforge
 git fetch origin implementation/mvp-16-onboarding
-git checkout 78399f94d905a1e46215a59ef3ebf6aac4dbbc5e
+git checkout 3ab92c6aa539424f5b3155783e3603c513844615
 CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ./altruforge ./cmd/altruforge
 ./altruforge --help
 ```

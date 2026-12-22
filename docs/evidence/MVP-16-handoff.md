@@ -4,7 +4,7 @@
 
 - Task: MVP-16, [Issue #18](https://github.com/Lephiziel/altruforge/issues/18).
 - Base: `81960bd1c403f2d1df2805f0cf14b347df0fdabe` (`origin/main`).
-- Tested onboarding implementation: `78399f94d905a1e46215a59ef3ebf6aac4dbbc5e`.
+- Tested onboarding implementation: `3ab92c6aa539424f5b3155783e3603c513844615`.
 - Branch: `implementation/mvp-16-onboarding`.
 - Scoped PR: [#79](https://github.com/Lephiziel/altruforge/pull/79), open for maintainer review.
 - Exact PR head at initial opening: `8d55e87a60049438ea9b090ca2a443c22fe6f0ba`. This follow-up updates the handoff/task evidence; the final PR head is the branch tip shown by the PR after this commit.
@@ -31,6 +31,9 @@ has the `agent-ready` label. No issue label or upstream setting was changed.
   collision preservation, invalid input, write failure, local Git metadata,
   Unicode/spaced paths, same immutable pins, safe workflow events/permissions,
   no untrusted checkout, and no external commands during explicit local init.
+  PR review regressions cover credential redaction, GitHub-host-only origin
+  discovery, pre-write Git branch validation, and exit code 2 for invalid
+  repository/branch configuration.
 - Updated the CLI contract, caller example, onboarding/release/platform docs,
   self-hosting candidate policy, evidence index, and stale current-state
   guidance. Added a Linux amd64 release-candidate record.
@@ -52,15 +55,21 @@ has the `agent-ready` label. No issue label or upstream setting was changed.
 
 | Command or scenario | Environment | Observed result |
 | --- | --- | --- |
-| `go test ./... -count=1` | Arch Linux x86_64, Go `1.27.5-X:nodwarf5` | Passed all Go packages. |
-| `go vet ./...`; `go mod tidy -diff` | Same | Passed; no module metadata diff. |
+| `GOTOOLCHAIN=go1.27.3 go test ./... -count=1` | Arch Linux x86_64 | Passed all Go packages. |
+| `GOTOOLCHAIN=go1.27.3 go vet ./...`; `GOTOOLCHAIN=go1.27.3 go mod tidy -diff` | Same | Passed; no module metadata diff. |
 | `gofmt -l cmd internal`; `git diff --check` | Same | Passed. |
 | Python `unittest discover -s scripts -p 'test_*.py' -v` | Python `3.14.10` | Passed 11 tests. |
 | `check-jsonschema` metaschemas and project fixtures | `check-jsonschema 0.40.0` | Passed. |
 | `npx --yes markdownlint-cli2 "**/*.md"` | Node/npm on Linux | Passed, 85 Markdown files. |
-| Local release candidate package/install smoke and SHA-256 verify | Linux amd64, Go `1.27.5-X:nodwarf5` | Passed; see [candidate record](MVP-16-onboarding-release-candidate.md). Unsigned/not notarized; not a public release. |
+| Local release candidate package/install smoke and SHA-256 verify | Linux amd64, Go `1.27.3` | Passed; see [candidate record](MVP-16-onboarding-release-candidate.md). Unsigned/not notarized; not a public release. |
 | Candidate `doctor --json` | Same host; GitHub CLI/auth and Docker available; Codex `0.178.0` | Exit 4 / `ready:false` because Codex exact `0.171.0` is required. No model invocation. |
-| Required GitHub PR checks | GitHub Actions | Initial PR head `8d55e87` started all four required checks; final result must be read from PR #79 after this handoff commit. The active main ruleset requires the Ubuntu, Windows, macOS application checks and Markdown/draft contracts. |
+| Required GitHub PR checks | GitHub Actions | On prior HEAD `0b6a82a`, all four required checks passed. The PR-review fixes are being pushed in this follow-up and require a fresh run on the new HEAD. The active main ruleset requires the Ubuntu, Windows, macOS application checks and Markdown/draft contracts. |
+
+The prior PR #79 run `51089045655` also showed the optional Windows executor
+integration failing during the final executor exercise; its log confirms a
+30-second Docker version timeout, tracked by [Issue #42](https://github.com/Lephiziel/altruforge/issues/42).
+This is not a required check or a Linux MVP-16 blocker. The optional macOS
+executor integration was pending on that run.
 
 ## Existing evidence reused
 

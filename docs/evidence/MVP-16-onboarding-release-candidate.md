@@ -3,40 +3,58 @@
 ## Revisions and artifact
 
 - Base: `81960bd1c403f2d1df2805f0cf14b347df0fdabe` (origin/main, merge PR #78).
-- Onboarding implementation candidate: `78399f94d905a1e46215a59ef3ebf6aac4dbbc5e`.
+- Onboarding implementation candidate: `3ab92c6aa539424f5b3155783e3603c513844615`.
 - Generated coordinator pins: both `uses` and `integration_sha` are
   `81960bd1c403f2d1df2805f0cf14b347df0fdabe`. This is a reviewed existing
   immutable source revision, not a future merge SHA.
-- Local package: `altruforge_0.1.0-mvp16-rc.2_linux_amd64.zip` (release
+- Local package: `altruforge_0.1.0-mvp16-rc.3_linux_amd64.zip` (release
   candidate only; not uploaded as a release).
-- SHA-256: `824316884b0051a3000569593d06646d240cca103ea2e625c620b66310cb50d4`.
-- Provenance records source `78399f94d905a1e46215a59ef3ebf6aac4dbbc5e`,
-  Linux/amd64, Go `go1.27.5-X:nodwarf5`, `signed: false`, and
+- SHA-256: `59b022e8d36f09b9c0ffc327102608cd03493c7e7219daaf1284516b70e1b175`.
+- Provenance records source `3ab92c6aa539424f5b3155783e3603c513844615`,
+  Linux/amd64, Go `go1.27.3`, `signed: false`, and
   `notarized: false`.
 
 ## Environment and local validation
 
 - Host: Arch Linux x86_64.
-- Go: `go1.27.5-X:nodwarf5`; Git: `2.56.1`.
+- Go: `go1.27.3` for the RC and test run; Git: `2.56.1`.
 - Python: `3.14.10`; contract tooling: `check-jsonschema 0.40.0`.
 - No model call, provider spend, live contribution run, or publication was
   performed for MVP-16.
 
 | Command/scenario | Result |
 | --- | --- |
-| `go test ./... -count=1` | Passed on Linux amd64; all Go packages. |
-| `go vet ./...` | Passed. |
-| `go mod tidy -diff` | Passed; no metadata changes. |
+| `GOTOOLCHAIN=go1.27.3 go test ./... -count=1` | Passed on Linux amd64; all Go packages. |
+| `GOTOOLCHAIN=go1.27.3 go vet ./...` | Passed. |
+| `GOTOOLCHAIN=go1.27.3 go mod tidy -diff` | Passed; no metadata changes. |
 | `gofmt -l cmd internal`; `git diff --check` | Passed; no unformatted files or whitespace errors. |
 | `python -m unittest discover -s scripts -p 'test_*.py' -v` | Passed, 11 tests. |
 | `check-jsonschema --check-metaschema spec/schemas/*.schema.json`; project schema against `examples/project.yaml` and `.altruforge/project.yaml` | Passed. |
 | `npx --yes markdownlint-cli2 "**/*.md"` | Passed, 85 Markdown files. |
-| `CGO_ENABLED=0 go build -trimpath -buildvcs=false -o altruforge ./cmd/altruforge` | Passed with Go `1.27.5-X:nodwarf5` on Linux amd64, matching the release workflow build mode. |
-| `go run ./scripts/releasepack -binary altruforge -output dist -revision 78399f94d905a1e46215a59ef3ebf6aac4dbbc5e -version 0.1.0-mvp16-rc.2 -target-os linux -target-arch amd64` | Passed; extracted package smoke executed from generated Unicode/spaced path. |
-| `sha256sum --check altruforge_0.1.0-mvp16-rc.2_linux_amd64.zip.sha256` | Passed; digest above. |
+| `GOTOOLCHAIN=go1.27.3 CGO_ENABLED=0 go build -trimpath -buildvcs=false -o altruforge ./cmd/altruforge` | Passed with Go `1.27.3` on Linux amd64, matching the release workflow build mode. |
+| `GOTOOLCHAIN=go1.27.3 go run ./scripts/releasepack -binary altruforge -output dist -revision 3ab92c6aa539424f5b3155783e3603c513844615 -version 0.1.0-mvp16-rc.3 -target-os linux -target-arch amd64` | Passed; extracted package smoke executed from generated Unicode/spaced path. |
+| `sha256sum --check altruforge_0.1.0-mvp16-rc.3_linux_amd64.zip.sha256` | Passed; digest above. |
+| `go test ./internal/cli -run '^TestInit' -count=1` | Passed; includes credential-redaction, GitHub-host restriction, Git-ref validation-before-write, and exit-code-2 regressions. |
 | Candidate `altruforge init --path "$path" --repository Lephiziel/altruforge --default-branch main --coordinator` and `validate --path "$path" --json`, with `PATH=/nonexistent` and path `project Ω with spaces` | Passed. Manifest stayed disabled and valid; generated workflow had two identical pins. No Git, Docker, GitHub CLI, or Codex executable was available through `PATH`. |
-| Candidate `altruforge doctor --json` on this host | Correctly exited `4`, `ready:false`: current Codex CLI is `0.178.0`, but supported exact version is `0.171.0`. GitHub CLI/auth and Docker Engine checks were available. No model was invoked. |
+| RC3 `altruforge doctor --json` on this host | Correctly exited `4`, `ready:false`: current Codex CLI is `0.178.0`, but supported exact version is `0.171.0`. GitHub CLI/auth and Docker Engine checks were available. No model was invoked. |
 | `go test ./internal/coordinator -count=1` | Passed as part of the full Go suite; fixtures only, not a new live coordinator integration. |
+
+## PR review regression fixes
+
+The follow-up implementation at
+`3ab92c6aa539424f5b3155783e3603c513844615` addresses the four reproduced
+onboarding defects:
+
+1. Origin parsing returns redacted constant diagnostics; synthetic credential
+   markers in malformed/no-path URLs are never echoed.
+2. Automatic repository inference recognizes GitHub HTTPS, SSH, git, and SCP-style
+   URLs only. An unknown host requires `--repository owner/name`.
+3. Default branches are checked as Git branch refs (including rejection of
+   `bad..branch`) before any target files/directories are written. Validation
+   does not invoke Git, so explicit init still works with Git absent.
+4. Invalid repository/branch configuration returns CLI exit code `2`.
+
+`go test ./internal/cli -run '^TestInit' -count=1` passed with these regressions.
 
 Python unit tests and the local package are not release attestation. The local
 candidate package and provenance were retained outside the repository; no
@@ -52,10 +70,10 @@ there is no public download URL.
 git clone https://github.com/Lephiziel/altruforge.git
 cd altruforge
 git fetch origin implementation/mvp-16-onboarding
-git checkout 78399f94d905a1e46215a59ef3ebf6aac4dbbc5e
-go version
-go test ./... -count=1
-CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ./altruforge ./cmd/altruforge
+git checkout 3ab92c6aa539424f5b3155783e3603c513844615
+GOTOOLCHAIN=go1.27.3 go version
+GOTOOLCHAIN=go1.27.3 go test ./... -count=1
+GOTOOLCHAIN=go1.27.3 CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ./altruforge ./cmd/altruforge
 ```
 
 ### Local onboarding (no accounts, Docker, or model)

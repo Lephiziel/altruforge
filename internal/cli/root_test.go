@@ -233,6 +233,7 @@ func TestRepositoryFromGitRemoteRedactsCredentialsAndRequiresGitHub(t *testing.T
 	}{
 		{name: "https with userinfo", remote: "https://alice:" + marker + "@github.com/acme/demo.git", wantRepo: "acme/demo"},
 		{name: "ssh URL", remote: "ssh://git:" + marker + "@github.com/acme/demo.git", wantRepo: "acme/demo"},
+		{name: "git URL", remote: "git://github.com/acme/demo.git", wantRepo: "acme/demo"},
 		{name: "scp style SSH", remote: "git@github.com:acme/demo.git", wantRepo: "acme/demo"},
 		{name: "credentials without repository path", remote: "https://alice:" + marker + "@github.com", wantErr: true},
 		{name: "malformed path with credentials", remote: "https://alice:" + marker + "@github.com/%zz", wantErr: true},
@@ -275,6 +276,16 @@ func TestInitRejectsUnsupportedOriginAndInvalidGitBranchBeforeWriting(t *testing
 	}
 	if _, statErr := os.Stat(filepath.Join(repoDir, ".altruforge", "project.yaml")); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("unsupported origin wrote files: %v", statErr)
+	}
+
+	const marker = "synthetic-init-origin-token-never-print"
+	setOrigin := exec.Command("git", "-C", repoDir, "remote", "set-url", "origin", "https://alice:"+marker+"@github.com")
+	if output, setErr := setOrigin.CombinedOutput(); setErr != nil {
+		t.Fatalf("set credential-bearing origin: %v: %s", setErr, output)
+	}
+	err = Execute([]string{"init", "--path", repoDir, "--default-branch", "main"}, io.Discard, io.Discard)
+	if err == nil || ExitCode(err) != 2 || strings.Contains(err.Error(), marker) {
+		t.Fatalf("credential-bearing origin diagnostic leaked token or wrong exit: err=%v exit=%d", err, ExitCode(err))
 	}
 
 	t.Setenv("PATH", "")

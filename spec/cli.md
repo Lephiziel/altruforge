@@ -44,8 +44,8 @@ JSON mode sends versioned structured output/events to stdout and human diagnosti
 GitHub, start Docker, sign in, or invoke a model. When the repository or default
 branch cannot be determined from local Git metadata, pass `--repository` and/or
 `--default-branch`; generation fails rather than substituting an example value.
-Automatic origin discovery accepts GitHub HTTPS, SSH, and SCP-style URLs only;
-an unknown host (including GitHub Enterprise) requires an explicit
+Automatic origin discovery accepts GitHub HTTPS, SSH, git, and SCP-style URLs
+only; an unknown host (including GitHub Enterprise) requires an explicit
 `--repository owner/name`. Origin URL credentials are never included in
 diagnostics. The default branch is validated as a Git branch ref before any
 files are written; invalid configuration exits with code 2.
