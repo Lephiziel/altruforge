@@ -323,8 +323,8 @@ has the manifest's excluded `needs-design` label and that issues #3 and #4
 remain open and eligible. If `needs-design` is absent, apply that existing
 exclusion label before running and record the change as a manual eligibility
 intervention. The manifest's `oldest_first` selection then skips #2 and selects
-#3. Do not remove or alter issue #2's acceptance criteria, and do not fabricate
-a lease.
+task #3. Do not remove or alter issue #2's acceptance criteria, and do not
+fabricate a lease.
 
 The remaining sequence is:
 
