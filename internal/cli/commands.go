@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -199,20 +200,20 @@ func newInitCommand() *cobra.Command {
 		if repository == "" {
 			repository, err = localRepository(root)
 			if err != nil {
-				return fmt.Errorf("cannot determine target repository: %w (pass --repository owner/name)", err)
+				return exitError{code: 2, err: fmt.Errorf("cannot determine target repository: %w (pass --repository owner/name)", err)}
 			}
 		}
 		if !repositoryPattern.MatchString(repository) {
-			return fmt.Errorf("invalid repository %q: expected owner/name", repository)
+			return exitError{code: 2, err: errors.New("invalid repository: expected owner/name")}
 		}
 		if defaultBranch == "" {
 			defaultBranch, err = localDefaultBranch(root)
 			if err != nil {
-				return fmt.Errorf("cannot determine target default branch: %w (pass --default-branch)", err)
+				return exitError{code: 2, err: fmt.Errorf("cannot determine target default branch: %w (pass --default-branch)", err)}
 			}
 		}
-		if strings.TrimSpace(defaultBranch) != defaultBranch || defaultBranch == "" || strings.ContainsAny(defaultBranch, "\r\n") {
-			return fmt.Errorf("invalid default branch %q", defaultBranch)
+		if !validGitBranchName(defaultBranch) {
+			return exitError{code: 2, err: errors.New("invalid default branch: expected a valid Git branch name")}
 		}
 		dir := filepath.Join(root, ".altruforge")
 		if err = os.MkdirAll(dir, 0700); err != nil {
@@ -351,23 +352,71 @@ var repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 func localRepository(root string) (string, error) {
 	out, err := exec.Command("git", "-C", root, "config", "--get", "remote.origin.url").Output()
 	if err != nil {
-		return "", err
+		return "", errors.New("cannot read local origin URL")
 	}
-	remote := strings.TrimSpace(string(out))
-	remote = strings.TrimSuffix(remote, ".git")
-	if i := strings.LastIndex(remote, ":"); strings.HasPrefix(remote, "git@") && i >= 0 {
-		remote = remote[i+1:]
-	} else if i := strings.Index(remote, "://"); i >= 0 {
-		remote = remote[i+3:]
-		if slash := strings.Index(remote, "/"); slash >= 0 {
-			remote = remote[slash+1:]
+	return repositoryFromGitRemote(string(out))
+}
+
+func repositoryFromGitRemote(remote string) (string, error) {
+	remote = strings.TrimSpace(remote)
+	var host, remotePath string
+	if !strings.Contains(remote, "://") {
+		sshTarget := remote
+		if at := strings.LastIndex(sshTarget, "@"); at >= 0 {
+			sshTarget = sshTarget[at+1:]
+		}
+		if candidateHost, candidatePath, found := strings.Cut(sshTarget, ":"); found && !strings.Contains(candidateHost, "/") {
+			host, remotePath = candidateHost, candidatePath
 		}
 	}
-	remote = strings.TrimPrefix(remote, "/")
-	if !repositoryPattern.MatchString(remote) {
-		return "", fmt.Errorf("origin URL %q does not identify owner/name", remote)
+	if host == "" {
+		parsed, err := url.Parse(remote)
+		if err != nil {
+			return "", errors.New("origin URL is invalid; pass --repository owner/name")
+		}
+		if parsed.Scheme != "https" && parsed.Scheme != "ssh" && parsed.Scheme != "git" {
+			return "", errors.New("origin is not a supported GitHub URL; pass --repository owner/name")
+		}
+		host, remotePath = parsed.Hostname(), parsed.Path
+		if parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Opaque != "" {
+			return "", errors.New("origin URL must identify a GitHub repository without query or fragment; pass --repository owner/name")
+		}
 	}
-	return remote, nil
+	if !strings.EqualFold(host, "github.com") {
+		return "", errors.New("origin host is not GitHub; pass --repository owner/name")
+	}
+	remotePath = strings.Trim(remotePath, "/")
+	parts := strings.Split(remotePath, "/")
+	if len(parts) != 2 {
+		return "", errors.New("origin URL does not identify a GitHub owner/repository; pass --repository owner/name")
+	}
+	repository := strings.TrimSuffix(parts[1], ".git")
+	result := parts[0] + "/" + repository
+	if !repositoryPattern.MatchString(result) {
+		return "", errors.New("origin URL does not identify a valid GitHub owner/repository; pass --repository owner/name")
+	}
+	return result, nil
+}
+
+func validGitBranchName(branch string) bool {
+	if branch == "" || len(branch) > 1024 || branch != strings.TrimSpace(branch) ||
+		branch == "@" || strings.Contains(branch, "..") || strings.Contains(branch, "@{") ||
+		strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "/") ||
+		strings.HasSuffix(branch, "/") || strings.HasSuffix(branch, ".") ||
+		strings.ContainsAny(branch, " ~^:?*[\\") {
+		return false
+	}
+	for _, char := range branch {
+		if char < 0x20 || char == 0x7f {
+			return false
+		}
+	}
+	for _, component := range strings.Split(branch, "/") {
+		if component == "" || strings.HasPrefix(component, ".") || strings.HasSuffix(component, ".lock") {
+			return false
+		}
+	}
+	return true
 }
 
 func localDefaultBranch(root string) (string, error) {

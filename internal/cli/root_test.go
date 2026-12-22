@@ -223,6 +223,73 @@ func TestInitWithExplicitIdentityNeedsNoExternalCommands(t *testing.T) {
 	}
 }
 
+func TestRepositoryFromGitRemoteRedactsCredentialsAndRequiresGitHub(t *testing.T) {
+	const marker = "synthetic-origin-token-never-print"
+	tests := []struct {
+		name     string
+		remote   string
+		wantRepo string
+		wantErr  bool
+	}{
+		{name: "https with userinfo", remote: "https://alice:" + marker + "@github.com/acme/demo.git", wantRepo: "acme/demo"},
+		{name: "ssh URL", remote: "ssh://git:" + marker + "@github.com/acme/demo.git", wantRepo: "acme/demo"},
+		{name: "scp style SSH", remote: "git@github.com:acme/demo.git", wantRepo: "acme/demo"},
+		{name: "credentials without repository path", remote: "https://alice:" + marker + "@github.com", wantErr: true},
+		{name: "malformed path with credentials", remote: "https://alice:" + marker + "@github.com/%zz", wantErr: true},
+		{name: "unknown host", remote: "https://alice:" + marker + "@gitlab.example/acme/demo.git", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := repositoryFromGitRemote(tt.remote)
+			if (err != nil) != tt.wantErr || got != tt.wantRepo {
+				t.Fatalf("repositoryFromGitRemote() = %q, %v; want %q, error=%v", got, err, tt.wantRepo, tt.wantErr)
+			}
+			if err != nil && strings.Contains(err.Error(), marker) {
+				t.Fatalf("origin credentials leaked in error: %v", err)
+			}
+		})
+	}
+}
+
+func TestInitRejectsUnsupportedOriginAndInvalidGitBranchBeforeWriting(t *testing.T) {
+	repoDir := filepath.Join(t.TempDir(), "gitlab-origin")
+	if err := os.MkdirAll(repoDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-b", "main"},
+		{"config", "user.email", "test@example.invalid"},
+		{"config", "user.name", "Test"},
+		{"commit", "--allow-empty", "-m", "init"},
+		{"remote", "add", "origin", "https://gitlab.example/acme/demo.git"},
+		{"symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"},
+	} {
+		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+	}
+	err := Execute([]string{"init", "--path", repoDir, "--default-branch", "main"}, io.Discard, io.Discard)
+	if err == nil || ExitCode(err) != 2 {
+		t.Fatalf("unsupported origin error=%v exit=%d, want exit 2", err, ExitCode(err))
+	}
+	if _, statErr := os.Stat(filepath.Join(repoDir, ".altruforge", "project.yaml")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("unsupported origin wrote files: %v", statErr)
+	}
+
+	t.Setenv("PATH", "")
+	for _, branch := range []string{"bad..branch", ".bad", "-bad", "bad/", "bad//branch", "bad.lock", "bad@{name}", "bad branch"} {
+		dir := filepath.Join(t.TempDir(), "no git required")
+		err = Execute([]string{"init", "--path", dir, "--repository", "acme/demo", "--default-branch", branch}, io.Discard, io.Discard)
+		if err == nil || ExitCode(err) != 2 {
+			t.Errorf("branch %q error=%v exit=%d, want exit 2", branch, err, ExitCode(err))
+		}
+		if _, statErr := os.Stat(filepath.Join(dir, ".altruforge", "project.yaml")); !errors.Is(statErr, os.ErrNotExist) {
+			t.Errorf("invalid branch %q wrote files: %v", branch, statErr)
+		}
+	}
+}
+
 func TestInitLocalMetadataAndWriteFailureAreTruthful(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "local repo")
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -290,8 +357,8 @@ func TestInitRejectsInvalidInputsAndConflictsBeforeSuccess(t *testing.T) {
 	dir := t.TempDir()
 	var out bytes.Buffer
 	err := Execute([]string{"init", "--path", dir, "--repository", "not-a-repository", "--default-branch", "main"}, &out, io.Discard)
-	if err == nil || strings.Contains(out.String(), "Created disabled manifest") {
-		t.Fatalf("invalid repository result: err=%v output=%q", err, out.String())
+	if err == nil || ExitCode(err) != 2 || strings.Contains(out.String(), "Created disabled manifest") {
+		t.Fatalf("invalid repository result: err=%v exit=%d output=%q", err, ExitCode(err), out.String())
 	}
 	err = Execute([]string{"init", "--path", dir, "--repository", "owner/repo", "--default-branch", "main"}, io.Discard, io.Discard)
 	if err != nil {
