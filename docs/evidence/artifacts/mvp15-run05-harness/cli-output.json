@@ -1,0 +1,1 @@
+{"details":{"reason":"implementation_failed","run_id":"run_528ceac986304963937407ba95b58816","state":"failed"},"error":{"code":5,"message":"finalize immutable source candidate: agent completed without source changes"},"schema_version":"0.1"}
