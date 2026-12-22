@@ -2,6 +2,21 @@
 
 ## Artifact status
 
+No public release exists and there is no download URL. MVP-16's local
+`0.1.0-mvp16-rc.2` Linux amd64 package is a **release candidate**, not a
+published release or workflow artifact. Its tested source, package inventory,
+checksum, provenance, and limitations are in the
+[MVP-16 candidate record](evidence/MVP-16-onboarding-release-candidate.md).
+
+### Candidate notes (not a public release)
+
+The local candidate contains the `altruforge` Linux amd64 executable and
+`INSTALL.txt`. Sidecars are the `.zip.sha256` checksum and
+`.zip.provenance.json` source/target record. The SHA-256 digest is an integrity
+check, **not a digital signature**. This candidate is unsigned and has no
+notarization; its source revision and exact digest are recorded in the evidence
+record. Do not distribute it as a supported public release.
+
 The first runtime release target is the documented Linux amd64 route under
 [ADR 0005](adr/0005-linux-amd64-first-release.md). Windows, macOS, and Linux
 arm64 packages remain experimental. The build matrix below is preserved; an

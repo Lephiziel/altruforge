@@ -43,14 +43,15 @@ current checkout:
 ```sh
 git clone https://github.com/Lephiziel/altruforge.git
 cd altruforge
-git checkout 81960bd1c403f2d1df2805f0cf14b347df0fdabe
-go build -trimpath -o ./altruforge ./cmd/altruforge
+git fetch origin implementation/mvp-16-onboarding
+git checkout 78399f94d905a1e46215a59ef3ebf6aac4dbbc5e
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ./altruforge ./cmd/altruforge
 ./altruforge --help
 ```
 
-The SHA above is the reviewed coordinator source revision, not an MVP-16
-release candidate or download. To build this onboarding candidate, check out
-the exact candidate revision recorded in
+The SHA above is the MVP-16 implementation candidate, not a public release or
+download. The generated coordinator separately pins the reusable integration
+to the reviewed source revision recorded in
 [its evidence record](docs/evidence/MVP-16-onboarding-release-candidate.md).
 For source use, install Git, Docker Engine, GitHub CLI, and Codex CLI `0.171.0`.
 Sign in only through `gh auth login` and `codex login`; no browser-session

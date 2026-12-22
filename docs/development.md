@@ -2,7 +2,7 @@
 
 ## Current checkout
 
-[PR #20](https://github.com/Lephiziel/altruforge/pull/20) merged the MVP-02 Go bootstrap: minimal Cobra help/error handling and a real SQLite persistence test. MVP-04 adds a local durable run store; see the [storage contract](storage.md) and [task handoff](tasks/MVP-04.md). MVP-08 adds a tested GitHub CAS lease coordinator and an opt-in reusable workflow template; no target workflow is activated, and the local run lifecycle does not yet consume leases. No executable release is published. Provider sign-in, contributor task execution, isolation, cancellation, orchestration-integrated recovery, and publication remain unimplemented or unverified.
+The repository contains an implemented Go CLI and composed contributor lifecycle: supported sign-in checks, project validation, task selection and leases, durable run state, Codex execution, Docker verification, cancellation/recovery, and Draft PR publication. A Linux amd64 task-to-Draft-PR scenario and lifecycle evidence are recorded in the MVP-13/15 handoffs. MVP-16 adds local disabled-by-default onboarding and a pinned caller workflow. No public release exists, the release-readiness checklist remains open, and Altruforge self-hosting is not activated. See the [CLI contract](../spec/cli.md), [platform matrix](platforms.md), and [MVP-16 candidate record](evidence/MVP-16-onboarding-release-candidate.md).
 
 The independently reviewed source commit is `65f0d894d40db5d34c48d403a1efd8e3fc430c27` with tree `2df63d0ba0c1d1fd9dba9dc3262ae77b6efd1912`. It passed 12/12 mandatory isolated offline checks before and after exceptional operator-maintenance local integration, and received fresh independent external APPROVED review. This is not an autonomous Harness approval or remote merge.
 
@@ -62,10 +62,10 @@ go test ./internal/cli -run '^TestRootHelpPropagatesWriteError$' -count=1
 - Independent external reviewer: **APPROVED** for the exact candidate and evidence, not an approved Harness review transition.
 - A subsequent documentation-only commit must pass its own GitHub Actions checks before that revision can be marked passing.
 
-The exact required offline commands and handoff are in [MVP-02](tasks/MVP-02.md). Keep the documentation and draft-contract workflow independent from application CI; see [CONTRIBUTING.md](../CONTRIBUTING.md).
+The repository's required application checks and the separate documentation/draft-contract workflow are maintained independently; see [CONTRIBUTING.md](../CONTRIBUTING.md) and [release readiness](release-readiness.md).
 
 ## Scope and limitations
 
-Do not commit runtime databases, workspace clones, run logs, credentials or provider sessions. The MVP-04 store does not by itself integrate run recovery into the CLI or provide provider/session recovery. A working CLI bootstrap is not evidence that provider sign-in, real sandbox boundaries, process-tree termination, or remote publication works.
+Do not commit runtime databases, workspace clones, run logs, credentials, or provider sessions. A local passing test or report does not certify every host, isolation route, provider version, or upstream check. Reuse accepted evidence only within its recorded environment and claim.
 
 PR #20 is merged and [Issue #4](https://github.com/Lephiziel/altruforge/issues/4) is closed. MVP-01 research evidence is complete under its issue-only macOS waiver; product runtime integration and public macOS release evidence remain separate gates.

@@ -32,4 +32,4 @@ A tested onboarding walkthrough, updated supported matrix, and a reviewed releas
 
 Use [the handoff template](../agents/HANDOFF.md). All changes and reports must be in English.
 
-See the [MVP-16 onboarding/release-candidate record](../evidence/MVP-16-onboarding-release-candidate.md) for executable commands, current issue eligibility, evidence mapping, and outstanding decisions.
+See the [MVP-16 onboarding/release-candidate record](../evidence/MVP-16-onboarding-release-candidate.md) and [handoff](../evidence/MVP-16-handoff.md) for executable commands, current issue eligibility, evidence mapping, and outstanding decisions.

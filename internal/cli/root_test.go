@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Lephiziel/altruforge/internal/store"
+	"gopkg.in/yaml.v3"
 )
 
 type failingWriter struct {
@@ -165,6 +166,8 @@ func TestInitCoordinatorUsesSameImmutablePinAndPreservesFiles(t *testing.T) {
 		!bytes.Contains(workflow, []byte("cancel-in-progress: false")) ||
 		!bytes.Contains(workflow, []byte("pull_request_target:\n    types: [closed]")) ||
 		!bytes.Contains(workflow, []byte("issue_comment:\n    types: [created]")) ||
+		bytes.Contains(workflow, []byte("\n  pull_request:\n")) ||
+		bytes.Contains(workflow, []byte("\n  push:\n")) ||
 		!bytes.Contains(workflow, []byte("contents: read")) ||
 		!bytes.Contains(workflow, []byte("contents: write")) ||
 		!bytes.Contains(workflow, []byte("pull-requests: read")) ||
@@ -172,9 +175,51 @@ func TestInitCoordinatorUsesSameImmutablePinAndPreservesFiles(t *testing.T) {
 		bytes.Contains(workflow, []byte("persist-credentials: true")) {
 		t.Fatalf("unexpected coordinator workflow:\n%s", workflow)
 	}
+	example, err := os.ReadFile(filepath.Join("..", "..", "examples", "github-coordinator", "altruforge-coordinator.yml"))
+	if err != nil || !bytes.Equal(bytes.TrimSpace(workflow), bytes.TrimSpace(example)) {
+		t.Fatalf("generated caller differs from reviewed example: err=%v", err)
+	}
+	var workflowDocument map[string]any
+	if err = yaml.Unmarshal(workflow, &workflowDocument); err != nil {
+		t.Fatalf("generated caller is invalid YAML: %v", err)
+	}
+	reusable, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "lease-coordinator.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reusableText := string(reusable)
+	for _, required := range []string{
+		"ref: ${{ github.sha }}",
+		"ref: ${{ inputs.integration_sha }}",
+		"persist-credentials: false",
+		"run: go run ./cmd/altruforge coordinator",
+	} {
+		if !strings.Contains(reusableText, required) {
+			t.Errorf("trusted reusable workflow missing %q", required)
+		}
+	}
+	if strings.Contains(reusableText, "github.event.pull_request.head.sha") ||
+		strings.Contains(reusableText, "github.event.comment.body") ||
+		strings.Contains(reusableText, "GITHUB_TOKEN") {
+		t.Fatal("trusted reusable workflow appears to execute untrusted event/PR content with write authority")
+	}
 	kept, err := os.ReadFile(existing)
 	if err != nil || string(kept) != "keep" {
 		t.Fatalf("existing file changed: %q, %v", kept, err)
+	}
+}
+
+func TestInitWithExplicitIdentityNeedsNoExternalCommands(t *testing.T) {
+	t.Setenv("PATH", "")
+	dir := filepath.Join(t.TempDir(), "No tools 日本語")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Execute([]string{"init", "--path", dir, "--repository", "owner/repo", "--default-branch", "main"}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("local init required an external command: %v", err)
+	}
+	if err := Execute([]string{"validate", "--path", dir}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("local validate required an external command: %v", err)
 	}
 }
 
@@ -271,6 +316,10 @@ func TestInitRejectsInvalidInputsAndConflictsBeforeSuccess(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(fresh, ".altruforge", "project.yaml")); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("partial manifest remained after conflict: %v", statErr)
+	}
+	kept, readErr := os.ReadFile(conflict)
+	if readErr != nil || string(kept) != "keep" {
+		t.Fatalf("conflicting user file changed: contents=%q err=%v", kept, readErr)
 	}
 }
 

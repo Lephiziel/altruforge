@@ -47,7 +47,7 @@ If a GitHub write response is ambiguous, retry the same logical request. The coo
 
 - The workflow needs repository contents write for the dedicated state branch, issue read/write for issue checks and responses, and pull-request read for publication verification and reconciliation. `GITHUB_TOKEN` is repository-scoped and is more powerful than a branch-only credential; only the pinned trusted coordinator job receives it.
 - The project maintainer owns the workflow file, its immutable Altruforge pin, the manifest, and state-branch protection. Updating the integration means reviewing and changing both pins.
-- The current application does not yet have a released local lease client or a complete end-to-end run that consumes these grants. Later MVP tasks integrate selection, run orchestration, and Draft PR publication.
+- The implemented local CLI consumes coordinator grants during `run`; a Linux task-to-Draft-PR scenario is recorded in [MVP-13 evidence](evidence/MVP-13-live-linux.md). No public executable release exists, and this evidence is not a full release qualification for every host/platform.
 - The coordinator has no hosted service fallback. GitHub API outages, missing permissions, invalid state, unresolved reservations, and contention exhaustion are explicit errors; authority is never downgraded to a local file or comment-only assignment.
 - Closed PR events emitted by GitHub Actions itself may not trigger another workflow run. A project that closes its own PR using `GITHUB_TOKEN` must run an explicit trusted reconciliation.
 
