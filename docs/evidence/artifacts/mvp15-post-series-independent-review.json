@@ -1,9 +1,12 @@
 {
   "schema_version": "0.1",
-  "evidence_type": "maintainer-reported post-series independent verification",
+  "evidence_type": "post-series independent verification reported by maintainer",
+  "performed_by": "ChatGPT reviewer",
+  "reported_by": "maintainer",
   "reported_after_slot_6": true,
   "go_version": "1.27.3",
-  "platform": "not specified in the report",
+  "source_check_platform": "not specified in the report",
+  "cli_process_check_platform": "linux/amd64",
   "targets": [
     {
       "name": "issue-3 source change",
@@ -21,13 +24,48 @@
     "go_vet": "passed",
     "independent_oracle": "passed"
   },
+  "controlled_cli_process_tests": [
+    {
+      "test": "TestProcessAcceptanceQuotaPauseAndExplicitResume",
+      "result": "passed",
+      "scenario": "deterministic 429 Codex fixture, durable pause/checkpoint, status, and explicit resume",
+      "model_call": false
+    },
+    {
+      "test": "TestProcessAcceptanceCrashRecoveryAfterExplicitResume",
+      "result": "passed",
+      "scenario": "controlled abrupt-process crash, durable recovery, and explicit resume",
+      "model_call": false
+    },
+    {
+      "test": "TestProcessAcceptanceCrashRecoveryPreservesSelectedTaskAndClaim",
+      "result": "passed",
+      "scenario": "controlled crash recovery preserves selected task and claim identity",
+      "model_call": false
+    },
+    {
+      "test": "TestProcessAcceptanceStopConfirmsChildTermination",
+      "result": "passed",
+      "scenario": "stop becomes terminal cancelled and confirms controlled child-process termination",
+      "model_call": false
+    }
+  ],
   "code_concerns_reported": false,
-  "pr_8_disposition": "technically ready for maintainer decision; not merged",
+  "pr_8_disposition": "accepted for the pilot result; unmerged",
+  "pr_8_maintainer_disposition_comment": "https://github.com/SkinyFlash/altruforge-mvp15-quality-pilot/pull/8#issuecomment-7940691653",
+  "original_pr_8_upstream_checks": "unknown",
+  "late_pr_8_unit_check_observation": {
+    "result": "passed",
+    "performed_by": "ChatGPT reviewer",
+    "does_not_rewrite_original_upstream_checks": true
+  },
   "counts_toward_slot_6_time_or_automatic_review": false,
   "raw_command_logs_archived": false,
   "limitations": [
-    "This is a post-series independent verification, not a model turn or a slot-6 automatic review.",
-    "The report did not specify the host platform.",
+    "The source checks and four CLI process checks were performed by a ChatGPT reviewer, not personally by the maintainer.",
+    "The four CLI process checks use controlled external processes; they do not prove full behavior with an active Docker worker.",
+    "No raw command logs were archived.",
+    "The source-check host platform was not specified.",
     "Passing these checks does not establish a strict paired quality comparison or complete MVP-15 acceptance."
   ]
 }

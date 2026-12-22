@@ -388,21 +388,30 @@ unsupported Codex CLI argument combination. Slot 6 was not retried.
 
 ### Subsequent independent verification (outside the pilot)
 
-- After slot 6 ended, the maintainer independently checked Draft PR #8 and the
-  slot-6 patch at its frozen base using Go `1.27.3`. For each code change,
-  `go test`, `go vet`, and the independent oracle passed; no code concerns were
-  found. PR #8 is technically ready for a maintainer decision.
+- After slot 6 ended, a ChatGPT reviewer (not the maintainer personally)
+  independently checked Draft PR #8 and the slot-6 patch at its frozen base
+  using Go `1.27.3`. For each code change, `go test`, `go vet`, and the
+  independent oracle passed; no code concerns were reported. The reviewer
+  separately observed that PR #8's unit check passed. The original slot-4
+  `upstream_checks: unknown` value remains unchanged.
+- The same reviewer reported four CLI process tests passed on Linux amd64 /
+  Go `1.27.3`: deterministic quota pause/resume,
+  `TestProcessAcceptanceCrashRecoveryAfterExplicitResume`,
+  `TestProcessAcceptanceCrashRecoveryPreservesSelectedTaskAndClaim`, and
+  `TestProcessAcceptanceStopConfirmsChildTermination`. These use controlled
+  external processes; they do not prove full behavior with an active Docker
+  worker.
 - This later verification is not included in slot 6's elapsed time and does
   not change its result: the automatic review subcommand still did not start.
   The Codex final message saying “couldn't test” describes the model's own
   actions; the wrapper ran tests, oracle, and vet after the model turn. The
   original Codex message artifact is preserved unchanged.
 - The [separate follow-up record](artifacts/mvp15-post-series-independent-review.json)
-  records the maintainer-reported checks, notes that raw command logs and host
-  platform were not supplied, and does not present them as slot-6 artifacts.
-- This verification does not mean PR #8 was accepted or merged, does not
-  publish the slot-6 candidate, and does not establish a strict paired quality
-  comparison or complete MVP-15 acceptance.
+  records the ChatGPT-reviewer provenance; raw command logs for this follow-up
+  were not archived. The maintainer accepted PR #8 as a pilot result, unmerged;
+  the [disposition comment](https://github.com/SkinyFlash/altruforge-mvp15-quality-pilot/pull/8#issuecomment-7940691653)
+  records that decision. This does not publish the slot-6 candidate or establish
+  a strict paired quality comparison or complete MVP-15 acceptance.
 
 The coordinator also produced two earlier `startup_failure` runs on PR-close
 events (`50864606326` and `50872798016`); those had no jobs and are not leases.
@@ -414,15 +423,16 @@ changing the original series ceiling or retrying any failed slot.
 
 ## Remaining MVP-15 acceptance criteria
 
-This is a **Linux/amd64 pilot**. It does not claim that Windows or macOS
-task-to-Draft-PR scenarios were part of the six-branch quality comparison.
+This is a **Linux/amd64 pilot**, consistent with ADR 0005. Windows/macOS
+qualification is separate experimental-platform work and is not a condition
+for completing MVP-15.
 Previously accepted evidence remains credited within its actual scope:
 
 | Prior accepted evidence | What it establishes | What it does not establish for this pilot |
 | --- | --- | --- |
 | [MVP-13 live Linux handoff](MVP-13-live-linux.md) | One Linux/amd64 live task-to-Draft-PR run on disposable `SkinyFlash/test`, with a coordinator-recorded publication | It used another task/repository/runtime pin and is not a quality result for public issues #2–#4 or this fixture |
 | [MVP-08 GitHub CAS evidence](MVP-08-github-cas.md) | Live GitHub state-ref conflict/retry and lease-engine scenarios including expiry and fencing | It explicitly did not execute the target project's issue-comment Actions workflow |
-| [MVP-12 publication handoff](../tasks/MVP-12.md#implementation-handoff-2026-12-12) | Linux dedicated-repository integration deliberately lost a successful PR-create response; retry reconciled the same Draft PR and coordinator state | It does not validate this fixture's current coordinator action pins or Windows/macOS end-to-end behavior |
+| [MVP-12 publication handoff](../tasks/MVP-12.md#implementation-handoff-2026-12-12) | Linux dedicated-repository integration deliberately lost a successful PR-create response; retry reconciled the same Draft PR and coordinator state | It does not validate this fixture's current coordinator action pins |
 | [MVP-06 Codex adapter evidence](MVP-06-codex-adapter.md) | Adapter-level cancellation ordering, interruption/checkpoint behavior, and auth/quota error handling tests; separate Linux live adapter turn | It is not complete run orchestration, and it does not demonstrate a real provider quota/auth failure in this pilot |
 
 These records count for the platform/component cases above; they do not
@@ -433,10 +443,12 @@ first failed slot.
 | --- | --- |
 | Complete task-to-Draft-PR scenario on Linux/amd64 | **Met by previously accepted evidence.** [MVP-13](MVP-13-live-linux.md) records a completed Linux/amd64 task-to-Draft-PR run with coordinator publication. It used another task, repository, and runtime pin, so it is not a quality result for this pilot. Windows/macOS scenarios are outside this Linux pilot's scope. |
 | Record versions, immutable revisions, configuration, results, limitations, and redacted artifacts | **Met for this pilot record.** Slots 1–6, scoped artifacts, the accepted final-slot config amendment, and the launcher review error are recorded. This does not imply MVP-15 acceptance. |
-| Exercise cancellation/recovery, quota/auth failure, lease conflict/expiry, and lost publication response | **Partial, component-scoped.** MVP-06, MVP-08, and MVP-12 provide the cases listed above. The full behavior was not composed through this pilot fixture, and no live quota/auth failure was induced. |
+| Exercise stop/cancellation and crash recovery separately | **Partial.** The post-series ChatGPT-reviewer process tests passed controlled CLI stop/child termination and two crash-recovery cases on Linux amd64 / Go 1.27.3. They do not prove active Docker-worker cleanup or recovery. `stop` ends in terminal `cancelled`; only a `paused` run can be resumed. |
+| Exercise quota/auth failures | **Partial, controlled evidence.** The post-series deterministic 429 CLI fixture passed quota pause/checkpoint/status/explicit-resume without a model call; adapter/orchestrator auth classifications have tests. A process-level controlled CLI auth-error case remains. No real quota exhaustion or provider quota event is required. |
+| Exercise lease conflict/expiry and lost publication response | **Met for existing evidence scope.** MVP-08 records live GitHub CAS/lease conflict, expiry and fencing; MVP-12 records the live lost-publication-response reconciliation. These do not need to be repeated solely for MVP-15. |
 | Evaluate the preselected bounded tasks, including failures, setup/review time, manual fixes, and later regressions | **Incomplete.** Slots 1–3 failed; slot 4 passed local checks and published PR #8; slot 5 failed without source changes; slot 6 passed tests/oracle/vet but its review subcommand did not start. No complete accepted paired comparison exists. |
 | Compare with the same coding tool and similar budgets | **Incomplete.** The direct slots had different failure points, and slot 6 used the explicitly accepted new config hash. No strict quality-pair or config-parity claim is made. |
-| Leave unmet release gates incomplete and obtain maintainer review of actual PRs | **Partial.** Coordinator/evidence PRs are merged; pilot Draft PR #8 is ready for maintainer decision but remains unmerged; slot 6's automatic review did not start, although later independent tests/oracle/vet passed. MVP-15 remains not implemented. |
+| Leave unmet release gates incomplete and obtain maintainer review of actual PRs | **Partial.** Coordinator/evidence PRs are merged; the maintainer accepted pilot Draft PR #8 as a result, unmerged. Slot 6's automatic review did not start, although later ChatGPT-reviewer tests/oracle/vet passed. MVP-15 remains incomplete. |
 
 No manual source correction was made after any failed slot. Slot 2 left a local
 candidate only; slot 3 changed no source. Slot 4's Draft PR #8 is the sole
