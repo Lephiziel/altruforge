@@ -1,5 +1,13 @@
 # MVP-15 Linux contribution-quality pilot plan
 
+> **Final disposition (2026-12-22):** The maintainer accepted MVP-15 with
+> modified scope as a bounded Linux amd64 evidence pilot. This file remains the
+> historical plan/results record; its six slots and elapsed values are
+> unchanged. Strict pairing, separate historical setup/review timings, and a
+> later-regression observation remain unknown/not established. See the
+> [maintainer acceptance record](MVP-15-maintainer-acceptance.md). No slot was
+> repeated, and no new run is authorized.
+
 ## Status
 
 The public upstream `SkinyFlash/altruforge-mvp15-quality-pilot` and
@@ -128,9 +136,10 @@ single-attempt limit. Exact issue identities and acceptance criteria are
 recorded below. Recheck issue eligibility and protocol lease/capacity state
 immediately before each branch.
 
-MVP-15 remains incomplete until the three-task paired pilot, required artifact
-redaction, actual maintainer review, and remaining acceptance evidence are
-recorded.
+At the time this prospective plan was frozen, MVP-15 remained incomplete pending
+the pilot and maintainer assessment. That historical status is superseded by
+the maintainer's modified-scope acceptance recorded in
+[MVP-15-maintainer-acceptance.md](MVP-15-maintainer-acceptance.md).
 
 ## Pre-run freeze record
 
@@ -411,7 +420,8 @@ unsupported Codex CLI argument combination. Slot 6 was not retried.
   were not archived. The maintainer accepted PR #8 as a pilot result, unmerged;
   the [disposition comment](https://github.com/SkinyFlash/altruforge-mvp15-quality-pilot/pull/8#issuecomment-7940691653)
   records that decision. This does not publish the slot-6 candidate or establish
-  a strict paired quality comparison or complete MVP-15 acceptance.
+  a strict paired quality comparison. At that time, final MVP-15 acceptance had
+  not yet been decided; see the later [maintainer acceptance record](MVP-15-maintainer-acceptance.md).
 
 The coordinator also produced two earlier `startup_failure` runs on PR-close
 events (`50864606326` and `50872798016`); those had no jobs and are not leases.
@@ -421,7 +431,11 @@ Altruforge PR #71, and the fixture pin update was reviewed and merged as fixture
 PR #7. The continuation freeze records the new common base and policy without
 changing the original series ceiling or retrying any failed slot.
 
-## Remaining MVP-15 acceptance criteria
+## Historical criterion assessment during the pilot
+
+The statuses in this section record the assessment before the final
+modified-scope maintainer decision. Current disposition is in the
+[maintainer acceptance record](MVP-15-maintainer-acceptance.md).
 
 This is a **Linux/amd64 pilot**, consistent with ADR 0005. Windows/macOS
 qualification is separate experimental-platform work and is not a condition
@@ -448,7 +462,7 @@ first failed slot.
 | Exercise lease conflict/expiry and lost publication response | **Met for existing evidence scope.** MVP-08 records live GitHub CAS/lease conflict, expiry and fencing; MVP-12 records the live lost-publication-response reconciliation. These do not need to be repeated solely for MVP-15. |
 | Evaluate the preselected bounded tasks, including failures, setup/review time, manual fixes, and later regressions | **Incomplete.** Slots 1–3 failed; slot 4 passed local checks and published PR #8; slot 5 failed without source changes; slot 6 passed tests/oracle/vet but its review subcommand did not start. No complete accepted paired comparison exists. |
 | Compare with the same coding tool and similar budgets | **Incomplete.** The direct slots had different failure points, and slot 6 used the explicitly accepted new config hash. No strict quality-pair or config-parity claim is made. |
-| Leave unmet release gates incomplete and obtain maintainer review of actual PRs | **Partial.** Coordinator/evidence PRs are merged; the maintainer accepted pilot Draft PR #8 as a result, unmerged. Slot 6's automatic review did not start, although later ChatGPT-reviewer tests/oracle/vet passed. MVP-15 remains incomplete. |
+| Leave unmet release gates incomplete and obtain maintainer review of actual PRs | **Partial at the time of this assessment.** Coordinator/evidence PRs are merged; the maintainer accepted pilot Draft PR #8 as a result, unmerged. Slot 6's automatic review did not start, although later ChatGPT-reviewer tests/oracle/vet passed. MVP-15's later modified-scope acceptance is recorded separately. |
 
 No manual source correction was made after any failed slot. Slot 2 left a local
 candidate only; slot 3 changed no source. Slot 4's Draft PR #8 is the sole

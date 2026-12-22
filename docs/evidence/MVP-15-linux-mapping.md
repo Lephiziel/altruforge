@@ -7,9 +7,12 @@ Linux amd64 is the first-release route. Windows, macOS, and Linux arm64 remain
 experimental; their runtime qualification is separate and does not block this
 Linux MVP-15 work.
 
-The audit does not complete MVP-15 or establish statistical evidence. It
-separates recorded results from missing observations and makes no claim that a
-README-marker fixture measures source-code quality.
+This mapping separates recorded results from missing observations and makes no
+claim that a README-marker fixture measures source-code quality. The maintainer
+subsequently accepted MVP-15 with a modified Linux amd64 evidence-pilot scope;
+the decision and its explicit exceptions are in the
+[maintainer acceptance record](MVP-15-maintainer-acceptance.md). The accepted
+task status does not establish statistical or comparative-quality evidence.
 
 ## Existing evidence by acceptance criterion
 
@@ -22,9 +25,9 @@ README-marker fixture measures source-code quality.
 | Authentication and quota failures | [MVP-06](MVP-06-codex-adapter.md) and [MVP-10](../tasks/MVP-10.md) contain controlled adapter/orchestrator cases. The earlier quota CLI case is in the [reviewer follow-up record](artifacts/mvp15-post-series-independent-review.json). The new [controlled CLI authentication record](artifacts/mvp15-runtime-acceptance/controlled-auth-rejection-cli.json) and test `TestMVP15ControlledAuthenticationRejectionThroughCLI` exercise the full command path. | Passed with a controlled Codex app-server `401 unauthorized` fixture and no model call: the CLI returned blocked, retained the task/checkpoint and pinned identities, emitted no credential marker, started no worker, and created no publication intent. Only the Codex provider adapter is available on this route; no billing fallback is configured or invoked. Quota pause/resume remains controlled fixture evidence, not a real quota response. Real quota exhaustion is not required and must not be awaited or induced. |
 | Lease/CAS conflict and expiry | [MVP-08 live GitHub CAS/lease evidence](MVP-08-github-cas.md) records a real non-forced-ref conflict/retry, idempotent claims, expiry/reconciliation, generation fencing and revocation. Protocol fixtures cover related failure cases. | Met for the recorded coordinator/CAS scope. The six-slot pilot also exercised coordinator-issued leases in slots 4–5. Do not repeat this scenario solely for MVP-15. It does not by itself prove full runtime cancellation/recovery. |
 | Lost publication response | [MVP-12 handoff](../tasks/MVP-12.md) records a dedicated live Linux integration that discarded a successful PR-create response; retry reconciled the same Draft PR #5 and coordinator state registered it once. | Met for the recorded publication-reconciliation scope. Do not repeat the lost-response scenario solely for MVP-15. It does not establish general task quality or cross-platform runtime behavior. |
-| Bounded task-quality evaluation | The prospective six-slot issue #2–#4 series and results table are in [MVP-15 pilot plan](MVP-15-linux-pilot-plan.md). Slot 4 produced PR #8; slot 6 produced local candidate `aa63172e5141a92d3cb7e7866a6a377f4d1afa06`. | The scheduled series is complete and all failures are recorded. Slot 6's wrapper tests/oracle/vet passed, but its automatic review did not start because of launcher argument syntax. No manual source correction is recorded. Separate setup/review phase times and a predeclared later-regression observation are absent; PR #8 is unmerged and the slot-6 candidate is unpublished, so no later regression result is available. |
-| Same-tool, similar-budget comparison | The six-slot series used three task pairs with one 300-second cap per slot; the slot-6 config amendment and actual outcomes are recorded in the pilot plan. | Not established. Slot 2 was revision-mismatched with slot 1 and never reached its oracle; slot 3 failed before source inspection while slot 4 passed; slot 5 made no source change while slot 6 passed checks under an explicitly accepted different config hash and had no automatic review. Do not claim a strict pair, config parity, statistical significance or comparative quality. |
-| Unmet release gates and actual PR review | The release checklist remains unchecked. Evidence update PR #74 was reviewed and merged; the maintainer disposition of pilot PR #8 is accepted for the pilot result, unmerged. | The three specified technical lifecycle/auth scenarios now have Linux amd64 evidence. MVP-15 final acceptance remains open because the pilot does not establish a strict paired quality comparison, and its historical setup/review phase timings and later-regression observation were not captured. Do not mark the release checklist complete from these fixtures. |
+| Bounded task-quality evaluation | The prospective six-slot issue #2–#4 series and results table are in [MVP-15 pilot plan](MVP-15-linux-pilot-plan.md). Slot 4 produced PR #8; slot 6 produced local candidate `aa63172e5141a92d3cb7e7866a6a377f4d1afa06`. | Accepted as a bounded pilot record with explicit exceptions, not as evidence of general or comparative quality. All six outcomes and failures are recorded. Slot 6's wrapper tests/oracle/vet passed, but its automatic review did not start because of launcher argument syntax. Separate setup/review phase times and a predeclared later-regression observation are **unknown / not collected**. PR #8 remains unmerged and the slot-6 candidate unpublished. |
+| Same-tool, similar-budget comparison | The six-slot series used three task pairs with one 300-second cap per slot; the slot-6 config amendment and actual outcomes are recorded in the pilot plan. | **Not established; accepted exception.** Slot 2 was revision-mismatched with slot 1 and never reached its oracle; slot 3 failed before source inspection while slot 4 passed; slot 5 made no source change while slot 6 passed checks under an explicitly accepted different config hash and had no automatic review. Do not claim a strict pair, config parity, statistical significance or comparative quality. |
+| Unmet release gates and actual PR review | See the [maintainer acceptance record](MVP-15-maintainer-acceptance.md) and [release checklist](../release-readiness.md). | The task is accepted with modified scope; all release-readiness checkboxes remain open. Draft PR #8 is accepted as a pilot result, unmerged. The MVP-15 closure does not certify release readiness or promote experimental platforms. |
 
 ## Historical Linux execution readiness snapshot
 
@@ -72,6 +75,12 @@ series with the opt-in [Linux amd64 Docker acceptance script](../../scripts/mvp1
 Raw command output, durable SQLite state summaries, and worker-process/container
 observations are archived under
 [`artifacts/mvp15-runtime-acceptance/`](artifacts/mvp15-runtime-acceptance/).
+The later [PR #76](https://github.com/Lephiziel/altruforge/pull/76), merged at
+`90d2da5490ddc9a6ac621700ace57db690116f00`, fixes the stop owner-handoff path
+so run A's remaining workers are cleaned before confirmation while run B's
+resources remain protected. It also orders and checks the process fixture's
+PID/readiness markers. These implementation and regression checks are credited
+separately from pilot slots and do not alter their results or budget.
 
 ## Retrospective bounded task set
 
@@ -100,7 +109,7 @@ The task handoffs do not consistently record setup time, review time, manual
 fixes, or later regression windows. No same-tool/same-budget comparison can be
 computed. These gaps keep the quality-evaluation criterion open.
 
-## Remaining acceptance work
+## Explicit exceptions retained in final acceptance
 
 This is a closure checklist, not authorization to retry any of the six slots or
 spend their unused budget:
@@ -111,10 +120,12 @@ spend their unused budget:
 - The maintainer has accepted Draft PR #8 as a pilot result, unmerged. Preserve
   its original `upstream_checks: unknown`; record the later unit-pass
   observation separately and do not rewrite the historical field.
-- Record phase-separated setup/review durations and a predeclared later
-  regression window in any separately authorized contribution evaluation.
-  Historical phase timings and regression observations not captured by this
-  pilot remain unknown; do not reconstruct or invent them.
+- Historical phase-separated setup/review durations and later regression
+  observations were not collected. They remain unknown; do not reconstruct or
+  invent them.
+- Strict paired comparison was not established. Any prospective comparison is
+  tracked separately in [Issue #77](https://github.com/Lephiziel/altruforge/issues/77);
+  it needs a maintainer-approved plan and explicit budget before any new run.
 The six-slot series is closed. Any additional live work is a separate,
 explicitly budgeted maintainer decision; lease/CAS and lost-publication-response
 scenarios already evidenced by MVP-08 and MVP-12 do not need to be repeated
@@ -129,6 +140,9 @@ solely for this task.
   `1f30740a1b2b3999f15651bcb81f69523c6b0ec2`.
 - Draft PR #8 is accepted as a pilot result, unmerged; its historical upstream
   check result remains `unknown`, with the later unit-pass observation separate.
-  The three additional scenarios do not resolve strict pairing or missing
-  historical setup/review/regression evidence. MVP-15 and release-readiness
-  gates remain open for final maintainer assessment.
+  The three additional scenarios and PR #76 close the mapped lifecycle/auth
+  evidence gaps but do not resolve strict pairing or missing historical
+  setup/review/regression observations.
+- Final task disposition: accepted with modified scope on 2026-12-22. See the
+  [maintainer acceptance record](MVP-15-maintainer-acceptance.md). Release
+  readiness remains open.
