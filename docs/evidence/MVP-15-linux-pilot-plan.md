@@ -417,13 +417,13 @@ Slot 3 also used the new base and failed before changing source. Slot 4
 completed and published issue #3 as Draft PR #8. Slot 5 selected issue #4 but
 failed without changing source; do not retry slots 2, 3, or 5.
 
-Before original slot 4, the next Altruforge-assisted run, verify that issue #2
-has the manifest's excluded `needs-design` label and that issues #3 and #4
-remain open and eligible. If `needs-design` is absent, apply that existing
-exclusion label before running and record the change as a manual eligibility
-intervention. The manifest's `oldest_first` selection then skips #2 and selects
-task #3. Do not remove or alter issue #2's acceptance criteria, and do not
-fabricate a lease.
+Historical preflight instruction for original slot 4 (completed; not a current
+gate): verify that issue #2 has the manifest's excluded `needs-design` label
+and that issues #3 and #4 remain open and eligible. If `needs-design` is absent,
+apply that existing exclusion label before running and record the change as a
+manual eligibility intervention. The manifest's `oldest_first` selection then
+skips #2 and selects task #3. Do not remove or alter issue #2's acceptance
+criteria, and do not fabricate a lease.
 
 Before slot 4, issue #2 was confirmed to have `needs-design` (added by
 `Lephiziel` at `2026-12-22T03:09:40Z`). Issues #3 and #4 were open,
@@ -441,7 +441,7 @@ The remaining sequence is:
 | 1 | #2 Altruforge-assisted | Already failed before model invocation on the historical base/runtime/policy; preserve result and `189.611337429` seconds; never retry |
 | 2 | #2 Direct Codex | Already failed after one implementation attempt in `51.594249600` seconds; preserve result; never retry |
 | 3 | #3 Direct Codex | Already failed before source inspection/change in `15.284093657` seconds; preserve result; never retry |
-| 4 | #3 Altruforge-assisted | Completed once; checks passed and Draft PR #8 was published; preserve result |
+| 4 | #3 Altruforge-assisted | Completed once; local tests, vet, independent oracle, fixture unit, and coordinator workflow passed; upstream PR checks were unknown; Draft PR #8 was published; preserve result |
 | 5 | #4 Altruforge-assisted | Failed after one attempt with no source changes in `76.823140021` seconds; lease reservation expires naturally; never retry |
 | 6 | #4 Direct Codex | Not started; after this plan amendment merges, run once on the same common base under the newly accepted config hash; do not publish or claim strict config parity with slots 2–3 |
 
