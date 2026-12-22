@@ -19,9 +19,10 @@ been claimed, no Codex model turn had started, no coordinator lease had been
 created, and no contribution PR had been published. The first scheduled harness
 branch was then attempted and failed before a model turn because the coordinator
 workflow could not resolve its pinned `setup-go` action. The remaining five
-branches were not started or retried; continuation retires original slot 2 and
-conditions original slots 3–6 on the reviewed coordinator/fixture pin updates.
-The public README-marker fixture is not a source-quality target.
+branches had not started at that time. The failed slot 1 will not be retried;
+continuation preserves the already planned slot 2 Direct Codex baseline and
+conditions slots 2–6 on the reviewed coordinator/fixture pin updates. The
+public README-marker fixture is not a source-quality target.
 
 ## Prospective task requirements
 
@@ -214,7 +215,7 @@ cannot grant a lease with its current pinned action reference.
 | Execution order | Pair/task/treatment | Result |
 | ---: | --- | --- |
 | 1 | Pair 1, issue #2, Altruforge-assisted | Failed before model invocation while awaiting the trusted coordinator claim |
-| 2 | Pair 1, issue #2, Direct Codex | Not started; 0 seconds consumed |
+| 2 | Pair 1, issue #2, Direct Codex | Not started; preserved as the planned baseline after the coordinator failure |
 | 3 | Pair 2, issue #3, Direct Codex | Not started; 0 seconds consumed |
 | 4 | Pair 2, issue #3, Altruforge-assisted | Not started; 0 seconds consumed |
 | 5 | Pair 3, issue #4, Altruforge-assisted | Not started; 0 seconds consumed |
@@ -243,7 +244,7 @@ cannot grant a lease with its current pinned action reference.
   or provider payloads are included.
 - The runtime posted one protocol claim request to issue #2:
   comment `IC_kwDOWb4qts8AAAAB2EBwHQ`, body
-  `/altruforge claim run_7c4afdb5865f400c8125e099c5997532`. This is a request,
+  `/altruforge claim run_7c4afdb5865f400c8125e099c5997532 300`. This is a request,
   not a lease; no lease/state branch, worker, candidate branch, or PR was
   created. The comment was not edited or deleted. No model turn, model billing,
   or implementation attempt occurred.
@@ -283,7 +284,7 @@ first failed slot.
 
 | Criterion | Status after this attempt |
 | --- | --- |
-| Complete task-to-Draft-PR scenario on Windows, macOS, and Linux | **Partial.** Previously accepted MVP-13 evidence supplies the Linux platform scenario for its disposable test task. This pilot's issue #2 branch failed before implementation; Windows/macOS end-to-end scenarios remain incomplete. |
+| Complete task-to-Draft-PR scenario on Linux/amd64 | **Met by previously accepted evidence.** [MVP-13](MVP-13-live-linux.md) records a completed Linux/amd64 task-to-Draft-PR run with coordinator publication. It used another task, repository, and runtime pin, so it is not a quality result for this pilot. Windows/macOS scenarios are outside this Linux pilot's scope. |
 | Record versions, immutable revisions, configuration, results, limitations, and redacted artifacts | **Partial.** The freeze and failure have redacted CLI/status/coordinator artifacts and prior scoped evidence; no implementation artifact was produced by this pilot. |
 | Exercise cancellation/recovery, quota/auth failure, lease conflict/expiry, and lost publication response | **Partial, component-scoped.** MVP-06, MVP-08, and MVP-12 provide the cases listed above. The full behavior was not composed through this pilot fixture, and no live quota/auth failure was induced. |
 | Evaluate the preselected bounded tasks, including failures, setup/review time, manual fixes, and later regressions | **Incomplete.** The one failure was infrastructure before implementation; no task quality, review, manual-fix, or regression evidence exists. |
@@ -304,37 +305,43 @@ the fixture's two pins are updated together in a separate reviewed PR.
 
 | Continuation input | Revision/status |
 | --- | --- |
-| Coordinator workflow fix | [PR #71](https://github.com/Lephiziel/altruforge/pull/71), head `cbfba15f095b4220413ed310bb4912e6eb4ffa71`; merge commit pending review |
-| Fixture workflow/runtime pin | Separate fixture PR pending PR #71 merge; both `uses` and `integration_sha` must become that exact merge SHA |
+| Coordinator workflow fix | [PR #71](https://github.com/Lephiziel/altruforge/pull/71), merged as `38cf41bcd80bc78757e013f2800067482c2081b7` |
+| Fixture workflow/runtime pin | Separate fixture PR pending; both `uses` and `integration_sha` must become the exact PR #71 merge SHA |
 | New common fixture base and policy digest | Pending fixture PR merge; record the actual resulting `main` SHA and recomputed digest before any continuation model turn |
 | Frozen Codex/model/config | Keep Codex `0.171.0`, ChatGPT sign-in, model `gpt-6-luna`, reasoning `medium`, and the same config hash unless a new reviewed plan explicitly supersedes this one |
 
 Continue the existing series; do not create a replacement series or reset its
-clock. Branch 1 remains failed and charged `189.611337429` seconds. Retire
-original slot 2 (direct issue #2) without running it. Before the next
-Altruforge-assisted run, verify that issue #2 has the manifest's excluded
-`needs-design` label and that issues #3 and #4 remain open and eligible. If
-`needs-design` is absent, apply that existing exclusion label before running
-and record the change as a manual eligibility intervention. The manifest's
-`oldest_first` selection then skips #2 and selects #3. Do not remove or alter
-issue #2's acceptance criteria, and do not fabricate a lease.
+clock. Branch 1 remains failed on the historical base/runtime/policy recorded
+above and charged `189.611337429` seconds; never retry that Altruforge-assisted
+slot. Preserve original slot 2 as the first Direct Codex run for issue #2. It
+will use the new common fixture base and policy after the fixture-pin PR merges,
+so it is not revision-matched to failed slot 1 and must not be reported as a
+valid paired quality comparison. Slots 3–6 also use the new common base.
+
+Before original slot 4, the next Altruforge-assisted run, verify that issue #2
+has the manifest's excluded `needs-design` label and that issues #3 and #4
+remain open and eligible. If `needs-design` is absent, apply that existing
+exclusion label before running and record the change as a manual eligibility
+intervention. The manifest's `oldest_first` selection then skips #2 and selects
+#3. Do not remove or alter issue #2's acceptance criteria, and do not fabricate
+a lease.
 
 The remaining sequence is:
 
 | Original slot | Pair/task/treatment | Continuation |
 | ---: | --- | --- |
-| 1 | #2 Altruforge-assisted | Already failed; preserve result and `189.611337429` seconds |
-| 2 | #2 Direct Codex | Retired; never run or replaced |
+| 1 | #2 Altruforge-assisted | Already failed before model invocation on the historical base/runtime/policy; preserve result and `189.611337429` seconds; never retry |
+| 2 | #2 Direct Codex | Run once from the new common base; explicitly revision-mismatched with slot 1, so pair 1 is not a valid quality comparison |
 | 3 | #3 Direct Codex | Run once from the new common base |
-| 4 | #3 Altruforge-assisted | Run once; oldest eligible task is #3 |
+| 4 | #3 Altruforge-assisted | Run once after slot 2; exclude #2 via `needs-design`, then oldest eligible task is #3 |
 | 5 | #4 Altruforge-assisted | Run once after #3 is leased/published or otherwise no longer eligible |
-| 6 | #4 Direct Codex | Run once from the same new common base |
+| 6 | #4 Direct Codex | Run once from the same new common base as slot 5 |
 
 Each started continuation branch retains its original maximum of 300 seconds.
 The original series ceiling remains 1,800 seconds: `189.611337429` seconds are
-already charged, leaving at most `1,610.388662571` seconds. At most four
-continuation branches are planned, so at most 1,200 additional seconds can be
-used; the other `410.388662571` seconds are not reassigned to extra tasks.
-If the repaired coordinator still fails, record that scheduled branch as a
-failure and stop rather than retrying, selecting issue #2, editing lease state,
-or increasing the ceiling.
+already charged, leaving at most `1,610.388662571` seconds. Five continuation
+branches can use at most `1,500` additional seconds, for a series total of
+`1,689.611337429` seconds; at least `110.388662571` seconds remain unused. No
+retry or extra task may use that remainder. If the repaired coordinator fails
+on a scheduled harness slot, record that slot as failed and stop rather than
+retrying it, editing lease state, or increasing the ceiling.
