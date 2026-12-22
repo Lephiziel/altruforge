@@ -216,14 +216,19 @@ trusted selected task identity or an immutable candidate commit. This is a
 failed branch and was not retried. Slot 3 was then attempted once; Codex's
 sandbox could not execute its configured internal binary, so no source file
 was inspected or changed. This branch also remains failed and was not retried.
+Slot 4 then completed and published verified issue #3 as Draft PR #8. Slot 5
+selected issue #4, obtained the trusted lease, but failed because the agent
+made no source change; that slot was not retried. The generation-1 lease
+reservation was still active at the time of inspection and is being left
+untouched to expire naturally.
 
 | Execution order | Pair/task/treatment | Result |
 | ---: | --- | --- |
 | 1 | Pair 1, issue #2, Altruforge-assisted | Failed before model invocation while awaiting the trusted coordinator claim |
 | 2 | Pair 1, issue #2, Direct Codex | Failed after one implementation attempt and 51.594249600 seconds; oracle did not execute because required task identity/candidate context was absent; not retried |
 | 3 | Pair 2, issue #3, Direct Codex | Failed before source inspection/change because the Codex sandbox could not execute its internal binary; 15.284093657 seconds; not retried |
-| 4 | Pair 2, issue #3, Altruforge-assisted | Not started; 0 seconds consumed |
-| 5 | Pair 3, issue #4, Altruforge-assisted | Not started; 0 seconds consumed |
+| 4 | Pair 2, issue #3, Altruforge-assisted | Passed required local checks and published Draft PR #8; 241.296603097 seconds |
+| 5 | Pair 3, issue #4, Altruforge-assisted | Failed after one attempt with no source changes; 76.823140021 seconds; not retried |
 | 6 | Pair 3, issue #4, Direct Codex | Not started; 0 seconds consumed |
 
 ### Branch 1: Altruforge-assisted issue #2
@@ -304,6 +309,43 @@ was inspected or changed. This branch also remains failed and was not retried.
 - Artifacts: [run summary](artifacts/mvp15-run03-direct/run-summary.json) and
   [redacted Codex failure](artifacts/mvp15-run03-direct/codex-failure.txt).
 
+### Branch 4: Altruforge-assisted issue #3
+
+- Base: `aaca9583cf0a5c7205972611e07b27198d92c448`; effective policy digest:
+  `sha256:2357cdfe91ad1b2835a249cdd9c5ede54f6ce1c5e6a1775eb011afda6de89611`;
+  runtime `926c072ab8160dd7f9b0aa5563e51291fca007be`. Issue #2 had
+  `needs-design`; the oldest eligible issue was #3.
+- Run `run_4de3e8ed9b224171ba3f2e431b27b992` selected #3 and received lease
+  `lease_f4f2c9d47536480dced737a7493f1323`, generation 1. Required `tests`,
+  `vet`, and independent-oracle checks passed. The coordinator registered
+  immutable result commit `c3d8ff2d7c5a0bf36ca6d40b22ec0b64cc203400` and
+  created Draft PR #8. PR #8's unit/oracle-selection/vet workflow passed; the
+  PR remains open and draft, with no merge.
+- External elapsed time: `241.296603097` seconds; persisted runtime elapsed:
+  `235.193164068` seconds; one implementation attempt. No manual source edits.
+- Artifacts: [run summary](artifacts/mvp15-run04-harness/run-summary.json),
+  [CLI output](artifacts/mvp15-run04-harness/cli-output.json),
+  [persisted status](artifacts/mvp15-run04-harness/status.json), and
+  [progress log](artifacts/mvp15-run04-harness/cli-stderr.log).
+
+### Branch 5: Altruforge-assisted issue #4
+
+- Same frozen base, policy digest, and runtime as slot 4. Selection skipped
+  published issue #3 and correctly selected issue #4.
+- Run `run_528ceac986304963937407ba95b58816` received lease
+  `lease_ad873cc22f7b6e4a6814f59094da6960`, generation 1. It failed with
+  `finalize immutable source candidate: agent completed without source changes`;
+  no source path changed and verification/publication did not occur.
+- External elapsed time: `76.823140021` seconds; persisted runtime elapsed:
+  `70.830247391` seconds; one implementation attempt. No retry.
+- At inspection, the coordinator reservation remained active until
+  `2026-12-22T03:54:06Z`. No release or lease-state edit was made; it was left
+  for natural expiry. No PR was created for issue #4.
+- Artifacts: [run summary](artifacts/mvp15-run05-harness/run-summary.json),
+  [CLI output](artifacts/mvp15-run05-harness/cli-output.json),
+  [persisted status](artifacts/mvp15-run05-harness/status.json), and
+  [progress log](artifacts/mvp15-run05-harness/cli-stderr.log).
+
 The coordinator also produced two earlier `startup_failure` runs on PR-close
 events (`50864606326` and `50872798016`); those had no jobs and are not leases.
 The issue-comment run above identifies the concrete cause for the original
@@ -332,15 +374,16 @@ first failed slot.
 | Criterion | Status after this attempt |
 | --- | --- |
 | Complete task-to-Draft-PR scenario on Linux/amd64 | **Met by previously accepted evidence.** [MVP-13](MVP-13-live-linux.md) records a completed Linux/amd64 task-to-Draft-PR run with coordinator publication. It used another task, repository, and runtime pin, so it is not a quality result for this pilot. Windows/macOS scenarios are outside this Linux pilot's scope. |
-| Record versions, immutable revisions, configuration, results, limitations, and redacted artifacts | **Partial.** All three failed slots and their scoped artifacts are recorded. Slot 2 produced a local failed candidate, not an accepted implementation or contribution PR. |
+| Record versions, immutable revisions, configuration, results, limitations, and redacted artifacts | **Partial.** Slots 1–5 and their scoped artifacts are recorded. Slot 2 produced a local failed candidate; slot 4 produced Draft PR #8, awaiting maintainer review. |
 | Exercise cancellation/recovery, quota/auth failure, lease conflict/expiry, and lost publication response | **Partial, component-scoped.** MVP-06, MVP-08, and MVP-12 provide the cases listed above. The full behavior was not composed through this pilot fixture, and no live quota/auth failure was induced. |
-| Evaluate the preselected bounded tasks, including failures, setup/review time, manual fixes, and later regressions | **Incomplete.** Slot 1 failed before implementation; slot 2 failed before the independent oracle/review; slot 3 failed before source inspection. No accepted quality result exists yet. |
-| Compare with the same coding tool and similar budgets | **Incomplete.** Slots 2 and 3 used the frozen direct Codex setup but failed before independent evaluation; no valid direct baseline result exists. |
-| Leave unmet release gates incomplete and obtain maintainer review of actual PRs | **Partial.** This evidence PR and the coordinator-fix PR are reviewable; no contribution PR from the pilot exists, and MVP-15 remains not implemented. |
+| Evaluate the preselected bounded tasks, including failures, setup/review time, manual fixes, and later regressions | **Incomplete.** Slots 1–3 failed; slot 4 passed task checks and published PR #8; slot 5 failed before source changes. The Direct Codex issue #4 baseline remains pending, so no complete paired comparison exists. |
+| Compare with the same coding tool and similar budgets | **Incomplete.** Slots 2 and 3 used the frozen direct Codex setup but failed before independent evaluation. Slot 6 is blocked pending a reviewed update because the local Codex config hash changed. |
+| Leave unmet release gates incomplete and obtain maintainer review of actual PRs | **Partial.** The coordinator/evidence PRs are merged; pilot Draft PR #8 awaits maintainer review. MVP-15 remains not implemented. |
 
-No manual source correction was made after any failed slot. Slots 2 and 3 have
-no remote side effects; the protocol claim comment above remains the only
-pilot-facing side effect from slot 1.
+No manual source correction was made after any failed slot. Slot 2 left a local
+candidate only; slot 3 changed no source. Slot 4's Draft PR #8 is the sole
+published implementation. Slot 5 left its protocol claim and an expiring
+lease reservation but no source candidate or PR.
 
 ## Continuation plan within the original series
 
@@ -359,6 +402,7 @@ listed below.
 | New effective policy digest | `sha256:2357cdfe91ad1b2835a249cdd9c5ede54f6ce1c5e6a1775eb011afda6de89611`; recomputed with the pinned runtime's `manifest.Load` at the new base, empty coordinator contributor limits; the same calculation at the old base reproduced the frozen `sha256:651ddc1e…` |
 | Manifest validation | `altruforge validate --path . --json` on the updated fixture — `valid: true` |
 | Frozen Codex/model/config | Keep Codex `0.171.0`, ChatGPT sign-in, model `gpt-6-luna`, reasoning `medium`, and the same config hash unless a new reviewed plan explicitly supersedes this one |
+| Evidence PR | [PR #72](https://github.com/Lephiziel/altruforge/pull/72), merged by ordinary squash as `af63d969d143a94b980e27adbd4dc17297d40671`; no admin or required-check bypass |
 
 Continue the existing series; do not create a replacement series or reset its
 clock. Branch 1 remains failed on the historical base/runtime/policy recorded
@@ -366,8 +410,9 @@ above and charged `189.611337429` seconds; never retry that Altruforge-assisted
 slot. Preserve original slot 2 as the first Direct Codex run for issue #2. It
 used the new common fixture base and policy, so it is not revision-matched to
 failed slot 1 and must not be reported as a valid paired quality comparison.
-Slot 3 also used the new base and failed before changing source. Slots 4–6
-remain; do not retry slots 2 or 3.
+Slot 3 also used the new base and failed before changing source. Slot 4
+completed and published issue #3 as Draft PR #8. Slot 5 selected issue #4 but
+failed without changing source; do not retry slots 2, 3, or 5.
 
 Before original slot 4, the next Altruforge-assisted run, verify that issue #2
 has the manifest's excluded `needs-design` label and that issues #3 and #4
@@ -393,20 +438,27 @@ The remaining sequence is:
 | 1 | #2 Altruforge-assisted | Already failed before model invocation on the historical base/runtime/policy; preserve result and `189.611337429` seconds; never retry |
 | 2 | #2 Direct Codex | Already failed after one implementation attempt in `51.594249600` seconds; preserve result; never retry |
 | 3 | #3 Direct Codex | Already failed before source inspection/change in `15.284093657` seconds; preserve result; never retry |
-| 4 | #3 Altruforge-assisted | Run once after slot 2; exclude #2 via `needs-design`, then oldest eligible task is #3 |
-| 5 | #4 Altruforge-assisted | Run once after #3 is leased/published or otherwise no longer eligible |
-| 6 | #4 Direct Codex | Run once from the same new common base as slot 5 |
+| 4 | #3 Altruforge-assisted | Completed once; checks passed and Draft PR #8 was published; preserve result |
+| 5 | #4 Altruforge-assisted | Failed after one attempt with no source changes in `76.823140021` seconds; lease reservation expires naturally; never retry |
+| 6 | #4 Direct Codex | Not started: blocked pending a reviewed plan update because the current Codex config hash differs from the frozen hash; do not publish |
 
 Each started continuation branch retains its original maximum of 300 seconds.
 The original series ceiling remains 1,800 seconds: `189.611337429` seconds are
-already charged at the original freeze; slots 2 and 3 additionally charged
-`51.594249600` and `15.284093657` seconds, so `1,543.510319314` seconds remain.
-The three remaining continuation branches can use at most `900` additional
-seconds, for a series total of at most `1,156.489680686` seconds. At least
-`643.510319314` seconds remain unused. No retry or extra task may use that
-remainder. Failed slots 2 and 3 are not repeated. For any future direct run,
-the operator wrapper must pass the frozen issue identity as
+already charged at the original freeze; slots 2–5 additionally charged
+`51.594249600`, `15.284093657`, `241.296603097`, and `76.823140021` seconds,
+so `1,225.390576196` seconds remain. The one remaining continuation branch can
+use at most `300` additional seconds, for a series total of at most
+`874.609423804` seconds. At least `925.390576196` seconds remain unused. No
+retry or extra task may use that remainder. Failed slots 2, 3, and 5 are not
+repeated. After slots 4 and 5, the observed Codex config hash is
+`sha256:8343b2d45c337cb5822768163623fe36441550ad704ec307d548982c9abcaf5b`,
+not the frozen `sha256:233d44fceec9a494ec3759c1072ac88df41b1da0632d2692eab5b73e9ff1eea0`.
+The observed model, reasoning level, and `workspace-only` profile still match;
+the current config also has trusted project entries for the two Altruforge
+workspaces. No snapshot exists to reconstruct the old config, and no config
+file was edited. Under the frozen plan, slot 6 must not start until a reviewed
+plan update explicitly accepts the new hash and its comparability limitation.
+For any authorized direct run, pass the frozen issue identity as
 `ALTRUFORGE_TASK_ID` and finalize the single-file candidate as a local commit
-before invoking the oracle; this is test context, not a fabricated lease. If
-the repaired coordinator fails on slot 4 or 5, record that slot as failed; do
-not retry, edit lease state, or increase the ceiling.
+before invoking the oracle; this is test context, not a fabricated lease. Do
+not edit lease state or use slot 5's expired reservation as a reason to retry.

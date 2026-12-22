@@ -1,0 +1,5 @@
+slot=5 treatment=altruforge-assisted task_expected=issue-4
+base=aaca9583cf0a5c7205972611e07b27198d92c448
+policy=sha256:2357cdfe91ad1b2835a249cdd9c5ede54f6ce1c5e6a1775eb011afda6de89611
+runtime=926c072ab8160dd7f9b0aa5563e51291fca007be
+prior_slot4_pr=https://github.com/SkinyFlash/altruforge-mvp15-quality-pilot/pull/8
