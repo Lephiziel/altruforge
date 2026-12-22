@@ -386,6 +386,24 @@ unsupported Codex CLI argument combination. Slot 6 was not retried.
   [vet log](artifacts/mvp15-run06-direct/go-vet.log), and
   [review launch error](artifacts/mvp15-run06-direct/review-stderr.txt).
 
+### Subsequent independent verification (outside the pilot)
+
+- After slot 6 ended, the maintainer independently checked Draft PR #8 and the
+  slot-6 patch at its frozen base using Go `1.27.3`. For each code change,
+  `go test`, `go vet`, and the independent oracle passed; no code concerns were
+  found. PR #8 is technically ready for a maintainer decision.
+- This later verification is not included in slot 6's elapsed time and does
+  not change its result: the automatic review subcommand still did not start.
+  The Codex final message saying “couldn't test” describes the model's own
+  actions; the wrapper ran tests, oracle, and vet after the model turn. The
+  original Codex message artifact is preserved unchanged.
+- The [separate follow-up record](artifacts/mvp15-post-series-independent-review.json)
+  records the maintainer-reported checks, notes that raw command logs and host
+  platform were not supplied, and does not present them as slot-6 artifacts.
+- This verification does not mean PR #8 was accepted or merged, does not
+  publish the slot-6 candidate, and does not establish a strict paired quality
+  comparison or complete MVP-15 acceptance.
+
 The coordinator also produced two earlier `startup_failure` runs on PR-close
 events (`50864606326` and `50872798016`); those had no jobs and are not leases.
 The issue-comment run above identifies the concrete cause for the original
@@ -418,7 +436,7 @@ first failed slot.
 | Exercise cancellation/recovery, quota/auth failure, lease conflict/expiry, and lost publication response | **Partial, component-scoped.** MVP-06, MVP-08, and MVP-12 provide the cases listed above. The full behavior was not composed through this pilot fixture, and no live quota/auth failure was induced. |
 | Evaluate the preselected bounded tasks, including failures, setup/review time, manual fixes, and later regressions | **Incomplete.** Slots 1–3 failed; slot 4 passed local checks and published PR #8; slot 5 failed without source changes; slot 6 passed tests/oracle/vet but its review subcommand did not start. No complete accepted paired comparison exists. |
 | Compare with the same coding tool and similar budgets | **Incomplete.** The direct slots had different failure points, and slot 6 used the explicitly accepted new config hash. No strict quality-pair or config-parity claim is made. |
-| Leave unmet release gates incomplete and obtain maintainer review of actual PRs | **Partial.** Coordinator/evidence PRs are merged; pilot Draft PR #8 remains awaiting maintainer review; slot 6's local candidate is unpublished and review-unverified. MVP-15 remains not implemented. |
+| Leave unmet release gates incomplete and obtain maintainer review of actual PRs | **Partial.** Coordinator/evidence PRs are merged; pilot Draft PR #8 is ready for maintainer decision but remains unmerged; slot 6's automatic review did not start, although later independent tests/oracle/vet passed. MVP-15 remains not implemented. |
 
 No manual source correction was made after any failed slot. Slot 2 left a local
 candidate only; slot 3 changed no source. Slot 4's Draft PR #8 is the sole

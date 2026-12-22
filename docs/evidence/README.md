@@ -30,8 +30,8 @@ Add evidence records when a task actually runs. A document describing a scenario
 | [MVP-14 packaging](MVP-14-packaging.md) | Five target packages built and native installation smoke passed on Ubuntu, macOS, and Windows; temporary CI artifacts, no public release |
 | [MVP-08 GitHub CAS](MVP-08-github-cas.md) | Live concurrent sibling-ref conflict/retry proof and local protocol tests; no target-project workflow activation |
 | [MVP-09 GitHub task selection](MVP-09-selection.md) | Deterministic fixtures, claim-conflict reselection, no-work/event persistence, and live read-only GitHub issue/PR discovery; no live claim |
-| [MVP-15 Linux evidence map](MVP-15-linux-mapping.md) | Bounded retrospective audit; Linux end-to-end pass reused, prospective quality comparison and release gates remain open |
-| [MVP-15 Linux pilot plan](MVP-15-linux-pilot-plan.md) | Paired three-task design and hard budgets; a separate private fixture is prepared disabled pending maintainer review |
+| [MVP-15 Linux evidence map](MVP-15-linux-mapping.md) | Six-slot series and post-series verification recorded; lease/CAS and lost-publication evidence credited; cancellation/recovery and end-to-end auth/quota gaps remain explicit; strict paired comparison and release gates remain open |
+| [MVP-15 Linux pilot plan](MVP-15-linux-pilot-plan.md) | Six-slot series complete within the original 1,800-second ceiling; PR #8 awaits maintainer decision; slot-6 checks passed but automatic review did not start; no strict paired comparison |
 | [Windows no-work request 08](windows/no-work-request-20261221-08.md) | Frozen guarded request and live identity preflight; native run not yet observed |
 
 Store public evidence as `docs/evidence/MVP-XX-<topic>.md`. Keep private account artifacts outside the repository.

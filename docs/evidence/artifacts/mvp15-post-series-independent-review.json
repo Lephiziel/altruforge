@@ -1,0 +1,33 @@
+{
+  "schema_version": "0.1",
+  "evidence_type": "maintainer-reported post-series independent verification",
+  "reported_after_slot_6": true,
+  "go_version": "1.27.3",
+  "platform": "not specified in the report",
+  "targets": [
+    {
+      "name": "issue-3 source change",
+      "reference": "https://github.com/SkinyFlash/altruforge-mvp15-quality-pilot/pull/8",
+      "result_commit": "c3d8ff2d7c5a0bf36ca6d40b22ec0b64cc203400"
+    },
+    {
+      "name": "issue-4 slot-6 candidate patch",
+      "base_commit": "aaca9583cf0a5c7205972611e07b27198d92c448",
+      "candidate_commit": "aa63172e5141a92d3cb7e7866a6a377f4d1afa06"
+    }
+  ],
+  "checks": {
+    "go_test": "passed",
+    "go_vet": "passed",
+    "independent_oracle": "passed"
+  },
+  "code_concerns_reported": false,
+  "pr_8_disposition": "technically ready for maintainer decision; not merged",
+  "counts_toward_slot_6_time_or_automatic_review": false,
+  "raw_command_logs_archived": false,
+  "limitations": [
+    "This is a post-series independent verification, not a model turn or a slot-6 automatic review.",
+    "The report did not specify the host platform.",
+    "Passing these checks does not establish a strict paired quality comparison or complete MVP-15 acceptance."
+  ]
+}
