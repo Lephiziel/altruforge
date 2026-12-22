@@ -6,6 +6,8 @@ MVP-01 evidence is complete under the maintainer-directed macOS issue waiver. MV
 
 MVP-01 records the tested Linux/Windows Codex boundary and lifecycle evidence. It does not implement the production adapter or certify the executor. MVP-02 establishes a module baseline but does not certify runtime behavior.
 
+MVP-15 is accepted with a maintainer-approved modified Linux amd64 evidence-pilot scope. This task acceptance does not close release gates, establish a strict paired quality comparison, or authorize release; see the [acceptance record](../evidence/MVP-15-maintainer-acceptance.md). MVP-16 remains subject to its own acceptance criteria and the open release gates.
+
 | Task | Outcome | Dependencies | GitHub issue |
 | --- | --- | --- | --- |
 | [MVP-01](MVP-01.md) | Prove supported authentication and execution boundaries | None | [#3](https://github.com/Lephiziel/altruforge/issues/3) |
