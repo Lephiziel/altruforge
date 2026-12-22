@@ -1,0 +1,162 @@
+{
+  "config": {
+    "default_permissions": "workspace-only",
+    "desktop": {
+      "ambient-suggestions-enabled": false,
+      "conversationDetailMode": "STEPS_PROSE",
+      "followUpQueueMode": "steer",
+      "pagesFontSize": 14,
+      "reduced-motion-preference": "system",
+      "sansFontSize": 14,
+      "selected-avatar-id": "bsod",
+      "sidebar-show-projects-in-recents": false
+    },
+    "marketplaces": {
+      "openai-bundled": {
+        "source": "<redacted-home>/.codex/.tmp/bundled-marketplaces/openai-bundled",
+        "source_type": "local"
+      },
+      "openai-primary-runtime": {
+        "source": "<redacted-home>/.cache/codex-runtimes/codex-primary-runtime/plugins/openai-primary-runtime",
+        "source_type": "local"
+      }
+    },
+    "mcp_servers": {
+      "node_repl": {
+        "args": [],
+        "command": "/usr/lib/chatgpt/resources/cua_node/bin/node_repl",
+        "env": {
+          "BROWSER_USE_AVAILABLE_BACKENDS": "chrome,iab,mcpapps",
+          "BROWSER_USE_CODEX_APP_BUILD_FLAVOR": "prod",
+          "BROWSER_USE_CODEX_APP_VERSION": "26.1201.41126",
+          "BROWSER_USE_TINYSKY_ENABLED": "1",
+          "CODEX_CLI_PATH": "/usr/lib/chatgpt/resources/codex",
+          "CODEX_HOME": "<redacted-home>/.codex",
+          "NODE_REPL_INSTRUCTIONS_USE_CASE_BROWSER": "",
+          "NODE_REPL_INSTRUCTIONS_USE_CASE_CHROME": "",
+          "NODE_REPL_LAZY_TRUSTED_WORKER": "0",
+          "NODE_REPL_NATIVE_PIPE_CONNECT_TIMEOUT_MS": "1000",
+          "NODE_REPL_NODE_MODULE_DIRS": "/usr/lib/chatgpt/resources/cua_node/lib/node_modules",
+          "NODE_REPL_NODE_PATH": "/usr/lib/chatgpt/resources/cua_node/bin/node",
+          "NODE_REPL_TRUSTED_CODE_PATHS": "<redacted-home>/.codex:/usr/lib/chatgpt/resources/cua_node/lib/node_modules",
+          "NODE_REPL_TRUSTED_SERVICES": "{\"browser\":\"<redacted-home>/.codex/plugins/cache/openai-bundled/browser/26.1201.41126/scripts/browser-service.mjs\"}"
+        },
+        "env_vars": [
+          "BROWSER_USE_ACCESS_EXECUTOR_ID",
+          "BROWSER_USE_ACCESS_PIPE_PATH",
+          "BROWSER_USE_ACCESS_VERIFYING_IDENTITY",
+          "CODEX_APP_RUNTIME_CLI_PATH"
+        ],
+        "startup_timeout_sec": 120
+      }
+    },
+    "model": "gpt-6-luna",
+    "model_catalog_json": "<redacted-home>/.codex/models_custom.json",
+    "model_reasoning_effort": "medium",
+    "permissions": {
+      "workspace-only": {
+        "extends": ":workspace",
+        "filesystem": {
+          ":minimal": "read",
+          ":root": "deny",
+          ":workspace_roots": {
+            ".": "write"
+          }
+        }
+      }
+    },
+    "plugins": {
+      "browser@openai-bundled": {
+        "enabled": true
+      },
+      "chrome@openai-bundled": {
+        "enabled": true
+      },
+      "codex-app-tools@openai-bundled": {
+        "enabled": true
+      },
+      "documents@openai-primary-runtime": {
+        "enabled": true
+      },
+      "pdf@openai-primary-runtime": {
+        "enabled": true
+      },
+      "presentations@openai-primary-runtime": {
+        "enabled": true
+      },
+      "spreadsheets@openai-primary-runtime": {
+        "enabled": true
+      },
+      "template-creator@openai-primary-runtime": {
+        "enabled": true
+      },
+      "unified-computer-use@openai-bundled": {
+        "enabled": true
+      },
+      "visualize@openai-bundled": {
+        "enabled": true
+      }
+    },
+    "projects": {
+      "<local-project-path-10>": {
+        "trust_level": "trusted"
+      },
+      "<local-project-path-11>": {
+        "trust_level": "trusted"
+      },
+      "<local-project-path-12>": {
+        "trust_level": "trusted"
+      },
+      "<local-project-path-13>": {
+        "trust_level": "trusted"
+      },
+      "<local-project-path-14>": {
+        "trust_level": "trusted"
+      },
+      "<local-project-path-1>": {
+        "trust_level": "trusted"
+      },
+      "<local-project-path-2>": {
+        "trust_level": "trusted"
+      },
+      "<local-project-path-3>": {
+        "trust_level": "trusted"
+      },
+      "<local-project-path-4>": {
+        "trust_level": "trusted"
+      },
+      "<local-project-path-5>": {
+        "trust_level": "trusted"
+      },
+      "<local-project-path-6>": {
+        "trust_level": "trusted"
+      },
+      "<local-project-path-7>": {
+        "trust_level": "trusted"
+      },
+      "<local-project-path-8>": {
+        "trust_level": "trusted"
+      },
+      "<local-project-path-9>": {
+        "trust_level": "trusted"
+      }
+    },
+    "shell_environment_policy": {
+      "ignore_default_excludes": false,
+      "inherit": "core"
+    },
+    "tui": {
+      "model_availability_nux": {
+        "gpt-6.1-sol": 4
+      },
+      "screen_reader_detection_done": true,
+      "theme": "monokai-extended"
+    }
+  },
+  "redactions": [
+    "secret-like keys and token-shaped values",
+    "local home/project paths"
+  ],
+  "schema_version": "0.1",
+  "source_sha256": "8343b2d45c337cb5822768163623fe36441550ad704ec307d548982c9abcaf5b"
+}

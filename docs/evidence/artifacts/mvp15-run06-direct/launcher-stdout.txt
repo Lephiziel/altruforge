@@ -1,0 +1,15 @@
+base_sha=aaca9583cf0a5c7205972611e07b27198d92c448
+policy_digest=sha256:2357cdfe91ad1b2835a249cdd9c5ede54f6ce1c5e6a1775eb011afda6de89611
+runtime_sha=926c072ab8160dd7f9b0aa5563e51291fca007be
+task_id=github:SkinyFlash/altruforge-mvp15-quality-pilot#4
+slot=6 treatment=direct-codex budget=300s
+codex_exit=0
+changed_paths=pilot/src/parse_page_range.go
+untracked_paths=
+candidate_commit_exit=0
+candidate_sha=aa63172e5141a92d3cb7e7866a6a377f4d1afa06
+go_test_exit=0
+oracle_exit=0
+go_vet_exit=0
+review_exit=2
+elapsed_seconds=53.406626919

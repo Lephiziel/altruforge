@@ -1,0 +1,94 @@
+diff --git a/pilot/src/parse_page_range.go b/pilot/src/parse_page_range.go
+index 83355d0..1562ef1 100644
+--- a/pilot/src/parse_page_range.go
++++ b/pilot/src/parse_page_range.go
+@@ -1,8 +1,85 @@
+ package src
+ 
+-import "errors"
++import (
++	"errors"
++	"strings"
++)
+ 
+-// ParsePageRange is intentionally incomplete until the pilot task is completed.
+-func ParsePageRange(_ string) ([]int, error) {
+-	return nil, errors.New("not implemented")
++// ParsePageRange parses comma-separated page numbers and inclusive ranges.
++func ParsePageRange(input string) ([]int, error) {
++	parseNumber := func(value string) (int, error) {
++		value = strings.TrimSpace(value)
++		if value == "" {
++			return 0, errors.New("empty page number")
++		}
++
++		n := 0
++		for i := 0; i < len(value); i++ {
++			c := value[i]
++			if c < '0' || c > '9' {
++				return 0, errors.New("page number must contain ASCII decimal digits")
++			}
++			n = n*10 + int(c-'0')
++			if n > 10000 {
++				return 0, errors.New("page number exceeds 10000")
++			}
++		}
++		if n == 0 {
++			return 0, errors.New("page number must be positive")
++		}
++		return n, nil
++	}
++
++	if strings.TrimSpace(input) == "" {
++		return nil, errors.New("page range is empty")
++	}
++
++	pages := make([]int, 0)
++	seen := make(map[int]struct{})
++	for _, item := range strings.Split(input, ",") {
++		item = strings.TrimSpace(item)
++		if item == "" {
++			return nil, errors.New("empty page range item")
++		}
++
++		first, last := 0, 0
++		if strings.Count(item, "-") == 0 {
++			var err error
++			first, err = parseNumber(item)
++			if err != nil {
++				return nil, err
++			}
++			last = first
++		} else {
++			if strings.Count(item, "-") != 1 {
++				return nil, errors.New("malformed page range")
++			}
++			parts := strings.SplitN(item, "-", 2)
++			var err error
++			first, err = parseNumber(parts[0])
++			if err != nil {
++				return nil, err
++			}
++			last, err = parseNumber(parts[1])
++			if err != nil {
++				return nil, err
++			}
++			if first > last {
++				return nil, errors.New("descending page range")
++			}
++		}
++
++		if len(pages)+(last-first+1) > 10000 {
++			return nil, errors.New("page range expands to more than 10000 pages")
++		}
++		for page := first; page <= last; page++ {
++			if _, ok := seen[page]; ok {
++				return nil, errors.New("duplicate or overlapping page")
++			}
++			seen[page] = struct{}{}
++			pages = append(pages, page)
++		}
++	}
++
++	return pages, nil
+ }
