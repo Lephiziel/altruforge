@@ -319,8 +319,10 @@ untouched to expire naturally.
   `lease_f4f2c9d47536480dced737a7493f1323`, generation 1. Required `tests`,
   `vet`, and independent-oracle checks passed. The coordinator registered
   immutable result commit `c3d8ff2d7c5a0bf36ca6d40b22ec0b64cc203400` and
-  created Draft PR #8. PR #8's unit/oracle-selection/vet workflow passed; the
-  PR remains open and draft, with no merge.
+  created Draft PR #8. The fixture's unit check passed. The run's
+  `pull_request.upstream_checks` remained `unknown`, so no upstream
+  oracle-selection/vet result is claimed. The PR remains open and draft, with
+  no merge.
 - External elapsed time: `241.296603097` seconds; persisted runtime elapsed:
   `235.193164068` seconds; one implementation attempt. No manual source edits.
 - Artifacts: [run summary](artifacts/mvp15-run04-harness/run-summary.json),
