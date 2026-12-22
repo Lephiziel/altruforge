@@ -306,10 +306,11 @@ was inspected or changed. This branch also remains failed and was not retried.
 
 The coordinator also produced two earlier `startup_failure` runs on PR-close
 events (`50864606326` and `50872798016`); those had no jobs and are not leases.
-The issue-comment run above identifies the concrete cause for the actual
-failure. Fixing and repinning the coordinator workflow, changing the frozen
-base/policy, or retrying any branch requires a new reviewed pilot plan; none was
-done as part of this run.
+The issue-comment run above identifies the concrete cause for the original
+slot-1 failure. The coordinator workflow repair was reviewed and merged as
+Altruforge PR #71, and the fixture pin update was reviewed and merged as fixture
+PR #7. The continuation freeze records the new common base and policy without
+changing the original series ceiling or retrying any failed slot.
 
 ## Remaining MVP-15 acceptance criteria
 
@@ -375,6 +376,15 @@ exclusion label before running and record the change as a manual eligibility
 intervention. The manifest's `oldest_first` selection then skips #2 and selects
 task #3. Do not remove or alter issue #2's acceptance criteria, and do not
 fabricate a lease.
+
+Before slot 4, issue #2 was confirmed to have `needs-design` (added by
+`Lephiziel` at `2026-12-22T03:09:40Z`). Issues #3 and #4 were open,
+`pilot-ready`, unassigned, and had no comments; there were no open task PRs or
+`altruforge/leases` branch. The fixture manifest validated, the coordinator
+workflow pins both matched `38cf41bcd80bc78757e013f2800067482c2081b7`, the
+pinned runtime CLI was rebuilt from `926c072ab8160dd7f9b0aa5563e51291fca007be`
+and passed `doctor --json` with Codex `0.171.0`, and the configured Docker
+image digest was available as `linux/amd64`.
 
 The remaining sequence is:
 
