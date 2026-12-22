@@ -1,6 +1,6 @@
 # MVP-16 Finalize maintainer onboarding and enable proven self-hosting
 
-Status: not implemented.
+Status: implementation prepared; release and self-hosting activation remain blocked pending maintainer review and release-readiness evidence.
 Dependencies: [MVP-14](MVP-14.md), [MVP-15](MVP-15.md)
 
 ## Outcome
@@ -15,12 +15,12 @@ Turn the verified runtime into documented opt-in project onboarding and a truthf
 
 ## Acceptance criteria
 
-- [ ] Generate documented project files and the proven coordinator integration without guessed permissions or nonexistent release URLs.
-- [ ] Document how maintainers choose eligible labels, checks, limits, and protected paths.
-- [ ] Keep AI-generated provenance distinct from project-controlled verification.
-- [ ] Enable this repository self-hosting only after its runtime, tasks, checks, and integration actually work.
-- [ ] Replace planning-only README sections with verified install/usage information and actual evidence links.
-- [ ] Confirm release readiness and a usable private reporting/contact path with the maintainer before advertising the public runtime.
+- [x] Generate a disabled project manifest, instructions, and opt-in caller workflow with an existing reviewed immutable coordinator pin; reject conflicts and do not claim partial success.
+- [x] Document maintainer choices for eligible/excluded labels, checks, limits, and protected paths; the repository has no eligible issue and no label was added.
+- [x] Keep local/AI-generated provenance separate from project-controlled checks, upstream CI, and maintainer review.
+- [ ] Enable self-hosting only after the remaining runtime, task, check, coordinator, and GitHub-setting gates are actually verified. The manifest remains disabled.
+- [ ] Replace the planning-oriented public README with fully release-verified install/usage information; candidate instructions and exact source-build/package checks are recorded, but the release gate remains open.
+- [ ] Confirm a usable private reporting/contact path and complete the release gates with the maintainer before advertising a public runtime.
 
 ## Out of scope
 
@@ -31,3 +31,5 @@ A marketplace, second-provider parity, native-platform build targets, and auto-m
 A tested onboarding walkthrough, updated supported matrix, and a reviewed release checklist.
 
 Use [the handoff template](../agents/HANDOFF.md). All changes and reports must be in English.
+
+See the [MVP-16 onboarding/release-candidate record](../evidence/MVP-16-onboarding-release-candidate.md) for executable commands, current issue eligibility, evidence mapping, and outstanding decisions.

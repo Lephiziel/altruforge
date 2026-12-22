@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -109,7 +110,7 @@ func TestInitCreatesDisabledManifestWithoutOverwriting(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := Execute([]string{"init", "--path", dir}, &out, io.Discard); err != nil {
+	if err := Execute([]string{"init", "--path", dir, "--repository", "owner/repo", "--default-branch", "main"}, &out, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, ".altruforge", "project.yaml"))
@@ -125,8 +126,131 @@ func TestInitCreatesDisabledManifestWithoutOverwriting(t *testing.T) {
 	if err = Execute([]string{"validate", "--path", dir, "--json"}, io.Discard, io.Discard); err != nil {
 		t.Fatalf("validate generated disabled manifest: %v", err)
 	}
-	if err = Execute([]string{"init", "--path", dir}, io.Discard, io.Discard); err == nil {
+	if err = Execute([]string{"init", "--path", dir, "--repository", "owner/repo", "--default-branch", "main"}, io.Discard, io.Discard); err == nil {
 		t.Fatal("second init overwrote existing manifest")
+	}
+}
+
+func TestInitCoordinatorUsesSameImmutablePinAndPreservesFiles(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "project with spaces 日本語")
+	if err := os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	existing := filepath.Join(dir, ".github", "workflows", "keep.yml")
+	if err := os.WriteFile(existing, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Execute([]string{"init", "--path", dir, "--repository", "Lephiziel/altruforge", "--default-branch", "main", "--coordinator"}, &out, io.Discard); err != nil {
+		t.Fatalf("init: %v: %s", err, out.String())
+	}
+	manifestPath := filepath.Join(dir, ".altruforge", "project.yaml")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte("enabled: false")) || bytes.Contains(data, []byte("example/project")) ||
+		!bytes.Contains(data, []byte(`repository: "Lephiziel/altruforge"`)) {
+		t.Fatalf("unexpected generated manifest:\n%s", data)
+	}
+	if err = Execute([]string{"validate", "--path", dir}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("validate generated manifest: %v", err)
+	}
+	workflow, err := os.ReadFile(filepath.Join(dir, ".github", "workflows", "altruforge-coordinator.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := "81960bd1c403f2d1df2805f0cf14b347df0fdabe"
+	if bytes.Count(workflow, []byte(pin)) != 2 || bytes.Contains(workflow, []byte("main@")) ||
+		!bytes.Contains(workflow, []byte("cancel-in-progress: false")) ||
+		!bytes.Contains(workflow, []byte("pull_request_target:\n    types: [closed]")) ||
+		!bytes.Contains(workflow, []byte("issue_comment:\n    types: [created]")) ||
+		!bytes.Contains(workflow, []byte("contents: read")) ||
+		!bytes.Contains(workflow, []byte("contents: write")) ||
+		!bytes.Contains(workflow, []byte("pull-requests: read")) ||
+		bytes.Contains(workflow, []byte("actions/checkout")) ||
+		bytes.Contains(workflow, []byte("persist-credentials: true")) {
+		t.Fatalf("unexpected coordinator workflow:\n%s", workflow)
+	}
+	kept, err := os.ReadFile(existing)
+	if err != nil || string(kept) != "keep" {
+		t.Fatalf("existing file changed: %q, %v", kept, err)
+	}
+}
+
+func TestInitLocalMetadataAndWriteFailureAreTruthful(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "local repo")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "user.email", "test@example.invalid"}, {"config", "user.name", "Test"}, {"commit", "--allow-empty", "-m", "init"}} {
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+	}
+	for _, args := range [][]string{{"remote", "add", "origin", "https://github.com/acme/demo.git"}, {"symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"}} {
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+	}
+	var out bytes.Buffer
+	if err := Execute([]string{"init", "--path", dir}, &out, io.Discard); err != nil {
+		t.Fatalf("local metadata init: %v: %s", err, out.String())
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".altruforge", "project.yaml"))
+	if err != nil || !bytes.Contains(data, []byte(`repository: "acme/demo"`)) || !bytes.Contains(data, []byte(`default_branch: "trunk"`)) {
+		t.Fatalf("local Git metadata not reflected: err=%v manifest=%q", err, data)
+	}
+
+	failed := filepath.Join(t.TempDir(), "partial")
+	if err = os.MkdirAll(failed, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(failed, ".github"), []byte("not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	err = Execute([]string{"init", "--path", failed, "--repository", "acme/demo", "--default-branch", "main", "--coordinator"}, &out, io.Discard)
+	if err == nil || strings.Contains(out.String(), "Created disabled manifest") {
+		t.Fatalf("write failure reported success: err=%v output=%q", err, out.String())
+	}
+	if _, statErr := os.Stat(filepath.Join(failed, ".altruforge", "project.yaml")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("partial files were not cleaned after write failure: %v", statErr)
+	}
+}
+
+func TestInitRejectsInvalidInputsAndConflictsBeforeSuccess(t *testing.T) {
+	dir := t.TempDir()
+	var out bytes.Buffer
+	err := Execute([]string{"init", "--path", dir, "--repository", "not-a-repository", "--default-branch", "main"}, &out, io.Discard)
+	if err == nil || strings.Contains(out.String(), "Created disabled manifest") {
+		t.Fatalf("invalid repository result: err=%v output=%q", err, out.String())
+	}
+	err = Execute([]string{"init", "--path", dir, "--repository", "owner/repo", "--default-branch", "main"}, io.Discard, io.Discard)
+	if err != nil {
+		t.Fatalf("first init: %v", err)
+	}
+	conflict := filepath.Join(dir, ".altruforge", "instructions.md")
+	if err = os.WriteFile(conflict, []byte("maintainer content"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fresh := filepath.Join(t.TempDir(), "conflict")
+	if err = os.MkdirAll(filepath.Join(fresh, ".altruforge"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	conflict = filepath.Join(fresh, ".altruforge", "instructions.md")
+	if err = os.WriteFile(conflict, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	err = Execute([]string{"init", "--path", fresh, "--repository", "owner/repo", "--default-branch", "main"}, &out, io.Discard)
+	if err == nil || strings.Contains(out.String(), "Created disabled manifest") {
+		t.Fatalf("conflict result: err=%v output=%q", err, out.String())
+	}
+	if _, statErr := os.Stat(filepath.Join(fresh, ".altruforge", "project.yaml")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("partial manifest remained after conflict: %v", statErr)
 	}
 }
 

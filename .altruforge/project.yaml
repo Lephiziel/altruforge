@@ -13,7 +13,7 @@ tasks:
   - needs-design
   selection: agent_ranked
   max_active_leases: 1
-  max_open_pull_requests: 2
+  max_open_pull_requests: 1
 instructions:
 - AGENTS.md
 - .altruforge/instructions.md
@@ -27,8 +27,16 @@ policy:
   denied_paths:
   - .github/**
   - .altruforge/**
+  - .env*
+  - '**/*.pem'
+  - '**/*.key'
+  - '**/*credentials*'
   - LICENSE
   - NOTICE
+  - SECURITY.md
+  - go.mod
+  - go.sum
+  - go.work
 agent:
   backend: codex
   independent_review: true
