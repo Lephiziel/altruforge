@@ -373,8 +373,14 @@ func runAcceptanceAppServer() int {
 				prompt = params.Input[0].Text
 			}
 			if mode == "block" {
-				_ = os.WriteFile(filepath.Join(codexHome, "turn-started"), []byte("turn-start observed\n"), 0600)
-				_ = os.WriteFile(filepath.Join(codexHome, "app-server-pid"), []byte(fmt.Sprint(os.Getpid())), 0600)
+				if err := os.WriteFile(filepath.Join(codexHome, "app-server-pid"), []byte(fmt.Sprint(os.Getpid())), 0600); err != nil {
+					fmt.Fprintf(os.Stderr, "write app-server PID marker: %v\n", err)
+					return 1
+				}
+				if err := os.WriteFile(filepath.Join(codexHome, "turn-started"), []byte("turn-start observed\n"), 0600); err != nil {
+					fmt.Fprintf(os.Stderr, "write turn-start marker: %v\n", err)
+					return 1
+				}
 				continue
 			}
 			if strings.Contains(prompt, "UNTRUSTED_CANDIDATES_JSON") &&
