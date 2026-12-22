@@ -63,13 +63,14 @@ has the `agent-ready` label. No issue label or upstream setting was changed.
 | `npx --yes markdownlint-cli2 "**/*.md"` | Node/npm on Linux | Passed, 85 Markdown files. |
 | Local release candidate package/install smoke and SHA-256 verify | Linux amd64, Go `1.27.3` | Passed; see [candidate record](MVP-16-onboarding-release-candidate.md). Unsigned/not notarized; not a public release. |
 | Candidate `doctor --json` | Same host; GitHub CLI/auth and Docker available; Codex `0.178.0` | Exit 4 / `ready:false` because Codex exact `0.171.0` is required. No model invocation. |
-| Required GitHub PR checks | GitHub Actions | On prior HEAD `0b6a82a`, all four required checks passed. The PR-review fixes are being pushed in this follow-up and require a fresh run on the new HEAD. The active main ruleset requires the Ubuntu, Windows, macOS application checks and Markdown/draft contracts. |
+| Required GitHub PR checks | GitHub Actions | All four required checks passed on PR HEAD `b93cd6bb797f8639c31cacee42767875e2d8a29e`: Ubuntu, Windows, and macOS application checks plus Markdown/draft contracts. The active main ruleset requires these four checks. |
 
-The prior PR #79 run `51089045655` also showed the optional Windows executor
-integration failing during the final executor exercise; its log confirms a
-30-second Docker version timeout, tracked by [Issue #42](https://github.com/Lephiziel/altruforge/issues/42).
-This is not a required check or a Linux MVP-16 blocker. The optional macOS
-executor integration was pending on that run.
+On the same PR run, the optional Linux executor integration and package matrix
+passed. The optional Windows executor integration failed during the final
+executor exercise with a 30-second Docker version timeout, tracked by
+[Issue #42](https://github.com/Lephiziel/altruforge/issues/42); optional macOS
+executor integration had not completed when checked. Neither is one of the
+four required PR checks or a Linux MVP-16 blocker.
 
 ## Existing evidence reused
 
