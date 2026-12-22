@@ -235,6 +235,12 @@ cannot grant a lease with its current pinned action reference.
   `max_attempts: 1`, `elapsed_seconds: 184.030215318`, and a 300-second limit.
   CLI exit code was `6`: `await trusted coordinator claim result: context
   deadline exceeded`.
+- Redacted machine-readable artifacts are checked in:
+  [CLI report](artifacts/mvp15-run01/cli-report.json),
+  [persisted status](artifacts/mvp15-run01/status.json), and
+  [coordinator log](artifacts/mvp15-run01/coordinator-log-redacted.txt).
+  The coordinator copy redacts the hosted runner worker UUID; no credentials
+  or provider payloads are included.
 - The runtime posted one protocol claim request to issue #2:
   comment `IC_kwDOWb4qts8AAAAB2EBwHQ`, body
   `/altruforge claim run_7c4afdb5865f400c8125e099c5997532`. This is a request,
@@ -278,7 +284,7 @@ first failed slot.
 | Criterion | Status after this attempt |
 | --- | --- |
 | Complete task-to-Draft-PR scenario on Windows, macOS, and Linux | **Partial.** Previously accepted MVP-13 evidence supplies the Linux platform scenario for its disposable test task. This pilot's issue #2 branch failed before implementation; Windows/macOS end-to-end scenarios remain incomplete. |
-| Record versions, immutable revisions, configuration, results, limitations, and redacted artifacts | **Partial.** The original freeze, current failure, and prior scoped evidence are recorded; no implementation artifact was produced by this pilot. |
+| Record versions, immutable revisions, configuration, results, limitations, and redacted artifacts | **Partial.** The freeze and failure have redacted CLI/status/coordinator artifacts and prior scoped evidence; no implementation artifact was produced by this pilot. |
 | Exercise cancellation/recovery, quota/auth failure, lease conflict/expiry, and lost publication response | **Partial, component-scoped.** MVP-06, MVP-08, and MVP-12 provide the cases listed above. The full behavior was not composed through this pilot fixture, and no live quota/auth failure was induced. |
 | Evaluate the preselected bounded tasks, including failures, setup/review time, manual fixes, and later regressions | **Incomplete.** The one failure was infrastructure before implementation; no task quality, review, manual-fix, or regression evidence exists. |
 | Compare with the same coding tool and similar budgets | **Incomplete.** No direct Codex baseline ran. |
@@ -306,11 +312,12 @@ the fixture's two pins are updated together in a separate reviewed PR.
 Continue the existing series; do not create a replacement series or reset its
 clock. Branch 1 remains failed and charged `189.611337429` seconds. Retire
 original slot 2 (direct issue #2) without running it. Before the next
-Altruforge-assisted run, remove `pilot-ready` from issue #2 and verify that
-issues #3 and #4 remain open and eligible. The manifest's `oldest_first`
-selection then selects #3 instead of returning to #2. Record this label change
-as a manual eligibility intervention; do not change issue #2's acceptance
-criteria or fabricate a lease.
+Altruforge-assisted run, verify that issue #2 has the manifest's excluded
+`needs-design` label and that issues #3 and #4 remain open and eligible. If
+`needs-design` is absent, apply that existing exclusion label before running
+and record the change as a manual eligibility intervention. The manifest's
+`oldest_first` selection then skips #2 and selects #3. Do not remove or alter
+issue #2's acceptance criteria, and do not fabricate a lease.
 
 The remaining sequence is:
 

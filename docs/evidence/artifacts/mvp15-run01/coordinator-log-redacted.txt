@@ -1,0 +1,33 @@
+coordinator / coordinate	UNKNOWN STEP	﻿2026-12-21T18:54:42.1732213Z Current runner version: '2.338.2'
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1768553Z ##[group]Runner Image Provisioner
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1769891Z Hosted Compute Agent
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1770880Z Version: 20261207.648
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1772103Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1773428Z Build Date: 2026-12-07T12:11:09Z
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1775054Z Worker ID: [REDACTED]
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1776292Z Region: eastus
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1777172Z Cloud: Azure
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1778110Z ##[endgroup]
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1780534Z ##[group]Operating System
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1781715Z Ubuntu
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1782611Z 26.04.1
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1783535Z LTS
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1784652Z ##[endgroup]
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1785623Z ##[group]Runner Image
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1786828Z Image: ubuntu-26.04
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1787776Z Version: 20261214.36.1
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1789903Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1792768Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1794813Z ##[endgroup]
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1797132Z ##[group]GITHUB_TOKEN Permissions
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1799955Z Contents: write
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1801039Z Issues: write
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1802085Z Metadata: read
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1803069Z PullRequests: read
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1804255Z ##[endgroup]
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1807318Z Secret source: Actions
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1809000Z Cache mode: read
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.1810210Z Prepare workflow directory
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.2304243Z Prepare all required actions
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.2409887Z Getting action download info
+coordinator / coordinate	UNKNOWN STEP	2026-12-21T18:54:42.5468572Z ##[error]Unable to resolve action `actions/setup-go@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`, unable to find version `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`
