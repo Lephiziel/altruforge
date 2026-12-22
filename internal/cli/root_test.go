@@ -496,6 +496,97 @@ func TestStopPausedRunDoesNotConfirmWhenUnrelatedOwnerPreventsCleanup(t *testing
 	}
 }
 
+func TestStopOwnerHandoffRequiresCleanupOfRequestedRunWorkers(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	cleanupRun := ""
+	stubStopCleanup(t, func(_ context.Context, runID string) error {
+		cleanupRun = runID
+		return errors.New("requested run worker remains")
+	})
+	db, err := openRunStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const runA = "run_a123456789abcdef0123456789abcdef"
+	const runB = "run_b123456789abcdef0123456789abcdef"
+	if _, err = db.CreateWithLimits(context.Background(), runA, time.Minute, 1); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	releaseA, owner, err := acquireRuntimeLock(runA)
+	if err != nil || releaseA == nil || owner != "" {
+		t.Fatalf("acquire run A lock: release=%v owner=%q err=%v", releaseA != nil, owner, err)
+	}
+	result := make(chan error, 1)
+	output := make(chan string, 1)
+	go func() {
+		var out bytes.Buffer
+		stopErr := Execute([]string{"stop", runA, "--json"}, &out, io.Discard)
+		output <- out.String()
+		result <- stopErr
+	}()
+
+	stopPath, err := stopRequestPath(runA)
+	if err != nil {
+		releaseA()
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, statErr := os.Stat(stopPath); statErr == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			releaseA()
+			t.Fatal("stop A did not create its cancellation request")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// A exits after stop begins waiting. B takes over before the stop loop's
+	// next poll, while the injected cleanup reports A's worker is still alive.
+	releaseA()
+	releaseB, owner, err := acquireRuntimeLock(runB)
+	if err != nil || releaseB == nil || owner != "" {
+		t.Fatalf("run B did not acquire the handed-off lock: release=%v owner=%q err=%v", releaseB != nil, owner, err)
+	}
+	defer releaseB()
+
+	select {
+	case err = <-result:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stop A did not finish after lock ownership changed to B")
+	}
+	if err == nil || ExitCode(err) != 5 {
+		t.Fatalf("stop A error=%v, exit=%d; want unconfirmed worker cleanup exit 5", err, ExitCode(err))
+	}
+	select {
+	case out := <-output:
+		if strings.Contains(out, `"termination_confirmed":true`) {
+			t.Fatalf("stop A confirmed termination while its worker remained: %s", out)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("stop A did not return its output")
+	}
+	if cleanupRun != runA {
+		t.Fatalf("owner handoff cleaned run %q; want only requested run %q", cleanupRun, runA)
+	}
+	probeRelease, currentOwner, err := acquireRuntimeLock("")
+	if err != nil {
+		t.Fatalf("inspect B lock after stop A: %v", err)
+	}
+	if probeRelease != nil || currentOwner != runB {
+		if probeRelease != nil {
+			probeRelease()
+		}
+		t.Fatalf("stop A disturbed B's runtime lock: acquired=%v owner=%q", probeRelease != nil, currentOwner)
+	}
+}
+
 func TestStopRepeatedAfterCleanupFailureDoesNotConfirmTermination(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
 	cleanupCalls := 0

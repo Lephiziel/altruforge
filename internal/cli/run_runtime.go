@@ -861,6 +861,12 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 				continue
 			}
 			if releaseOwner == nil {
+				// The requested process exited, but Docker workers may outlive
+				// it. Clean only the requested run's workers before confirming;
+				// a different lock owner and its resources must remain untouched.
+				if err = stopWorkerCleanup(cmd.Context(), runID); err != nil {
+					return exitError{code: 5, err: fmt.Errorf("clean worker containers after owner handoff: %w", err), details: map[string]any{"run_id": runID, "state": run.State}}
+				}
 				return writeStoppedStatus(cmd, jsonMode, run, false, true)
 			}
 			// Keep the lock while reconciling local state so a new resume cannot
