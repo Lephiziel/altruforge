@@ -1,0 +1,23 @@
+diff --git a/pilot/src/truncate_runes.go b/pilot/src/truncate_runes.go
+index c00d22c..621eded 100644
+--- a/pilot/src/truncate_runes.go
++++ b/pilot/src/truncate_runes.go
+@@ -1,6 +1,17 @@
+ package src
+ 
+-// TruncateRunes returns the input unchanged until the pilot task is completed.
++// TruncateRunes returns the first maxRunes Unicode code points in text.
+ func TruncateRunes(text string, maxRunes int) string {
++	if maxRunes <= 0 {
++		return ""
++	}
++
++	runeCount := 0
++	for byteIndex := range text {
++		if runeCount == maxRunes {
++			return text[:byteIndex]
++		}
++		runeCount++
++	}
+ 	return text
+ }

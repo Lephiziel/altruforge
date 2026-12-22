@@ -1,0 +1,3 @@
+Implemented `TruncateRunes` in [truncate_runes.go](/tmp/altruforge-mvp15-run02-direct/pilot/src/truncate_runes.go). It returns empty for nonpositive limits and otherwise truncates at a UTF-8 rune boundary, returning the full input when it contains no more than the limit.
+
+Reviewed the target file and its diff. I did not run tests. No uncertainty about the implementation; the independent oracle cases were not executed.
