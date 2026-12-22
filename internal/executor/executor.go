@@ -46,6 +46,7 @@ var (
 // and its daemon must be reachable by the current user.
 type Executor struct {
 	Docker      string
+	RunID       string
 	MaxLogBytes int
 }
 
@@ -307,13 +308,20 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 	if err != nil {
 		return result, err
 	}
-	runID := uuid.NewString()
-	name := "altruforge-" + runID
+	invocationID := uuid.NewString()
+	runID := e.RunID
+	if runID == "" {
+		runID = invocationID
+	}
+	if strings.ContainsAny(runID, " \t\r\n\x00") {
+		return result, errors.New("executor run identity is invalid")
+	}
+	name := "altruforge-" + invocationID
 	networkName := "none"
 	workerEnv := cloneEnvironment(env)
 	var egress *egressSession
 	if execution.Network.Mode == "allowlist" {
-		egress, err = e.startEgress(ctx, workspace, runID, identity, execution.Network)
+		egress, err = e.startEgress(ctx, workspace, invocationID, identity, execution.Network)
 		if err != nil {
 			return result, fmt.Errorf("prepare allow-listed egress: %w", err)
 		}
@@ -326,6 +334,7 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 		"container", "create", "--name", name,
 		"--label", "com.altruforge.managed=true",
 		"--label", "com.altruforge.run=" + runID,
+		"--label", "com.altruforge.invocation=" + invocationID,
 		"--label", "com.altruforge.kind=worker",
 		"--platform", identity.Platform,
 		"--network", networkName,
@@ -365,7 +374,7 @@ func (e Executor) Run(ctx context.Context, workspace *Workspace, prepared *Prepa
 		if id != "" && !strings.ContainsAny(id, " \t\r\n") {
 			_, err = run(cleanupCtx, docker, []string{"container", "rm", "--force", id}, nil, nil)
 		} else {
-			err = cleanupContainerByLabel(cleanupCtx, docker, runID)
+			err = cleanupContainerByLabels(cleanupCtx, docker, runID, invocationID)
 		}
 		if err != nil {
 			retErr = errors.Join(retErr, fmt.Errorf("remove owned worker container (termination not verified): %w", err))
@@ -516,8 +525,8 @@ func (e Executor) CheckCapabilities(ctx context.Context) error {
 	return verifyResourceCapabilities(ctx, docker)
 }
 
-func cleanupContainerByLabel(ctx context.Context, docker, runID string) error {
-	args := []string{"container", "ls", "--all", "--quiet", "--filter", "label=com.altruforge.run=" + runID, "--filter", "label=com.altruforge.kind=worker"}
+func cleanupContainerByLabels(ctx context.Context, docker, runID, invocationID string) error {
+	args := []string{"container", "ls", "--all", "--quiet", "--filter", "label=com.altruforge.managed=true", "--filter", "label=com.altruforge.run=" + runID, "--filter", "label=com.altruforge.invocation=" + invocationID, "--filter", "label=com.altruforge.kind=worker"}
 	out, err := run(ctx, docker, args, nil, nil)
 	if err != nil {
 		return err
@@ -529,15 +538,64 @@ func cleanupContainerByLabel(ctx context.Context, docker, runID string) error {
 	if len(ids) != 1 {
 		return errors.New("multiple containers carry the invocation's unique ownership label")
 	}
-	label, err := run(ctx, docker, []string{"container", "inspect", "--format", "{{index .Config.Labels \"com.altruforge.run\"}}", ids[0]}, nil, nil)
+	label, err := run(ctx, docker, []string{"container", "inspect", "--format", "{{index .Config.Labels \"com.altruforge.managed\"}}|{{index .Config.Labels \"com.altruforge.run\"}}|{{index .Config.Labels \"com.altruforge.invocation\"}}|{{index .Config.Labels \"com.altruforge.kind\"}}", ids[0]}, nil, nil)
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(string(label)) != runID {
+	if strings.TrimSpace(string(label)) != "true|"+runID+"|"+invocationID+"|worker" {
 		return errors.New("container ownership label does not match this invocation")
 	}
 	_, err = run(ctx, docker, []string{"container", "rm", "--force", ids[0]}, nil, nil)
 	return err
+}
+
+// CleanupRun removes only worker containers explicitly labelled as managed by
+// this durable run. It is called by recovery after acquiring the local runtime
+// lock, when no live owner can still be using those containers.
+func (e Executor) CleanupRun(ctx context.Context, runID string) error {
+	if runID == "" || strings.ContainsAny(runID, " \t\r\n\x00") {
+		return errors.New("executor run identity is invalid")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	docker := e.docker()
+	args := []string{
+		"container", "ls", "--all", "--quiet",
+		"--filter", "label=com.altruforge.managed=true",
+		"--filter", "label=com.altruforge.run=" + runID,
+		"--filter", "label=com.altruforge.kind=worker",
+	}
+	out, err := run(ctx, docker, args, nil, nil)
+	if err != nil {
+		return fmt.Errorf("list interrupted worker containers: %w", err)
+	}
+	for _, id := range strings.Fields(string(out)) {
+		if strings.ContainsAny(id, " \t\r\n") {
+			return errors.New("Docker returned an invalid worker container ID")
+		}
+		labels, inspectErr := run(ctx, docker, []string{
+			"container", "inspect", "--format",
+			"{{index .Config.Labels \"com.altruforge.managed\"}}|{{index .Config.Labels \"com.altruforge.run\"}}|{{index .Config.Labels \"com.altruforge.kind\"}}",
+			id,
+		}, nil, nil)
+		if inspectErr != nil {
+			return fmt.Errorf("verify interrupted worker ownership: %w", inspectErr)
+		}
+		if strings.TrimSpace(string(labels)) != "true|"+runID+"|worker" {
+			return errors.New("interrupted worker ownership labels do not match the durable run")
+		}
+		if _, err = run(ctx, docker, []string{"container", "rm", "--force", id}, nil, nil); err != nil {
+			return fmt.Errorf("terminate interrupted worker container: %w", err)
+		}
+	}
+	out, err = run(ctx, docker, args, nil, nil)
+	if err != nil {
+		return fmt.Errorf("confirm interrupted worker cleanup: %w", err)
+	}
+	if len(strings.Fields(string(out))) != 0 {
+		return errors.New("managed worker containers remain after recovery cleanup")
+	}
+	return nil
 }
 
 func verifyContainerConfig(ctx context.Context, docker, id, workspace string, identity Identity, networkName string, env, imageEnv map[string]string) error {

@@ -1,0 +1,60 @@
+{
+  "docker_server": "29.10.2",
+  "go_version": "go1.27.5-X:nodwarf5",
+  "payload": {
+    "billing_fallback": "not available in this CLI/provider adapter; controlled fixture observed only the Codex app-server call",
+    "commands": [
+      [
+        "altruforge",
+        "run",
+        "acceptance/test",
+        "--max-duration=60s",
+        "--max-attempts=1",
+        "--json"
+      ]
+    ],
+    "durable_after_auth_rejection": {
+      "run_id": "run_34d95bfb68614fa2b9cd924f4933305d",
+      "state": "blocked",
+      "attempts": 1,
+      "resume_phase": "implementation",
+      "task_id": "github:acceptance/test#9",
+      "base_commit": "d5d7a8a924e253e2e6720232267f01117316783e",
+      "policy_digest": "sha256:3348e4d85bc105ff8650f27ea8bbc26eb56144b885fea2ce98852aa0ded010a7",
+      "image_digest": "sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb",
+      "events": [
+        "run.state_changed",
+        "budget.notice",
+        "checkpoint.saved",
+        "run.state_changed",
+        "run.state_changed",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "task.selected",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "run.state_changed",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed"
+      ],
+      "side_effects": [
+        "codex_task_ranking:complete",
+        "codex_thread_start:complete",
+        "github_task_lease:complete",
+        "workspace_prepare:complete"
+      ]
+    },
+    "provider_calls": "turn/start:implementation\n",
+    "result": "passed",
+    "stderr": "Progress: Run started.\nProgress: Checking project policy, account identity, and Docker capabilities.\nProgress: Looking for eligible work.\nProgress: Selected task github:acceptance/test#9: \"Deterministic quota fixture\".\nProgress: Pinned workspace and executor are ready.\nProgress: Implementation started.\nauthentication is unavailable\nCodex authentication failed\n",
+    "stdout": "{\"details\":{\"reason\":\"implementation_failed\",\"run_id\":\"run_34d95bfb68614fa2b9cd924f4933305d\",\"state\":\"blocked\"},\"error\":{\"code\":4,\"message\":\"authentication is unavailable\\nCodex authentication failed\"},\"schema_version\":\"0.1\"}\n",
+    "workers": []
+  },
+  "platform": "linux/amd64",
+  "provider_mode": "controlled Codex app-server fixture; no model call",
+  "scenario": "controlled-auth-rejection-cli",
+  "schema_version": "0.1"
+}

@@ -532,8 +532,11 @@ func TestTimeBudgetExhaustionStopsBoundedAgent(t *testing.T) {
 	ctx := context.Background()
 	const id = "run_6123456789abcdef0123456789abcdef"
 	o, _, cfg := newHarness(t, id)
-	cfg.ProjectTime = time.Second
-	cfg.UserTime = time.Second
+	// SQLite admission and state transitions can exceed a one-second budget on
+	// loaded Windows/macOS CI runners. Leave enough time to reach the agent
+	// callback, which then must stop on the actual budget deadline.
+	cfg.ProjectTime = 5 * time.Second
+	cfg.UserTime = 5 * time.Second
 	o.Agent = agentFunc(func(ctx context.Context, _ string, _ Selection, _ Prepared, _ time.Duration) (AgentResult, error) {
 		<-ctx.Done()
 		return AgentResult{}, ctx.Err()

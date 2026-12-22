@@ -1,0 +1,174 @@
+{
+  "docker_server": "29.10.2",
+  "go_version": "go1.27.5-X:nodwarf5",
+  "payload": {
+    "commands": [
+      [
+        "altruforge",
+        "run",
+        "acceptance/test",
+        "--max-duration=60s",
+        "--max-attempts=1",
+        "--json"
+      ],
+      [
+        "kill",
+        "active run CLI process"
+      ],
+      [
+        "altruforge",
+        "resume",
+        "run_0ffce6f30fec4dd5b697e256fa884ddf",
+        "--json"
+      ]
+    ],
+    "durable_after_crash_before_recovery": {
+      "run_id": "run_0ffce6f30fec4dd5b697e256fa884ddf",
+      "state": "verifying",
+      "attempts": 1,
+      "resume_phase": "verification",
+      "task_id": "github:acceptance/test#9",
+      "base_commit": "43f33b69a733162c98f1c7e5130d24eb4f34e4c0",
+      "policy_digest": "sha256:d812d36572cbe6fbe5e76a34792610f807694090a517fb7ba2033f4f896d5528",
+      "image_digest": "sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb",
+      "events": [
+        "run.state_changed",
+        "budget.notice",
+        "checkpoint.saved",
+        "run.state_changed",
+        "run.state_changed",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "task.selected",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "run.state_changed",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "checkpoint.saved"
+      ],
+      "side_effects": [
+        "codex_task_ranking:complete",
+        "codex_thread_start:complete",
+        "github_task_lease:complete",
+        "workspace_prepare:complete"
+      ]
+    },
+    "durable_after_resume": {
+      "run_id": "run_0ffce6f30fec4dd5b697e256fa884ddf",
+      "state": "failed",
+      "attempts": 1,
+      "resume_phase": "verification",
+      "task_id": "github:acceptance/test#9",
+      "recovered_from": "verifying",
+      "base_commit": "43f33b69a733162c98f1c7e5130d24eb4f34e4c0",
+      "policy_digest": "sha256:d812d36572cbe6fbe5e76a34792610f807694090a517fb7ba2033f4f896d5528",
+      "image_digest": "sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb",
+      "events": [
+        "run.state_changed",
+        "budget.notice",
+        "checkpoint.saved",
+        "run.state_changed",
+        "run.state_changed",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "task.selected",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "run.state_changed",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "checkpoint.saved",
+        "run.state_changed",
+        "run.state_changed",
+        "run.state_changed",
+        "run.state_changed",
+        "run.state_changed",
+        "run.state_changed",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed"
+      ],
+      "side_effects": [
+        "codex_task_ranking:complete",
+        "codex_review_thread:complete",
+        "codex_thread_start:complete",
+        "github_task_lease:complete",
+        "workspace_prepare:complete"
+      ]
+    },
+    "durable_before_crash": {
+      "run_id": "run_0ffce6f30fec4dd5b697e256fa884ddf",
+      "state": "verifying",
+      "attempts": 1,
+      "resume_phase": "verification",
+      "task_id": "github:acceptance/test#9",
+      "base_commit": "43f33b69a733162c98f1c7e5130d24eb4f34e4c0",
+      "policy_digest": "sha256:d812d36572cbe6fbe5e76a34792610f807694090a517fb7ba2033f4f896d5528",
+      "image_digest": "sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb",
+      "events": [
+        "run.state_changed",
+        "budget.notice",
+        "checkpoint.saved",
+        "run.state_changed",
+        "run.state_changed",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "task.selected",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "run.state_changed",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "checkpoint.saved"
+      ],
+      "side_effects": [
+        "codex_task_ranking:complete",
+        "codex_thread_start:complete",
+        "github_task_lease:complete",
+        "workspace_prepare:complete"
+      ]
+    },
+    "old_worker_after_crash": {
+      "id": "2019a28a7de613d8f16d16c75e5007503a909bec6fcb8712f9fc8abdcd1a5417",
+      "status": "running",
+      "pid": 2505519,
+      "top": "UID                 PID                 PPID                C                   STIME               TTY                 TIME                CMD\nlephizi+            2505519             2505491             21                  13:47               ?                   00:00:00            /bin/sh -c printf '%s\\n' \"$$\" \u003e .git/mvp15-worker-pid echo \"mvp15 controlled worker active\" while [ ! -e .git/mvp15-worker-release ]; do sleep 0.1; done exit 0\nlephizi+            2505564             2505519             0                   13:47               ?                   00:00:00            sleep 0.1\n",
+      "logs": "mvp15 controlled worker active\n"
+    },
+    "old_worker_before_crash": {
+      "id": "2019a28a7de613d8f16d16c75e5007503a909bec6fcb8712f9fc8abdcd1a5417",
+      "status": "running",
+      "pid": 2505519,
+      "top": "UID                 PID                 PPID                C                   STIME               TTY                 TIME                CMD\nlephizi+            2505519             2505491             33                  13:47               ?                   00:00:00            /bin/sh -c printf '%s\\n' \"$$\" \u003e .git/mvp15-worker-pid echo \"mvp15 controlled worker active\" while [ ! -e .git/mvp15-worker-release ]; do sleep 0.1; done exit 0\nlephizi+            2505564             2505519             0                   13:47               ?                   00:00:00            sleep 0.1\n",
+      "logs": "mvp15 controlled worker active\n"
+    },
+    "result": "passed",
+    "resume_stderr": "Progress: Run started.\nProgress: Checking project policy, account identity, and Docker capabilities.\nProgress: Revalidating saved run before explicit resume.\nProgress: Verification started.\nrequired verification did not pass\n",
+    "resume_stdout": "{\"details\":{\"reason\":\"verification_failed\",\"run_id\":\"run_0ffce6f30fec4dd5b697e256fa884ddf\",\"state\":\"failed\"},\"error\":{\"code\":5,\"message\":\"required verification did not pass\"},\"schema_version\":\"0.1\"}\n",
+    "resumed_worker": {
+      "id": "7b4bc34ae41c0fc16efd9043c077f1dafb154c92c09fb9647da7f5d058594995",
+      "status": "running",
+      "pid": 2506730,
+      "top": "UID                 PID                 PPID                C                   STIME               TTY                 TIME                CMD\nlephizi+            2506730             2506682             44                  13:47               ?                   00:00:00            /bin/sh -c printf '%s\\n' \"$$\" \u003e .git/mvp15-worker-pid echo \"mvp15 controlled worker active\" while [ ! -e .git/mvp15-worker-release ]; do sleep 0.1; done exit 0\nlephizi+            2506774             2506730             0                   13:47               ?                   00:00:00            sleep 0.1\n",
+      "logs": "mvp15 controlled worker active\n"
+    },
+    "run_stderr": "Progress: Run started.\nProgress: Checking project policy, account identity, and Docker capabilities.\nProgress: Looking for eligible work.\nProgress: Selected task github:acceptance/test#9: \"Deterministic quota fixture\".\nProgress: Pinned workspace and executor are ready.\nProgress: Implementation started.\nProgress: Verification started.\n",
+    "run_stdout": "",
+    "workers_after_resume": []
+  },
+  "platform": "linux/amd64",
+  "provider_mode": "controlled Codex app-server fixture; no model call",
+  "scenario": "crash-recovery-active-docker-worker",
+  "schema_version": "0.1"
+}

@@ -615,7 +615,7 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 	if err != nil {
 		return exitError{code: 4, err: errors.New("Docker CLI is required")}
 	}
-	docker := executor.Executor{Docker: dockerPath}
+	docker := executor.Executor{Docker: dockerPath, RunID: runID}
 	if err = docker.CheckCapabilities(ctx); err != nil {
 		return exitError{code: 4, err: fmt.Errorf("Docker executor preflight: %w", err)}
 	}
@@ -623,6 +623,9 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 		return fmt.Errorf("recover interrupted runs: %w", err)
 	}
 	if resumeID != "" {
+		if err = docker.CleanupRun(ctx, resumeID); err != nil {
+			return exitError{code: 5, err: fmt.Errorf("clean interrupted worker containers before resume: %w", err), details: map[string]any{"run_id": resumeID}}
+		}
 		previous, err = db.Get(ctx, resumeID)
 		if err != nil {
 			return err
@@ -797,6 +800,12 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 				return err
 			}
 		}
+		// A paused run can still own an interrupted worker even though no
+		// process currently holds the runtime lock. Confirm absence/removal
+		// before reporting termination; failure is intentionally retryable.
+		if err = stopWorkerCleanup(cmd.Context(), runID); err != nil {
+			return exitError{code: 5, err: fmt.Errorf("clean interrupted worker containers after stop: %w", err), details: map[string]any{"run_id": runID, "state": run.State}}
+		}
 		return writeStoppedStatus(cmd, jsonMode, run, false, true)
 	}
 	if owner != runID {
@@ -804,7 +813,11 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 			return exitError{code: 5, err: errors.New("runtime owner identity is not yet available; retry stop")}
 		}
 		// The single global worker belongs to a different run. It cannot be
-		// cancelled by this request, and the requested run has no live owner.
+		// cancelled by this request. Still inspect and clean only containers
+		// labelled for the requested run before claiming termination.
+		if err = stopWorkerCleanup(cmd.Context(), runID); err != nil {
+			return exitError{code: 5, err: fmt.Errorf("clean interrupted worker containers after stop: %w", err), details: map[string]any{"run_id": runID, "state": run.State}}
+		}
 		return writeStoppedStatus(cmd, jsonMode, run, false, true)
 	}
 	if run.State == store.AwaitingReview || run.State == store.NoWork ||
@@ -848,6 +861,12 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 				continue
 			}
 			if releaseOwner == nil {
+				// The requested process exited, but Docker workers may outlive
+				// it. Clean only the requested run's workers before confirming;
+				// a different lock owner and its resources must remain untouched.
+				if err = stopWorkerCleanup(cmd.Context(), runID); err != nil {
+					return exitError{code: 5, err: fmt.Errorf("clean worker containers after owner handoff: %w", err), details: map[string]any{"run_id": runID, "state": run.State}}
+				}
 				return writeStoppedStatus(cmd, jsonMode, run, false, true)
 			}
 			// Keep the lock while reconciling local state so a new resume cannot
@@ -868,9 +887,22 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 			if run.State == store.AwaitingReview {
 				return writeStoppedStatus(cmd, jsonMode, run, false, true)
 			}
+			if err = stopWorkerCleanup(cmd.Context(), runID); err != nil {
+				return exitError{code: 5, err: fmt.Errorf("clean worker containers after stop: %w", err), details: map[string]any{"run_id": runID, "state": run.State}}
+			}
 			return writeStoppedStatus(cmd, jsonMode, run, true, true)
 		}
 	}
+}
+
+var stopWorkerCleanup = cleanupRunWorkers
+
+func cleanupRunWorkers(ctx context.Context, runID string) error {
+	dockerPath, err := exec.LookPath("docker")
+	if err != nil {
+		return errors.New("Docker CLI is required to confirm worker termination")
+	}
+	return (executor.Executor{Docker: dockerPath, RunID: runID}).CleanupRun(ctx, runID)
 }
 
 func activeRunState(state store.State) bool {
