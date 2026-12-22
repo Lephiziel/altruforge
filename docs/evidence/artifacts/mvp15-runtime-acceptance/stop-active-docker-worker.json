@@ -1,0 +1,118 @@
+{
+  "docker_server": "29.10.2",
+  "go_version": "go1.27.5-X:nodwarf5",
+  "payload": {
+    "commands": [
+      [
+        "altruforge",
+        "run",
+        "acceptance/test",
+        "--max-duration=60s",
+        "--max-attempts=1",
+        "--json"
+      ],
+      [
+        "altruforge",
+        "stop",
+        "run_9c6576c9c73146d08d4c2f0b3ca8b74b",
+        "--json"
+      ],
+      [
+        "altruforge",
+        "resume",
+        "run_9c6576c9c73146d08d4c2f0b3ca8b74b",
+        "--json"
+      ]
+    ],
+    "durable_after_stop": {
+      "run_id": "run_9c6576c9c73146d08d4c2f0b3ca8b74b",
+      "state": "cancelled",
+      "attempts": 1,
+      "resume_phase": "verification",
+      "task_id": "github:acceptance/test#9",
+      "base_commit": "a3c1e12023969e3327329a718a370d634dae7c33",
+      "policy_digest": "sha256:50e1764524d8db8458146fbcda95937dc571b56d7af45319b6bc4695f0fc77ec",
+      "image_digest": "sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb",
+      "events": [
+        "run.state_changed",
+        "budget.notice",
+        "checkpoint.saved",
+        "run.state_changed",
+        "run.state_changed",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "task.selected",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "run.state_changed",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "checkpoint.saved",
+        "run.state_changed"
+      ],
+      "side_effects": [
+        "codex_task_ranking:complete",
+        "codex_thread_start:complete",
+        "github_task_lease:complete",
+        "workspace_prepare:complete"
+      ]
+    },
+    "durable_before_stop": {
+      "run_id": "run_9c6576c9c73146d08d4c2f0b3ca8b74b",
+      "state": "verifying",
+      "attempts": 1,
+      "resume_phase": "verification",
+      "task_id": "github:acceptance/test#9",
+      "base_commit": "a3c1e12023969e3327329a718a370d634dae7c33",
+      "policy_digest": "sha256:50e1764524d8db8458146fbcda95937dc571b56d7af45319b6bc4695f0fc77ec",
+      "image_digest": "sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb",
+      "events": [
+        "run.state_changed",
+        "budget.notice",
+        "checkpoint.saved",
+        "run.state_changed",
+        "run.state_changed",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "task.selected",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "run.state_changed",
+        "checkpoint.saved",
+        "checkpoint.saved",
+        "run.state_changed",
+        "checkpoint.saved"
+      ],
+      "side_effects": [
+        "codex_task_ranking:complete",
+        "codex_thread_start:complete",
+        "github_task_lease:complete",
+        "workspace_prepare:complete"
+      ]
+    },
+    "result": "passed",
+    "resume_stderr": "Progress: Run started.\nProgress: Checking project policy, account identity, and Docker capabilities.\nrun \"run_9c6576c9c73146d08d4c2f0b3ca8b74b\" is cancelled, not resumable\n",
+    "resume_stdout": "{\"error\":{\"code\":2,\"message\":\"run \\\"run_9c6576c9c73146d08d4c2f0b3ca8b74b\\\" is cancelled, not resumable\"},\"schema_version\":\"0.1\"}\n",
+    "run_stderr": "Progress: Run started.\nProgress: Checking project policy, account identity, and Docker capabilities.\nProgress: Looking for eligible work.\nProgress: Selected task github:acceptance/test#9: \"Deterministic quota fixture\".\nProgress: Pinned workspace and executor are ready.\nProgress: Implementation started.\nProgress: Verification started.\nload latest verification checkpoint: context canceled\n",
+    "run_stdout": "{\"details\":{\"reason\":\"verification_checkpoint_failed\",\"run_id\":\"run_9c6576c9c73146d08d4c2f0b3ca8b74b\",\"state\":\"cancelled\"},\"error\":{\"code\":130,\"message\":\"load latest verification checkpoint: context canceled\"},\"schema_version\":\"0.1\"}\n",
+    "stop_stderr": "",
+    "stop_stdout": "{\"cancelled\":true,\"run_id\":\"run_9c6576c9c73146d08d4c2f0b3ca8b74b\",\"schema_version\":\"0.1\",\"state\":\"cancelled\",\"termination_confirmed\":true}\n",
+    "worker_before_stop": {
+      "id": "7c72d7551623956e708d733e515119f8d2662d3930e65428033b0c4df308b6fb",
+      "status": "running",
+      "pid": 2406625,
+      "top": "UID                 PID                 PPID                C                   STIME               TTY                 TIME                CMD\nlephizi+            2406625             2406602             16                  13:16               ?                   00:00:00            /bin/sh -c printf '%s\\n' \"$$\" \u003e .git/mvp15-worker-pid echo \"mvp15 controlled worker active\" while [ ! -e .git/mvp15-worker-release ]; do sleep 0.1; done exit 0\nlephizi+            2406701             2406625             0                   13:16               ?                   00:00:00            sleep 0.1\n",
+      "logs": "mvp15 controlled worker active\n"
+    },
+    "workers_after_stop": []
+  },
+  "platform": "linux/amd64",
+  "provider_mode": "controlled Codex app-server fixture; no model call",
+  "scenario": "stop-active-docker-worker",
+  "schema_version": "0.1"
+}

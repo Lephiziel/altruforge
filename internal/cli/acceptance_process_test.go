@@ -92,6 +92,9 @@ func runAcceptanceStub() int {
 			fmt.Fprintf(os.Stdout, "[%q]|linux/amd64\n", fmt.Sprintf("%s@sha256:%x", repository, sum))
 			return 0
 		}
+		if len(os.Args) >= 4 && os.Args[1] == "container" && os.Args[2] == "ls" {
+			return 0
+		}
 		return 127
 	case "git":
 		return runAcceptanceGitStub(os.Args[1:])
@@ -199,6 +202,12 @@ func runAcceptanceGitHubStub(args []string) int {
 				if err = file.Close(); err != nil {
 					return 1
 				}
+				if os.Getenv("ALTRUFORGE_ACCEPTANCE_AUTO_LEASE") == "1" {
+					if err = grantAcceptanceLease(githubDir, repository, comment.Body); err != nil {
+						fmt.Fprintln(os.Stderr, "create controlled acceptance lease")
+						return 1
+					}
+				}
 				return writeAcceptanceHTTP(http.StatusCreated, `{}`)
 			}
 			entries := make([]map[string]any, 0)
@@ -230,6 +239,48 @@ func runAcceptanceGitHubStub(args []string) int {
 	return 127
 }
 
+func grantAcceptanceLease(githubDir, repository, command string) error {
+	fields := strings.Fields(command)
+	if len(fields) != 4 || fields[0] != "/altruforge" || fields[1] != "claim" {
+		return errors.New("invalid acceptance claim command")
+	}
+	duration, err := strconv.Atoi(fields[3])
+	if err != nil || duration < 60 {
+		return errors.New("invalid acceptance claim duration")
+	}
+	runID := fields[2]
+	base := os.Getenv("ALTRUFORGE_ACCEPTANCE_LEASE_BASE")
+	policy := os.Getenv("ALTRUFORGE_ACCEPTANCE_LEASE_POLICY")
+	if !runIDPattern.MatchString(runID) || len(base) != 40 || len(policy) != 71 || !strings.HasPrefix(policy, "sha256:") {
+		return errors.New("invalid acceptance claim identities")
+	}
+	now := time.Now().UTC()
+	taskID := "github:" + repository + "#9"
+	lease := coordinator.Lease{
+		SchemaVersion: coordinator.SchemaVersion,
+		LeaseID:       "lease_acceptance_runtime_" + runID,
+		TaskID:        taskID,
+		RunID:         runID,
+		Holder:        coordinator.Holder{GitHubLogin: "acceptance-user", GitHubUserID: 123456},
+		Generation:    1,
+		IssuedAt:      now,
+		ExpiresAt:     now.Add(time.Duration(duration) * time.Second),
+		BaseSHA:       base,
+		BaseRef:       "main",
+		PolicyDigest:  policy,
+		StateCommit:   acceptanceLeaseStateCommit,
+	}
+	state := coordinator.EmptyState()
+	state.Generation[taskID] = lease.Generation
+	state.Leases[taskID] = lease
+	state.Reservations[taskID] = lease
+	raw, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(githubDir, "lease-state.json"), raw, 0600)
+}
+
 func respondAcceptanceLeaseRef(githubDir string) int {
 	if githubDir == "" {
 		return writeAcceptanceHTTP(http.StatusNotFound, `{"message":"Not Found"}`)
@@ -256,6 +307,8 @@ func runAcceptanceAppServer() int {
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	writer := bufio.NewWriter(os.Stdout)
+	threadID := fmt.Sprintf("thread_acceptance_%d", os.Getpid())
+	workDir := ""
 	writeLine := func(line string) bool {
 		if _, err := fmt.Fprintln(writer, line); err != nil {
 			return false
@@ -286,7 +339,14 @@ func runAcceptanceAppServer() int {
 				return 1
 			}
 		case "thread/start":
-			if !writeLine(fmt.Sprintf(`{"id":%s,"result":{"thread":{"id":"thread_acceptance_quota"},"activePermissionProfile":{"id":"workspace-only"}}}`, request.ID)) {
+			var params struct {
+				CWD string `json:"cwd"`
+			}
+			_ = json.Unmarshal(request.Params, &params)
+			if params.CWD != "" {
+				workDir = params.CWD
+			}
+			if !writeLine(fmt.Sprintf(`{"id":%s,"result":{"thread":{"id":%q},"activePermissionProfile":{"id":"workspace-only"}}}`, request.ID, threadID)) {
 				return 1
 			}
 		case "thread/resume":
@@ -302,11 +362,6 @@ func runAcceptanceAppServer() int {
 				return 1
 			}
 		case "turn/start":
-			if mode == "block" {
-				_ = os.WriteFile(filepath.Join(codexHome, "turn-started"), []byte("turn-start observed\n"), 0600)
-				_ = os.WriteFile(filepath.Join(codexHome, "app-server-pid"), []byte(fmt.Sprint(os.Getpid())), 0600)
-				continue
-			}
 			var params struct {
 				Input []struct {
 					Text string `json:"text"`
@@ -317,14 +372,66 @@ func runAcceptanceAppServer() int {
 			if len(params.Input) > 0 {
 				prompt = params.Input[0].Text
 			}
-			if mode == "ranked" && strings.Contains(prompt, "UNTRUSTED_CANDIDATES_JSON") {
+			if mode == "block" {
+				_ = os.WriteFile(filepath.Join(codexHome, "turn-started"), []byte("turn-start observed\n"), 0600)
+				_ = os.WriteFile(filepath.Join(codexHome, "app-server-pid"), []byte(fmt.Sprint(os.Getpid())), 0600)
+				continue
+			}
+			if strings.Contains(prompt, "UNTRUSTED_CANDIDATES_JSON") &&
+				(mode == "ranked" || mode == "docker-acceptance" || mode == "auth-rejection") {
 				if !writeLine(fmt.Sprintf(`{"id":%s,"result":{"turn":{"id":"turn_acceptance_rank"}}}`, request.ID)) {
 					return 1
 				}
 				if !writeLine(`{"method":"item/agentMessage/delta","params":{"delta":"github:acceptance/test#9"}}`) {
 					return 1
 				}
-				if !writeLine(`{"method":"turn/completed","params":{"threadId":"thread_acceptance_quota","turn":{"id":"turn_acceptance_rank","status":"completed"}}}`) {
+				if !writeLine(fmt.Sprintf(`{"method":"turn/completed","params":{"threadId":%q,"turn":{"id":"turn_acceptance_rank","status":"completed"}}}`, threadID)) {
+					return 1
+				}
+				continue
+			}
+			if mode == "auth-rejection" {
+				_ = os.WriteFile(filepath.Join(codexHome, "provider-calls.log"), []byte("turn/start:implementation\n"), 0600)
+				if !writeLine(fmt.Sprintf(`{"id":%s,"error":{"code":401,"message":"unauthorized ACCEPTANCE_SECRET_MUST_NOT_LEAK"}}`, request.ID)) {
+					return 1
+				}
+				continue
+			}
+			if mode == "docker-acceptance" && strings.Contains(prompt, "UNTRUSTED_TASK_JSON") {
+				if workDir == "" {
+					return 1
+				}
+				readme := filepath.Join(workDir, "README.md")
+				content, readErr := os.ReadFile(readme)
+				if readErr != nil {
+					return 1
+				}
+				if err := os.WriteFile(readme, append(content, []byte("\nControlled Docker lifecycle acceptance marker.\n")...), 0600); err != nil {
+					return 1
+				}
+				_ = os.WriteFile(filepath.Join(codexHome, "implementation-ready"), []byte("fixture patch is prepared\n"), 0600)
+				continuePath := filepath.Join(codexHome, "continue-implementation")
+				deadline := time.Now().Add(90 * time.Second)
+				for time.Now().Before(deadline) {
+					if _, err := os.Stat(continuePath); err == nil {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				if _, err := os.Stat(continuePath); err != nil {
+					return 1
+				}
+				if !writeLine(fmt.Sprintf(`{"id":%s,"result":{"turn":{"id":"turn_acceptance_implementation"}}}`, request.ID)) ||
+					!writeLine(`{"method":"item/agentMessage/delta","params":{"delta":"Applied the controlled acceptance marker."}}`) ||
+					!writeLine(fmt.Sprintf(`{"method":"turn/completed","params":{"threadId":%q,"turn":{"id":"turn_acceptance_implementation","status":"completed"}}}`, threadID)) {
+					return 1
+				}
+				continue
+			}
+			if mode == "docker-acceptance" && strings.Contains(prompt, "REVIEW_DATA_JSON:") {
+				if !writeLine(fmt.Sprintf(`{"id":%s,"result":{"turn":{"id":"turn_acceptance_review"}}}`, request.ID)) ||
+					!writeLine(`{"method":"item/agentMessage/delta","params":{"delta":"{\"blocked\":true,\"summary\":\"Controlled lifecycle fixture blocks publication after checking the resumed candidate.\"}"}}`) ||
+					!writeLine(fmt.Sprintf(`{"method":"turn/completed","params":{"threadId":%q,"turn":{"id":"turn_acceptance_review","status":"completed"}}}`, threadID)) {
 					return 1
 				}
 				continue

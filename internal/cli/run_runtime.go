@@ -615,7 +615,7 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 	if err != nil {
 		return exitError{code: 4, err: errors.New("Docker CLI is required")}
 	}
-	docker := executor.Executor{Docker: dockerPath}
+	docker := executor.Executor{Docker: dockerPath, RunID: runID}
 	if err = docker.CheckCapabilities(ctx); err != nil {
 		return exitError{code: 4, err: fmt.Errorf("Docker executor preflight: %w", err)}
 	}
@@ -623,6 +623,9 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 		return fmt.Errorf("recover interrupted runs: %w", err)
 	}
 	if resumeID != "" {
+		if err = docker.CleanupRun(ctx, resumeID); err != nil {
+			return exitError{code: 5, err: fmt.Errorf("clean interrupted worker containers before resume: %w", err), details: map[string]any{"run_id": resumeID}}
+		}
 		previous, err = db.Get(ctx, resumeID)
 		if err != nil {
 			return err
@@ -796,6 +799,9 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 			if err != nil {
 				return err
 			}
+			if err = cleanupRunWorkers(cmd.Context(), runID); err != nil {
+				return exitError{code: 5, err: fmt.Errorf("clean interrupted worker containers after stop: %w", err), details: map[string]any{"run_id": runID, "state": run.State}}
+			}
 		}
 		return writeStoppedStatus(cmd, jsonMode, run, false, true)
 	}
@@ -868,9 +874,20 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 			if run.State == store.AwaitingReview {
 				return writeStoppedStatus(cmd, jsonMode, run, false, true)
 			}
+			if err = cleanupRunWorkers(cmd.Context(), runID); err != nil {
+				return exitError{code: 5, err: fmt.Errorf("clean worker containers after stop: %w", err), details: map[string]any{"run_id": runID, "state": run.State}}
+			}
 			return writeStoppedStatus(cmd, jsonMode, run, true, true)
 		}
 	}
+}
+
+func cleanupRunWorkers(ctx context.Context, runID string) error {
+	dockerPath, err := exec.LookPath("docker")
+	if err != nil {
+		return errors.New("Docker CLI is required to confirm worker termination")
+	}
+	return (executor.Executor{Docker: dockerPath, RunID: runID}).CleanupRun(ctx, runID)
 }
 
 func activeRunState(state store.State) bool {
