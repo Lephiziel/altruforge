@@ -19,8 +19,9 @@ been claimed, no Codex model turn had started, no coordinator lease had been
 created, and no contribution PR had been published. The first scheduled harness
 branch was then attempted and failed before a model turn because the coordinator
 workflow could not resolve its pinned `setup-go` action. The remaining five
-branches are blocked; they were not started or retried. The public README-marker
-fixture is not a source-quality target.
+branches were not started or retried; continuation retires original slot 2 and
+conditions original slots 3–6 on the reviewed coordinator/fixture pin updates.
+The public README-marker fixture is not a source-quality target.
 
 ## Prospective task requirements
 
@@ -259,14 +260,74 @@ done as part of this run.
 
 ## Remaining MVP-15 acceptance criteria
 
+This is a **Linux/amd64 pilot**. It does not claim that Windows or macOS
+task-to-Draft-PR scenarios were part of the six-branch quality comparison.
+Previously accepted evidence remains credited within its actual scope:
+
+| Prior accepted evidence | What it establishes | What it does not establish for this pilot |
+| --- | --- | --- |
+| [MVP-13 live Linux handoff](MVP-13-live-linux.md) | One Linux/amd64 live task-to-Draft-PR run on disposable `SkinyFlash/test`, with a coordinator-recorded publication | It used another task/repository/runtime pin and is not a quality result for public issues #2–#4 or this fixture |
+| [MVP-08 GitHub CAS evidence](MVP-08-github-cas.md) | Live GitHub state-ref conflict/retry and lease-engine scenarios including expiry and fencing | It explicitly did not execute the target project's issue-comment Actions workflow |
+| [MVP-12 publication handoff](../tasks/MVP-12.md#implementation-handoff-2026-12-12) | Linux dedicated-repository integration deliberately lost a successful PR-create response; retry reconciled the same Draft PR and coordinator state | It does not validate this fixture's current coordinator action pins or Windows/macOS end-to-end behavior |
+| [MVP-06 Codex adapter evidence](MVP-06-codex-adapter.md) | Adapter-level cancellation ordering, interruption/checkpoint behavior, and auth/quota error handling tests; separate Linux live adapter turn | It is not complete run orchestration, and it does not demonstrate a real provider quota/auth failure in this pilot |
+
+These records count for the platform/component cases above; they do not
+substitute for the preselected task-quality comparison or erase this pilot's
+first failed slot.
+
 | Criterion | Status after this attempt |
 | --- | --- |
-| Complete task-to-Draft-PR scenario on Windows, macOS, and Linux | **Incomplete.** No task worker ran; Windows/macOS task-to-PR scenarios were not attempted. |
-| Record versions, immutable revisions, configuration, results, limitations, and redacted artifacts | **Partial.** Frozen inputs and the Linux coordinator failure are recorded; no implementation artifacts exist. |
-| Exercise cancellation/recovery, quota/auth failure, lease conflict/expiry, and lost publication response | **Incomplete.** None of these end-to-end cases was exercised by this pilot attempt. |
+| Complete task-to-Draft-PR scenario on Windows, macOS, and Linux | **Partial.** Previously accepted MVP-13 evidence supplies the Linux platform scenario for its disposable test task. This pilot's issue #2 branch failed before implementation; Windows/macOS end-to-end scenarios remain incomplete. |
+| Record versions, immutable revisions, configuration, results, limitations, and redacted artifacts | **Partial.** The original freeze, current failure, and prior scoped evidence are recorded; no implementation artifact was produced by this pilot. |
+| Exercise cancellation/recovery, quota/auth failure, lease conflict/expiry, and lost publication response | **Partial, component-scoped.** MVP-06, MVP-08, and MVP-12 provide the cases listed above. The full behavior was not composed through this pilot fixture, and no live quota/auth failure was induced. |
 | Evaluate the preselected bounded tasks, including failures, setup/review time, manual fixes, and later regressions | **Incomplete.** The one failure was infrastructure before implementation; no task quality, review, manual-fix, or regression evidence exists. |
 | Compare with the same coding tool and similar budgets | **Incomplete.** No direct Codex baseline ran. |
-| Leave unmet release gates incomplete and obtain maintainer review of actual PRs | **Incomplete.** No contribution PR exists; this evidence PR is for review, and MVP-15 remains not implemented. |
+| Leave unmet release gates incomplete and obtain maintainer review of actual PRs | **Partial.** This evidence PR and the coordinator-fix PR are reviewable; no contribution PR from the pilot exists, and MVP-15 remains not implemented. |
 
 No manual intervention or source fix was made during the failed branch. The
 only pilot-facing side effect was the protocol claim comment listed above.
+
+## Continuation plan within the original series
+
+The initial freeze remains historical at base
+`5d5d1abb01bab572684279f6c3b3a403dd5ff2c7`, runtime
+`926c072ab8160dd7f9b0aa5563e51291fca007be`, and its recorded policy digest.
+Do not rewrite those identities or describe a later run as if it used them.
+No continuation run starts until the coordinator PR is reviewed and merged and
+the fixture's two pins are updated together in a separate reviewed PR.
+
+| Continuation input | Revision/status |
+| --- | --- |
+| Coordinator workflow fix | [PR #71](https://github.com/Lephiziel/altruforge/pull/71), head `cbfba15f095b4220413ed310bb4912e6eb4ffa71`; merge commit pending review |
+| Fixture workflow/runtime pin | Separate fixture PR pending PR #71 merge; both `uses` and `integration_sha` must become that exact merge SHA |
+| New common fixture base and policy digest | Pending fixture PR merge; record the actual resulting `main` SHA and recomputed digest before any continuation model turn |
+| Frozen Codex/model/config | Keep Codex `0.171.0`, ChatGPT sign-in, model `gpt-6-luna`, reasoning `medium`, and the same config hash unless a new reviewed plan explicitly supersedes this one |
+
+Continue the existing series; do not create a replacement series or reset its
+clock. Branch 1 remains failed and charged `189.611337429` seconds. Retire
+original slot 2 (direct issue #2) without running it. Before the next
+Altruforge-assisted run, remove `pilot-ready` from issue #2 and verify that
+issues #3 and #4 remain open and eligible. The manifest's `oldest_first`
+selection then selects #3 instead of returning to #2. Record this label change
+as a manual eligibility intervention; do not change issue #2's acceptance
+criteria or fabricate a lease.
+
+The remaining sequence is:
+
+| Original slot | Pair/task/treatment | Continuation |
+| ---: | --- | --- |
+| 1 | #2 Altruforge-assisted | Already failed; preserve result and `189.611337429` seconds |
+| 2 | #2 Direct Codex | Retired; never run or replaced |
+| 3 | #3 Direct Codex | Run once from the new common base |
+| 4 | #3 Altruforge-assisted | Run once; oldest eligible task is #3 |
+| 5 | #4 Altruforge-assisted | Run once after #3 is leased/published or otherwise no longer eligible |
+| 6 | #4 Direct Codex | Run once from the same new common base |
+
+Each started continuation branch retains its original maximum of 300 seconds.
+The original series ceiling remains 1,800 seconds: `189.611337429` seconds are
+already charged, leaving at most `1,610.388662571` seconds. At most four
+continuation branches are planned, so at most 1,200 additional seconds can be
+used; the other `410.388662571` seconds are not reassigned to extra tasks.
+If the repaired coordinator still fails, record that scheduled branch as a
+failure and stop rather than retrying, selecting issue #2, editing lease state,
+or increasing the ceiling.
