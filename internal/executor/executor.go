@@ -556,6 +556,8 @@ func (e Executor) CleanupRun(ctx context.Context, runID string) error {
 	if runID == "" || strings.ContainsAny(runID, " \t\r\n\x00") {
 		return errors.New("executor run identity is invalid")
 	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	docker := e.docker()
 	args := []string{
 		"container", "ls", "--all", "--quiet",

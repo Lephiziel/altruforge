@@ -6,12 +6,12 @@ image=["golang@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680
 command=ALTRUFORGE_MVP15_DOCKER_ACCEPTANCE=1 ALTRUFORGE_MVP15_EVIDENCE_DIR=/home/lephiziel/.local/share/opencode/worktree/8b073c/mvp15-runtime-acceptance/docs/evidence/artifacts/mvp15-runtime-acceptance go test ./internal/cli -run '^(TestMVP15DockerStopTerminatesActiveWorker|TestMVP15DockerCrashRecoveryAndExplicitResume|TestMVP15ControlledAuthenticationRejectionThroughCLI)$' -count=1 -v
 === RUN   TestMVP15DockerStopTerminatesActiveWorker
     mvp15_runtime_acceptance_test.go:111: wrote sanitized scenario evidence to /home/lephiziel/.local/share/opencode/worktree/8b073c/mvp15-runtime-acceptance/docs/evidence/artifacts/mvp15-runtime-acceptance/stop-active-docker-worker.json
---- PASS: TestMVP15DockerStopTerminatesActiveWorker (1.15s)
+--- PASS: TestMVP15DockerStopTerminatesActiveWorker (1.30s)
 === RUN   TestMVP15DockerCrashRecoveryAndExplicitResume
     mvp15_runtime_acceptance_test.go:197: wrote sanitized scenario evidence to /home/lephiziel/.local/share/opencode/worktree/8b073c/mvp15-runtime-acceptance/docs/evidence/artifacts/mvp15-runtime-acceptance/crash-recovery-active-docker-worker.json
---- PASS: TestMVP15DockerCrashRecoveryAndExplicitResume (1.63s)
+--- PASS: TestMVP15DockerCrashRecoveryAndExplicitResume (1.87s)
 === RUN   TestMVP15ControlledAuthenticationRejectionThroughCLI
     mvp15_runtime_acceptance_test.go:238: wrote sanitized scenario evidence to /home/lephiziel/.local/share/opencode/worktree/8b073c/mvp15-runtime-acceptance/docs/evidence/artifacts/mvp15-runtime-acceptance/controlled-auth-rejection-cli.json
---- PASS: TestMVP15ControlledAuthenticationRejectionThroughCLI (0.36s)
+--- PASS: TestMVP15ControlledAuthenticationRejectionThroughCLI (0.43s)
 PASS
-ok  	github.com/Lephiziel/altruforge/internal/cli	3.141s
+ok  	github.com/Lephiziel/altruforge/internal/cli	3.604s

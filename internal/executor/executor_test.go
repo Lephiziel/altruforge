@@ -54,6 +54,26 @@ func TestPrepareWorkspaceUsesCanonicalSystemTempPath(t *testing.T) {
 	}
 }
 
+func TestCleanupRunHonorsDeadlineForBlockingDocker(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("scripted Docker shim requires a POSIX shell")
+	}
+	docker := filepath.Join(t.TempDir(), "docker")
+	if err := os.WriteFile(docker, []byte("#!/bin/sh\nexec sleep 5\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err := (Executor{Docker: docker}).CleanupRun(ctx, "run_0123456789abcdef0123456789abcdef")
+	if err == nil {
+		t.Fatal("CleanupRun succeeded despite a blocking Docker operation")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("CleanupRun exceeded caller deadline by too much: %s", elapsed)
+	}
+}
+
 func TestNormalizeWindowsDockerMountSources(t *testing.T) {
 	want := normalizeWindowsMountPath(`C:\Users\runner\workspace ü`)
 	for _, source := range []string{`/mnt/c/Users/runner/workspace ü`, `/run/desktop/mnt/host/c/Users/runner/workspace ü`} {

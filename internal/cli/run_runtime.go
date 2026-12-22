@@ -799,9 +799,12 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 			if err != nil {
 				return err
 			}
-			if err = cleanupRunWorkers(cmd.Context(), runID); err != nil {
-				return exitError{code: 5, err: fmt.Errorf("clean interrupted worker containers after stop: %w", err), details: map[string]any{"run_id": runID, "state": run.State}}
-			}
+		}
+		// A paused run can still own an interrupted worker even though no
+		// process currently holds the runtime lock. Confirm absence/removal
+		// before reporting termination; failure is intentionally retryable.
+		if err = stopWorkerCleanup(cmd.Context(), runID); err != nil {
+			return exitError{code: 5, err: fmt.Errorf("clean interrupted worker containers after stop: %w", err), details: map[string]any{"run_id": runID, "state": run.State}}
 		}
 		return writeStoppedStatus(cmd, jsonMode, run, false, true)
 	}
@@ -810,7 +813,11 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 			return exitError{code: 5, err: errors.New("runtime owner identity is not yet available; retry stop")}
 		}
 		// The single global worker belongs to a different run. It cannot be
-		// cancelled by this request, and the requested run has no live owner.
+		// cancelled by this request. Still inspect and clean only containers
+		// labelled for the requested run before claiming termination.
+		if err = stopWorkerCleanup(cmd.Context(), runID); err != nil {
+			return exitError{code: 5, err: fmt.Errorf("clean interrupted worker containers after stop: %w", err), details: map[string]any{"run_id": runID, "state": run.State}}
+		}
 		return writeStoppedStatus(cmd, jsonMode, run, false, true)
 	}
 	if run.State == store.AwaitingReview || run.State == store.NoWork ||
@@ -874,13 +881,15 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 			if run.State == store.AwaitingReview {
 				return writeStoppedStatus(cmd, jsonMode, run, false, true)
 			}
-			if err = cleanupRunWorkers(cmd.Context(), runID); err != nil {
+			if err = stopWorkerCleanup(cmd.Context(), runID); err != nil {
 				return exitError{code: 5, err: fmt.Errorf("clean worker containers after stop: %w", err), details: map[string]any{"run_id": runID, "state": run.State}}
 			}
 			return writeStoppedStatus(cmd, jsonMode, run, true, true)
 		}
 	}
 }
+
+var stopWorkerCleanup = cleanupRunWorkers
 
 func cleanupRunWorkers(ctx context.Context, runID string) error {
 	dockerPath, err := exec.LookPath("docker")
