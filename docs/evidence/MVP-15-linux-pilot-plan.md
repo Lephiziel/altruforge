@@ -306,8 +306,10 @@ the fixture's two pins are updated together in a separate reviewed PR.
 | Continuation input | Revision/status |
 | --- | --- |
 | Coordinator workflow fix | [PR #71](https://github.com/Lephiziel/altruforge/pull/71), merged as `38cf41bcd80bc78757e013f2800067482c2081b7` |
-| Fixture workflow/runtime pin | Separate fixture PR pending; both `uses` and `integration_sha` must become the exact PR #71 merge SHA |
-| New common fixture base and policy digest | Pending fixture PR merge; record the actual resulting `main` SHA and recomputed digest before any continuation model turn |
+| Fixture workflow/runtime pin | [Fixture PR #7](https://github.com/SkinyFlash/altruforge-mvp15-quality-pilot/pull/7), merged as `aaca9583cf0a5c7205972611e07b27198d92c448`; both `uses` and `integration_sha` equal the PR #71 merge SHA |
+| New common fixture base | `aaca9583cf0a5c7205972611e07b27198d92c448` (`main` after fixture PR #7) |
+| New effective policy digest | `sha256:2357cdfe91ad1b2835a249cdd9c5ede54f6ce1c5e6a1775eb011afda6de89611`; recomputed with the pinned runtime's `manifest.Load` at the new base, empty coordinator contributor limits; the same calculation at the old base reproduced the frozen `sha256:651ddc1e…` |
+| Manifest validation | `altruforge validate --path . --json` on the updated fixture — `valid: true` |
 | Frozen Codex/model/config | Keep Codex `0.171.0`, ChatGPT sign-in, model `gpt-6-luna`, reasoning `medium`, and the same config hash unless a new reviewed plan explicitly supersedes this one |
 
 Continue the existing series; do not create a replacement series or reset its
