@@ -15,7 +15,7 @@ The reference runtime is one Go CLI with a modular core and adapters at external
 | Forge | Read GitHub state, manage forks, and publish an idempotent Draft PR |
 | Store | Persist transitions, checkpoints, events, and side-effect identifiers |
 
-These are design boundaries, not generated interface stubs. MVP-08 implements the trusted GitHub lease backend; it is not yet wired into a complete local contribution run.
+The [live Linux handoff](evidence/MVP-13-live-linux.md) exercised the CLI, trusted GitHub lease backend, verification and Draft PR publication together.
 
 ## Authority and flow
 
@@ -27,25 +27,26 @@ The agent works on a pinned base in a dedicated workspace. Required verification
 
 A Draft PR follows successful local required checks. It remains a draft while trusted project CI and human review evaluate it. Opening a PR is not a claim that upstream checks already passed.
 
-## Intended paths
+## Repository layout
 
 | Path | Responsibility |
 | --- | --- |
 | `cmd/altruforge/` | Entry point |
 | `internal/cli/` | Commands, account setup, and progress presentation |
-| `internal/run/` | State machine, budgets, checkpoints, and orchestration |
-| `internal/project/` | Manifest loading, validation, and policy digests |
-| `internal/policy/` | Enforced task, path, and publication restrictions |
+| `internal/orchestrator/` | State machine, budgets, checkpoints, and orchestration |
+| `internal/manifest/` | Manifest loading, validation, and policy digests |
+| `internal/workspace/` | Inspect the target, pin the checkout and prepare the contributor workspace |
 | `internal/task/` | Normalized work and discovery |
-| `internal/coordinator/` | Trusted GitHub lease coordinator and backend; local lease-client integration remains pending |
+| `internal/coordinator/` | Trusted GitHub lease coordinator and backend |
 | `internal/agent/codex/` | Documented Codex protocol adapter |
 | `internal/executor/` | Controlled execution and lifecycle |
 | `internal/verify/` | Required checks and evidence |
 | `internal/forge/github/` | GitHub integration |
+| `internal/publish/` | Idempotent Draft PR publication and reconciliation |
 | `internal/store/` | SQLite and migrations |
 | `spec/` | Language-independent draft contracts |
 
-Remaining application paths are created by their implementation tasks. Empty packages and placeholder implementations are deliberately absent. The GitHub coordinator is an opt-in trusted workflow; no privileged workflow is enabled in this repository.
+Projects opt in through a [trusted GitHub workflow](coordinator-github.md). Altruforge uses the [same caller](../.github/workflows/altruforge-coordinator.yml) for its own bounded runs.
 
 ## Extension model
 

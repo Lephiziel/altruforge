@@ -23,9 +23,9 @@ an explanation and must not imply that work was performed.
 
 The first release targets Linux amd64 under [ADR 0005](../docs/adr/0005-linux-amd64-first-release.md). Windows/macOS and Linux arm64 remain experimental; unavailable live hosts for those targets do not block Linux MVP-15 acceptance.
 
-These runtime commands are not fully release-certified. Linux live
-task-to-Draft-PR handoff and deterministic process-tree/recovery fixtures are
-recorded; contribution-quality and remaining Linux release gates are pending.
+The [readiness review](../docs/release-readiness.md) accepted the documented
+Linux handoff and recovery evidence. The pilot leaves comparative quality and
+review cost unresolved. Tagged publication is a separate step.
 Experimental-host qualification is separate. A capability failure must fail
 closed; `doctor` is not evidence that a contribution run is ready unless every
 required check is explicitly available.

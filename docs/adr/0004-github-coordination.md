@@ -1,6 +1,6 @@
 # ADR 0004 GitHub-controlled task leases
 
-Status: accepted for the reference GitHub backend; end-to-end product integration remains unverified.
+Status: accepted for the reference GitHub backend. See the implementation update below.
 Date: 2026-11-30.
 
 ## Context
@@ -19,7 +19,9 @@ The workflow requests `contents: write`, `issues: write`, and `pull-requests: re
 
 The required live GitHub proof is recorded in [MVP-08 evidence](../evidence/MVP-08-github-cas.md): two concurrent sibling commits from one parent produced one successful non-forced ref update and one non-fast-forward conflict; the loser reread and retried successfully. Protocol tests exercise idempotency, capacity, actor binding, expiry, revocation, stale generations, forged event origins, publication fencing, and reconciliation. A read-then-comment convention is insufficient.
 
-The repository includes the reusable workflow and a safe opt-in target-project template, but does not activate a privileged workflow for itself. Live end-to-end Actions deployment and local run-lifecycle integration remain unverified and are separate product evidence gates.
+At the time of this decision the repository shipped an opt-in workflow template. The live Actions deployment and local integration still needed evidence.
+
+**Implementation update, 2026-12-23.** The [Linux fixture handoff](../evidence/MVP-13-live-linux.md) exercised the contribution lifecycle. [PR #80](https://github.com/Lephiziel/altruforge/pull/80) installed a pinned caller for bounded self-hosting in this repository.
 
 ## Consequences
 

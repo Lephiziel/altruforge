@@ -3,10 +3,9 @@
 This is Altruforge's **enabled, bounded self-hosting configuration**. Enabling
 the manifest does not start a run, authorize a model turn, or permit unattended
 work. It uses the `agent-ready` label as the sole eligibility opt-in and
-requires independent review, a Draft PR, and `auto_merge: false`. The latest
-read-only queue check on 2026-12-23 found open issues #18, #19, #42, and #77,
-none labeled `agent-ready`; therefore the queue is empty. Closed MVP issues and
-research work are not an implicit queue. Do not apply `agent-ready` broadly.
+requires independent review, a Draft PR, and `auto_merge: false`. Check the [current labeled issues](https://github.com/Lephiziel/altruforge/issues?q=is%3Aissue%20is%3Aopen%20label%3Aagent-ready)
+and the [full selection rules](../docs/task-selection.md). A label alone cannot
+establish eligibility. Do not apply `agent-ready` broadly.
 
 The manifest limits the run to one active lease and one open harness PR, denies
 all GitHub workflows and `.altruforge` files, and protects licensing and
@@ -21,9 +20,7 @@ See
 record](../docs/evidence/MVP-16-onboarding-release-candidate.md).
 
 Before any run, a maintainer must still confirm runtime, labels, coordinator
-workflow, token permissions, branch rules, and current eligible issues. The
-queue was empty at the last read-only inspection; no issue was labeled and no
-run is authorized by this change. A contributor must explicitly invoke
+workflow, token permissions, branch rules, and current eligible issues. A contributor must explicitly invoke
 `altruforge run Lephiziel/altruforge` for a bounded run.
 
 Implementation agents must follow [AGENTS.md](../AGENTS.md). Local reports and

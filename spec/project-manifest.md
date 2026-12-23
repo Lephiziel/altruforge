@@ -8,7 +8,7 @@ The runtime MUST read the manifest and instruction files from the pinned base, n
 
 YAML MUST be restricted to JSON-compatible maps, lists, strings, booleans, numbers, and null. Duplicate keys, custom tags, aliases/merges, additional documents, and unsupported fields MUST be rejected. Apply size/depth limits before decoding.
 
-An `enabled: false` project MUST NOT start a contribution run. The repository's own manifest is disabled during bootstrap.
+An `enabled: false` project MUST NOT start a contribution run. Generated manifests start disabled. Altruforge's [own manifest](../.altruforge/project.yaml) is enabled for bounded runs.
 
 ## Eligibility
 

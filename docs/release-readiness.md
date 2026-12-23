@@ -60,20 +60,16 @@ runs only; no model or contribution run was started. The four required checks
 passed on reviewed implementation `55214a4a548595324d4219458ff6b75d4c8751b2`;
 the combined execution/CI criterion is accepted for that recorded scope.
 
-The reviewed coordinator caller is present in the completion PR but cannot
-execute from the unmerged branch: GitHub loads `issue_comment` and
-`pull_request_target` workflows from the default branch. The caller uses the
-already-reviewed immutable coordinator SHA and existing coordinator/lease
-evidence; do not create a fixture issue until the caller is merged and a
-bounded, model-free live fixture is specifically necessary.
+[PR #80](https://github.com/Lephiziel/altruforge/pull/80) merged the
+[pinned caller](../.github/workflows/altruforge-coordinator.yml) into the default
+branch at `984f4a25af4ddb36d1bd119958525c87b48816b3`. Installation alone does
+not demonstrate a live self-hosted run. See the [current policy](../.altruforge/README.md).
 
 ## Release contents and publication procedure
 
-The first proposed release is `v0.1.0-mvp16` for **Linux amd64**, after the
-four required PR checks pass on the final HEAD and reviewers accept this
-evidence. The
-separately rebuilt RC4 is evidence, not the final tag or published package.
-The manual package workflow creates:
+The proposed first tag is `v0.1.0-mvp16` for **Linux amd64**. RC4 is a
+separate local candidate. The [package workflow](releases.md) builds five CI
+targets. The publisher selects these assets for the reviewed tag.
 
 - `altruforge_v0.1.0-mvp16_linux_amd64.zip` containing the executable and
   `INSTALL.txt`;
@@ -85,8 +81,7 @@ After reviewer acceptance, a maintainer must create the reviewed `v0.1.0-mvp16`
 tag, inspect the Linux amd64 native packaging/smoke jobs and all generated
 sidecars, confirm the release-readiness gate, then manually dispatch the
 publication workflow. Do not publish experimental Windows/macOS/Linux arm64
-artifacts as supported runtimes. No tag or release was created and no publish
-workflow was run for this PR.
+artifacts as supported runtimes. No tag, release or workflow dispatch was part of MVP-16.
 
 ### Proposed release notes
 

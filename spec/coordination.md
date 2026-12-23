@@ -34,7 +34,7 @@ GitHub PR creation has no general client-supplied exactly-once key. The implemen
 
 ## GitHub backend candidate
 
-[ADR 0004](../docs/adr/0004-github-coordination.md) defines a trusted issue-comment workflow and non-forced state-branch updates, with concurrent integration evidence recorded in MVP-08. The reusable workflow exists, but target projects must opt in explicitly; Altruforge's own caller is not activated.
+[ADR 0004](../docs/adr/0004-github-coordination.md) defines a trusted issue-comment workflow and non-forced state-branch updates, with concurrent integration evidence recorded in MVP-08. Target projects must opt in explicitly. Altruforge's [own pinned caller](../.github/workflows/altruforge-coordinator.yml) is on the default branch.
 
 The reference backend stores one strict JSON state document at `.altruforge/lease-state.json` on `altruforge/leases`. Each mutation creates a child Git commit and patches the ref with `force: false`. `state_commit` identifies the parent state commit on which the grant's CAS decision was based; it cannot identify the child containing itself because that would make the commit hash self-referential. The current ref head, not this field alone, is authoritative.
 
