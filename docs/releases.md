@@ -9,9 +9,16 @@ candidate evidence. The tested source, package inventory, checksum, provenance,
 and limitations for both are in the
 [MVP-16 candidate record](evidence/MVP-16-onboarding-release-candidate.md).
 
-The proposed first publication is tag `v0.1.0-mvp16`, Linux amd64 only, after
-reviewer acceptance of the [release-readiness gate](release-readiness.md). The
-tag, final workflow artifacts, and publication do not exist yet.
+The [readiness checklist](release-readiness.md) was completed in
+[PR #80](https://github.com/Lephiziel/altruforge/pull/80). The proposed first
+tag is `v0.1.0-mvp16`. Publication requires a separate manual workflow dispatch
+on the reviewed tag.
+
+The [publisher](../scripts/release-publish.sh) attaches only the Linux amd64
+ZIP for that tag, its checksum and its provenance. It checks the archive digest,
+filename, target and workflow revision before calling GitHub. All five targets
+remain available to CI. Run `bash scripts/test-release-publish.sh` on Linux
+with Bash, jq, Git, cmp and GNU coreutils to exercise the selection offline.
 
 ### Candidate notes (not a public release)
 
