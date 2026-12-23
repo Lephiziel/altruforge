@@ -3,9 +3,10 @@
 ## Artifact status
 
 No public release exists and there is no download URL. MVP-16's local
-`0.1.0-mvp16-rc.3` Linux amd64 package is a **release candidate**, not a
-published release or workflow artifact. Its tested source, package inventory,
-checksum, provenance, and limitations are in the
+`0.1.0-mvp16-rc.4` Linux amd64 package is the latest **release candidate**, not
+a published release or workflow artifact. RC3 remains preserved as historical
+candidate evidence. The tested source, package inventory, checksum, provenance,
+and limitations for both are in the
 [MVP-16 candidate record](evidence/MVP-16-onboarding-release-candidate.md).
 
 The proposed first publication is tag `v0.1.0-mvp16`, Linux amd64 only, after

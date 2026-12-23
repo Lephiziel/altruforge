@@ -298,3 +298,64 @@ workflow must be inspected after tag creation and dispatched only after
 review-readiness acceptance; this PR created no tag/release and ran no publish
 workflow. RC3 in the earlier section remains its separately rebuilt candidate
 evidence, not a public release.
+
+## Resolved executor checks and RC4 (2026-12-23)
+
+### Approved exact-host allowlist and real worker checks
+
+The maintainer explicitly approved adding only `storage.googleapis.com` to the
+existing `allowlist`; no wildcard, other Google hostname, executor resource
+limit, or network mode changed. This exact hostname is needed because
+`proxy.golang.org` redirected Go module archive downloads there. The rule permits
+HTTP/HTTPS to this hostname on the executor's standard ports; it does not limit
+URL paths, bucket names, or object names on that host.
+
+The reproducible opt-in test runner
+`internal/executor/mvp16_configured_checks_test.go` loaded the actual manifest
+and ran each configured command in a fresh Docker worker. No host Go/module
+cache was mounted. Workspace paths included spaces and Unicode. The runner
+checkpointed executor identity before checks, captured exit codes and redacted
+output, removed each worker and per-run network, and verified the temporary
+workspace was absent.
+
+| Profile/check | Result | Environment and identity |
+| --- | --- | --- |
+| Self-host `go test ./...` | Passed, exit 0, 122.57 seconds; all packages passed. | Linux/amd64; Docker client/server `29.10.2`; worker `golang@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb`; 2 CPUs, 4096 MiB; network `allowlist`; policy SHA-256 `e03a5a3d17b5fe61c6177840297678ebd0b08cb8bb029c099366c4dcacc16279`; egress proxy `ubuntu/squid@sha256:3de2e64f0ca6efdac3e98557607dc0f23050037f3885016d5d5bfcf9950501b8`. |
+| Self-host `go vet ./...` | Passed, exit 0, 49.25 seconds. | Same image/platform/resources/network identity; separate fresh worker. |
+| `init`-generated profile `go test ./...` | Passed, exit 0, 8.75 seconds. | Same resolved worker identity and policy; small generated Go fixture with a test. |
+| `init`-generated profile `go vet ./...` | Passed, exit 0, 6.58 seconds. | Same identity; separate fresh worker. |
+| Cleanup | Passed for both profile runs. | No owned worker containers/networks remained; Unicode/spaced workspaces were confirmed absent. |
+
+Redacted stdout/stderr and the machine-readable identity/check/exit records are
+preserved in
+[`artifacts/mvp16-executor/selfhost-configured-checks-redacted.log`](artifacts/mvp16-executor/selfhost-configured-checks-redacted.log)
+(SHA-256 `3f9a7349b2b3fa572f199aab7316b0230d3e7e96623ce1d4837197dc0c42ca7f`)
+and
+[`artifacts/mvp16-executor/init-generated-profile-checks-redacted.log`](artifacts/mvp16-executor/init-generated-profile-checks-redacted.log)
+(SHA-256 `c4827c54329da8d84065afc6facafe711c72a3715c73c8d782bbb4cdf11910cc`).
+The test runner was also exercised under the normal host test suite. An initial
+full worker test exposed that a publisher test's localhost HTTP fixture was
+being sent to the executor proxy; the test now bypasses the proxy only for
+loopback via `NO_PROXY=localhost,127.0.0.1,::1`. No external egress exception
+was introduced.
+
+### RC4 local Linux amd64 package
+
+- Candidate source revision: `49b9517f42193313ac794aea6ed79d4aa9803e93`.
+- Built on Arch Linux x86_64 with Go `go1.27.3`,
+  `CGO_ENABLED=0`, `-trimpath`, and `-buildvcs=false`.
+- Artifact: `altruforge_0.1.0-mvp16-rc.4_linux_amd64.zip`, containing the CLI
+  and `INSTALL.txt`; extracted-package smoke passed from a Unicode/spaced path.
+- SHA-256:
+  `5dd42c9a8d1df3592d1d355f9477af28919ca2387fc042ee4479ef4932aef9cd`.
+- `sha256sum --check` passed. Provenance names the source revision, Linux/amd64,
+  and Go `1.27.3`; `signed: false`, `notarized: false`.
+- RC3 evidence above remains unchanged and historical. RC4 is local candidate
+  evidence only; no tag, release, upload, or publication workflow was created
+  or run.
+
+The self-host manifest is now `enabled: true` only after approval and successful
+checks. This permits bounded, explicitly requested runs; it does not authorize
+a model turn, unattended operation, or contribution run. The issue queue was
+empty at the last read-only inspection. The release-readiness row remains open
+until all four required hosted checks pass on final PR #80 HEAD.

@@ -189,3 +189,39 @@ release, or publish workflow was created/run.
 The completion PR description must be updated with its final branch HEAD and
 actual CI results after checks finish; do not make a follow-up evidence commit
 for each check completion.
+
+## Follow-up: approved allowlist, executor pass, and RC4 (2026-12-23)
+
+The maintainer explicitly approved the exact additional destination
+`storage.googleapis.com`, because public Go module archive requests redirect
+there. The self-host manifest, `init`'s disabled template, and example manifest
+now contain that hostname while retaining `mode: allowlist`, the other two
+hosts, 2 CPUs, and 4096 MiB. The executor continues to restrict it to the exact
+hostname on standard HTTP/HTTPS ports; this is not a wildcard for other Google
+hosts.
+
+`TestMVP16ConfiguredProjectChecks` performed real Docker runs against the
+self-host manifest and an `init`-generated profile. On Linux/amd64, Docker
+client/server `29.10.2`, and Go worker image digest
+`sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb`,
+`go test ./...` and `go vet ./...` passed in both profiles. Each check used a
+fresh worker with no host dependency cache mounted. The network policy SHA-256
+was `e03a5a3d17b5fe61c6177840297678ebd0b08cb8bb029c099366c4dcacc16279`.
+The runner recorded redacted output, exit codes, image/platform, policy digest,
+and cleanup verification in the linked evidence logs. A test failure found
+during the first full run was isolated to a local HTTP fixture inheriting the
+forced executor proxy; its test now exempts loopback only, and the complete
+suite passed on the host afterward.
+
+Only after these checks passed, `.altruforge/project.yaml` changed to
+`enabled: true`. This authorizes neither a model turn nor unattended work; the
+queue remains empty and no issue was labeled. No model run, provider spend,
+publication, tag, or release was performed.
+
+RC4 was built from candidate source
+`49b9517f42193313ac794aea6ed79d4aa9803e93` on Linux amd64 with Go `1.27.3`.
+The native extracted-package smoke and checksum verification passed. Its
+artifact and digest are recorded in the candidate evidence. RC3 remains
+historical. The release-readiness row is still unchecked until all four
+required GitHub checks pass on final PR #80 HEAD; the PR description must then
+be updated without another evidence commit.

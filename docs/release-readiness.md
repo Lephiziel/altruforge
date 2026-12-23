@@ -28,7 +28,7 @@ acceptance is distinct from creating a tag or publishing a release.
 | State | Criterion | Immutable evidence | Environment/versions | Result and limitations |
 | --- | --- | --- | --- | --- |
 | [x] | MVP-01 records supported Linux amd64 authentication/execution and provider versions. | [MVP-01](evidence/MVP-01-boundary.md); [MVP-13 live run](evidence/MVP-13-live-linux.md), `c0c0311a8c0ae979ef7b8636d484be71a7cd7dc7`; current doctor output recorded in [MVP-16 candidate](evidence/MVP-16-onboarding-release-candidate.md). | Arch Linux x86_64; Codex CLI `0.171.0`; Docker Engine `29.10.2`; current host doctor also verified GitHub CLI auth and `workspace-only`. | **Evidence-backed; proposed closed.** The exact historical route is Arch Linux x86_64, not every Linux distribution. Doctor/profile check made no model turn. |
-| [ ] | Required Go/contract CI and the Linux amd64 release-route checks pass. | PR #79 merged at `c159c0e974f94422df7d96b034e8be3d7cf73125`; required check URLs and the current executor attempt are recorded in the [MVP-16 candidate](evidence/MVP-16-onboarding-release-candidate.md). | Four required hosted checks: Ubuntu, Windows, macOS, Markdown/contracts. Self-host executor: Linux amd64, Docker `29.10.2`, Go image digest below. | Required CI passed, but the live self-host `go test ./...` and `go vet ./...` both failed closed because the configured network policy does not allow the module proxy's `storage.googleapis.com` redirect. **Open; maintainer must decide whether to add this exact host or choose another compatible approach.** No network permission was widened. |
+| [ ] | Required Go/contract CI and the Linux amd64 release-route checks pass. | Four required checks must pass on final PR #80 HEAD; the actual self-host and `init`-generated executor runs are recorded in the [MVP-16 candidate](evidence/MVP-16-onboarding-release-candidate.md) with redacted logs. | Four required hosted checks: Ubuntu, Windows, macOS, Markdown/contracts. Self-host executor: Linux amd64, Docker `29.10.2`, Go image digest below. | Both configured checks now pass under the maintainer-approved exact-host allowlist, and the manifest is enabled for bounded explicit runs. **Open only until all four required hosted checks pass on the final PR HEAD.** No model or contribution run was started. |
 | [x] | A full Linux task-to-Draft-PR scenario passes. | [MVP-13 live handoff](evidence/MVP-13-live-linux.md), immutable source `c0c0311a8c0ae979ef7b8636d484be71a7cd7dc7`; [MVP-15 maintainer acceptance](evidence/MVP-15-maintainer-acceptance.md). | Recorded Arch Linux amd64 and the six-slot bounded pilot. | **Evidence-backed; proposed closed.** Draft PR #8 remains open/unmerged and its original upstream-check field remains `unknown`; no broad quality claim. |
 | [x] | Cancellation terminates the full job; crash/restart does not duplicate publication. | MVP-15 Linux Docker stop/recovery artifacts and merged PR #76 at `90d2da5490ddc9a6ac621700ace57db690116f00`; MVP-12 lost-response result is linked from [MVP-15 mapping](evidence/MVP-15-linux-mapping.md). | Linux amd64, Go `1.27.5`, Docker Engine `29.10.2`; controlled lifecycle fixtures; PR #76 required CI passed. | **Evidence-backed; proposed closed.** Fixtures are not a new live contribution or publication scenario; existing lost-response evidence is reused. |
 | [x] | Concurrent claims and stale lease generations cannot both publish as authorized work. | [MVP-08 live GitHub CAS](evidence/MVP-08-github-cas.md); [MVP-09 selection](evidence/MVP-09-selection.md); active lease ruleset `30280841` read back on 2026-12-23. | GitHub API/repository ruleset; non-forced CAS conflict/retry and generation fencing. | **Evidence-backed; proposed closed.** The lease ruleset blocks deletion and non-fast-forward updates only, with no bypass actors; normal fast-forward CAS updates remain allowed. No new claim race was run. |
@@ -37,21 +37,24 @@ acceptance is distinct from creating a tag or publishing a release.
 | [x] | Quota, auth, and unavailable isolation fail clearly; no silent API billing fallback exists. | MVP-01/06/13 records and [MVP-15 Linux mapping](evidence/MVP-15-linux-mapping.md); current Docker network denial in the [candidate record](evidence/MVP-16-onboarding-release-candidate.md). | Controlled auth/quota fixtures and Linux executor; Codex is the only supported provider route. | **Evidence-backed; proposed closed.** Quota exhaustion is controlled fixture evidence, not an induced real quota response. Current executor denial failed closed. No API billing fallback was configured or used. |
 | [x] | Several bounded contributions received maintainer review, including failures. | Accepted MVP-15 six-slot series and disposition; reviewed/merged MVP-10, MVP-12, MVP-14 records in [the Linux mapping](evidence/MVP-15-linux-mapping.md). | Six recorded slots: total `628.039895896 / 1,800` seconds; reviewed records include failures and later maintainer fixes. | **Evidence-backed for this criterion; proposed closed.** No strict paired comparison, statistical superiority, phase-separated timings, or regression window is claimed. Issue #77 is independent and is not required here. |
 | [x] | Supported versions, limitations, installation, and recovery are documented. | [MVP-16 candidate/walkthrough](evidence/MVP-16-onboarding-release-candidate.md), [platform matrix](platforms.md), [release procedures](releases.md), README. | Linux amd64 first route; Codex `0.171.0`; recorded Arch live route; Go `1.27.3` build instructions. | **Evidence-backed; proposed closed.** Source build is currently the usable route; no public package/download exists. Experimental platforms remain explicitly unqualified. |
-| [x] | Release binaries have checksums, source references, and actual packaging tests. | RC3 candidate source `3ab92c6aa539424f5b3155783e3603c513844615`; SHA-256 and package smoke in [MVP-16 candidate](evidence/MVP-16-onboarding-release-candidate.md); MVP-14 workflow runs `50353610330` / `50355987433`. | Go `1.27.3`; Linux amd64 native package smoke; RC version `0.1.0-mvp16-rc.3`. | **Evidence-backed; proposed closed.** RC3 is unsigned/not notarized and temporary; SHA-256 is integrity evidence, not a signature. Documentation-only changes do not alter its binary/package. |
+| [x] | Release binaries have checksums, source references, and actual packaging tests. | RC3 historical evidence and RC4 candidate source `49b9517f42193313ac794aea6ed79d4aa9803e93`; SHA-256 and package smoke in [MVP-16 candidate](evidence/MVP-16-onboarding-release-candidate.md); MVP-14 workflow runs `50353610330` / `50355987433`. | Go `1.27.3`; Linux amd64 native package smoke; latest candidate `0.1.0-mvp16-rc.4`. | **Evidence-backed; proposed closed.** RC4 is unsigned/not notarized and temporary; SHA-256 is integrity evidence, not a signature. |
 | [x] | A usable private security reporting process is configured. | GitHub private vulnerability reporting endpoint read back as `{"enabled":true}` on 2026-12-23; updated [SECURITY.md](../SECURITY.md). | GitHub repository setting; authenticated admin API. | **Enabled and read back.** No report was created and no sensitive data was sent. The supported path is the repository Security tab's **Report a vulnerability** flow. |
 
-## Specific remaining release blocker
+## Linux route evidence and remaining release gate
 
-The self-host manifest declares `proxy.golang.org` and `sum.golang.org`. A real
-worker resolved `docker.io/library/golang:1.27` to
+The self-host manifest declares `proxy.golang.org`, `sum.golang.org`, and the
+maintainer-approved exact host `storage.googleapis.com`. A real worker resolved
+`docker.io/library/golang:1.27` to
 `golang@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb`
 for `linux/amd64`, with 2 CPUs, 4096 MiB, and the declared allowlist network.
-The Go proxy redirected a required module archive to `storage.googleapis.com`;
-the egress proxy denied it. Both configured checks returned nonzero and the
-worker/workspace cleanup completed. The manifest is still disabled. A maintainer
-must explicitly approve an exact allowlist correction (or a different
-demonstrably compatible dependency route) before these checks can pass. Do not
-silently broaden network access or activate self-hosting.
+The historical failed attempt above preceded approval of the exact host and is
+retained as failure evidence. On 2026-12-23 the maintainer explicitly approved
+`storage.googleapis.com`; the exact host was added without a wildcard or any
+other Google host. Both real checks subsequently passed, as did both checks
+using an `init`-generated project profile. See the resolved executor evidence
+and RC4 record below. The manifest is enabled for bounded, explicitly requested
+runs only; no model or contribution run was started. The combined release gate
+remains open until the four required checks pass on the final PR HEAD.
 
 The reviewed coordinator caller is present in the completion PR but cannot
 execute from the unmerged branch: GitHub loads `issue_comment` and
@@ -63,7 +66,8 @@ bounded, model-free live fixture is specifically necessary.
 ## Release contents and publication procedure
 
 The first proposed release is `v0.1.0-mvp16` for **Linux amd64**, after the
-remaining route check is resolved and reviewers accept this evidence. The
+four required PR checks pass on the final HEAD and reviewers accept this
+evidence. The
 separately rebuilt RC3 is evidence, not the final tag or published package.
 The manual package workflow creates:
 

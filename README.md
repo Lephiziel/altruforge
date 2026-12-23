@@ -32,7 +32,7 @@ People already pay for capable coding agents. Open-source maintainers already kn
 
 A contributor supplies their supported AI tool and GitHub account. The maintainer defines eligible work, change boundaries, and acceptance checks. Altruforge selects a task, explains what it will do, carries out the work, and hands the result to the maintainer.
 
-**Current status:** The Go reference CLI, project validation, coordinator, durable runs, execution, verification, and Draft-PR handoff are implemented. Linux amd64 is the only first-release route; accepted Linux task-to-Draft-PR and lifecycle evidence is recorded, and MVP-15 was accepted with explicit unknowns. Onboarding generates a disabled manifest and reviewed coordinator caller. No public release exists; release readiness and Altruforge self-host activation remain blocked because the declared Docker allowlist cannot fetch Go module archives redirected to `storage.googleapis.com`. Windows, macOS, and Linux arm64 are experimental. A package CI artifact is not a public release or full runtime qualification. See [MVP-16 candidate evidence](docs/evidence/MVP-16-onboarding-release-candidate.md), [release readiness](docs/release-readiness.md), and [platform evidence](docs/platforms.md). `doctor` checks prerequisites/auth but does not certify complete host isolation.
+**Current status:** The Go reference CLI, project validation, coordinator, durable runs, execution, verification, and Draft-PR handoff are implemented. Linux amd64 is the only first-release route; accepted Linux task-to-Draft-PR and lifecycle evidence is recorded, and MVP-15 was accepted with explicit unknowns. Onboarding generates a disabled manifest and reviewed coordinator caller. The Altruforge self-host manifest is enabled for bounded, explicitly requested runs after real `go test ./...` and `go vet ./...` executor checks passed with the maintainer-approved exact `storage.googleapis.com` allowlist entry. No model or contribution run was started. No public release exists; the release gate remains open until four required checks pass on the final PR HEAD. Windows, macOS, and Linux arm64 are experimental. A package CI artifact is not a public release or full runtime qualification. See [MVP-16 candidate evidence](docs/evidence/MVP-16-onboarding-release-candidate.md), [release readiness](docs/release-readiness.md), and [platform evidence](docs/platforms.md). `doctor` checks prerequisites/auth but does not certify complete host isolation.
 
 ## Install and onboard
 
@@ -43,7 +43,8 @@ reviewed MVP-16 source revision:
 ```sh
 git clone https://github.com/Lephiziel/altruforge.git
 cd altruforge
-git checkout c159c0e974f94422df7d96b034e8be3d7cf73125
+git fetch origin implementation/mvp-16-completion
+git checkout 49b9517f42193313ac794aea6ed79d4aa9803e93
 mkdir -p ./dist
 GOTOOLCHAIN=go1.27.3 CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ./dist/altruforge ./cmd/altruforge
 mkdir -p "$HOME/.local/bin"
@@ -52,7 +53,7 @@ export PATH="$HOME/.local/bin:$PATH"
 altruforge --help
 ```
 
-The SHA above is the merged onboarding source, not a public release or download.
+This is the RC4 candidate source revision, not a public release or download.
 The generated coordinator pins both call sites to the same reviewed immutable
 revision recorded in [the evidence record](docs/evidence/MVP-16-onboarding-release-candidate.md).
 For source use, install Git, Docker Engine, GitHub CLI, and Codex CLI `0.171.0`.
@@ -77,13 +78,14 @@ Review/edit `.altruforge/project.yaml` to choose required/excluded labels,
 protected paths, checks, executor image/platform/network/resources, lease and PR
 capacity, and run budgets. The generated caller workflow uses matching immutable
 pins; review it and configure GitHub Actions permissions and
-`altruforge/leases` branch protection separately. Keep `enabled: false` until
-all checks and settings are reviewed. Only then may a maintainer separately
-change it to `true`. A run still requires an explicit
+`altruforge/leases` branch protection separately. Generated projects remain
+`enabled: false` until their own checks and settings are reviewed. This
+repository's manifest is a separate, bounded configuration enabled only after
+its real required executor checks passed; that does not start a run or authorize
+unattended work. A run still requires an explicit
 `altruforge run OWNER/REPO --max-duration=30m --max-attempts=1`. Do not
 activate a project when its required checks cannot run under the selected
-executor/network policy; the self-hosted manifest remains disabled until its
-Go checks pass with the declared allowlist.
+executor/network policy.
 
 Use `--json` for machine-readable non-TTY operation. Common results: exit `0`
 completed/handed off, `3` no eligible task, `4` missing dependency/auth/

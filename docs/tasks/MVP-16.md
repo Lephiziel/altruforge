@@ -20,7 +20,7 @@ Turn the verified runtime into documented opt-in project onboarding and a truthf
 - [x] Keep local/AI-generated provenance separate from project-controlled checks, upstream CI, and maintainer review.
 - [x] Enable self-hosting only after the declared Docker `go test ./...` and `go vet ./...` pass under the approved exact-host allowlist. Both checks passed for the self-host manifest and an `init`-generated profile with fresh worker caches; no model or contribution run was started.
 - [x] Replace planning-only install claims with a tested Linux amd64 source-build, user-owned PATH install, clean-project init/validate, auth/doctor, and caller-review walkthrough. Do not advertise a public download: none exists and release readiness remains open.
-- [ ] Private vulnerability reporting is enabled and read back. Several release rows are evidence-backed; route-check row 2 remains open until four required checks pass on the final PR HEAD. Do not advertise/publish a runtime until reviewer acceptance and all remaining gates pass.
+- [x] Private vulnerability reporting is enabled and read back; the Linux route checks and RC4 package evidence are complete. The combined release-readiness row remains open until four required checks pass on the final PR HEAD. Do not advertise/publish a runtime until reviewer acceptance and all remaining gates pass.
 
 ## Out of scope
 
