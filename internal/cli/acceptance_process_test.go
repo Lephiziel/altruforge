@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -507,13 +508,17 @@ func TestProcessAcceptanceLocalCLIContract(t *testing.T) {
 	}
 
 	project := filepath.Join(root, "project Ω with spaces")
-	result := runAcceptanceCLI(t, testExe, config, binDir, []string{"init", "--path", project}, true)
+	result := runAcceptanceCLI(t, testExe, config, binDir, []string{"init", "--path", project, "--repository", "owner/project", "--default-branch", "main", "--coordinator"}, true)
 	if result.code != 0 || !strings.Contains(result.stdout, "Created disabled manifest") {
 		t.Fatalf("init subprocess: code=%d stdout=%q stderr=%q", result.code, result.stdout, result.stderr)
 	}
 	manifest, err := os.ReadFile(filepath.Join(project, ".altruforge", "project.yaml"))
 	if err != nil || !strings.Contains(string(manifest), "enabled: false") {
 		t.Fatalf("disabled init manifest: err=%v contents=%q", err, manifest)
+	}
+	workflow, err := os.ReadFile(filepath.Join(project, ".github", "workflows", "altruforge-coordinator.yml"))
+	if err != nil || bytes.Count(workflow, []byte("81960bd1c403f2d1df2805f0cf14b347df0fdabe")) != 2 {
+		t.Fatalf("pinned coordinator workflow: err=%v contents=%q", err, workflow)
 	}
 
 	result = runAcceptanceCLI(t, testExe, config, binDir, []string{"validate", "--path", project, "--json"}, true)

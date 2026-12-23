@@ -1,6 +1,6 @@
 # Start here
 
-This guide is the cold-start handoff for implementing Altruforge. The repository is intentionally ready for coding without containing an application implementation.
+This guide is the cold-start handoff for implementing Altruforge. The repository contains a Go reference CLI/runtime and draft contracts; inspect the current checkout and evidence instead of assuming every documented surface is release-certified.
 
 ## Reading order
 
@@ -12,7 +12,7 @@ This guide is the cold-start handoff for implementing Altruforge. The repository
 
 ## First task
 
-Start with **MVP-01**, the authentication/execution feasibility boundary. MVP-02 is the module/bootstrap task; it may prepare the application skeleton but cannot certify the security boundary.
+Start with the selected, unblocked task in the backlog. MVP-01 and MVP-02 are historical completed foundations; their accepted evidence is bounded and does not automatically pass later release gates.
 
 If the provider integration cannot satisfy the required host matrix and credential boundary, record the concrete incompatibility and propose an ADR. Do not solve it by copying credentials into a worker, disabling isolation, or narrowing the public OS requirement without a decision.
 

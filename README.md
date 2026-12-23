@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/Lephiziel/altruforge/actions/workflows/documentation.yml"><img alt="Documentation checks" src="https://img.shields.io/github/actions/workflow/status/Lephiziel/altruforge/documentation.yml?branch=main&amp;label=docs&amp;style=flat-square"></a>
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-18181B?style=flat-square"></a>
-  <a href="docs/tasks/MVP-02.md"><img alt="Stage: bootstrap PR validated" src="https://img.shields.io/badge/stage-bootstrap_PR_validated-3F3F46?style=flat-square"></a>
+  <a href="docs/tasks/MVP-16.md"><img alt="Stage: onboarding candidate, release gated" src="https://img.shields.io/badge/stage-onboarding_candidate%2Frelease_gated-3F3F46?style=flat-square"></a>
   <a href="docs/platforms.md"><img alt="First release target: Linux amd64" src="https://img.shields.io/badge/first_release-Linux_amd64-3F3F46?style=flat-square"></a>
   <a href="spec/README.md"><img alt="Specification: draft 0.1" src="https://img.shields.io/badge/spec-draft_0.1-3F3F46?style=flat-square"></a>
 </p>
@@ -21,7 +21,7 @@
 <p align="center">
   <a href="#the-idea">The idea</a> ·
   <a href="#how-it-will-work">How it works</a> ·
-  <a href="#build-the-first-mvp">Build the MVP</a> ·
+  <a href="#install-and-onboard">Install and onboard</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
@@ -32,20 +32,61 @@ People already pay for capable coding agents. Open-source maintainers already kn
 
 A contributor supplies their supported AI tool and GitHub account. The maintainer defines eligible work, change boundaries, and acceptance checks. Altruforge selects a task, explains what it will do, carries out the work, and hands the result to the maintainer.
 
-**Current status:** MVP implementation is in progress and is not a released contributor harness. The repository includes durable run storage, task/workspace/agent/executor/verification/orchestration/publication libraries, onboarding commands, and composed `run`/`resume`/`stop` commands. A live Linux task-to-Draft-PR handoff and deterministic lifecycle process fixtures are recorded in [MVP-13 handoff](docs/tasks/MVP-13.md); the first runtime release targets documented Linux amd64 under [ADR 0005](docs/adr/0005-linux-amd64-first-release.md). Windows, macOS, and Linux arm64 remain experimental; their unavailable live hosts do not block Linux MVP-15 acceptance. Linux contribution-quality and remaining release validation are still required. Package automation is present, but no release download is available until the readiness gate passes; see [package and installation status](docs/releases.md). `doctor` does not certify the complete isolation or host capability boundary. See [the CLI contract](spec/cli.md), [MVP-13 handoff](docs/tasks/MVP-13.md), and [platform evidence](docs/platforms.md).
+**Current status:** The Go reference CLI, project validation, coordinator, durable runs, execution, verification, and Draft-PR handoff are implemented. Linux amd64 is the only first-release route; a live Linux task-to-Draft-PR run and lifecycle evidence are recorded, and MVP-15 was accepted with explicit unknowns. This branch adds reproducible, disabled-by-default onboarding. No public release exists and the runtime release gate is still open. Windows, macOS, and Linux arm64 are experimental. A package CI artifact is not a public release or a full runtime qualification. See [MVP-16 candidate evidence](docs/evidence/MVP-16-onboarding-release-candidate.md), [release readiness](docs/release-readiness.md), and [platform evidence](docs/platforms.md). `doctor` checks prerequisites/auth but does not certify complete host isolation.
 
-### Try the bootstrap
+## Install and onboard
 
-With Go 1.27.3 and the pinned dependencies available:
+There are no public download URLs. For a reproducible source build, use Go
+`1.27.3` (the committed CI toolchain), clone this repository, and build the
+current checkout:
 
 ```sh
-go mod download
-go run ./cmd/altruforge --help
-go test ./...
-go build ./cmd/altruforge
+git clone https://github.com/Lephiziel/altruforge.git
+cd altruforge
+git fetch origin implementation/mvp-16-onboarding
+git checkout 3ab92c6aa539424f5b3155783e3603c513844615
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ./altruforge ./cmd/altruforge
+./altruforge --help
 ```
 
-These developer commands build and test the current Go reference implementation; they do not imply every public CLI operation or host platform is ready. `altruforge --help` lists actual commands and unavailable run operations fail explicitly. See [development guidance](docs/development.md) and task handoffs for validation evidence and limitations.
+The SHA above is the MVP-16 implementation candidate, not a public release or
+download. The generated coordinator separately pins the reusable integration
+to the reviewed source revision recorded in
+[its evidence record](docs/evidence/MVP-16-onboarding-release-candidate.md).
+For source use, install Git, Docker Engine, GitHub CLI, and Codex CLI `0.171.0`.
+Sign in only through `gh auth login` and `codex login`; no browser-session
+extraction or API billing fallback is supported. Run `altruforge doctor --json`
+before a contribution run. The tested Linux run used Arch Linux x86_64,
+Go `1.27.5`, Git `2.56.1`, GitHub CLI `2.108.0`, Codex CLI `0.171.0`, and
+Docker Engine `29.10.2`; this is not evidence for every Linux distribution.
+
+From a project root, generate local files without enabling the project:
+
+```sh
+altruforge init --repository OWNER/REPO --default-branch BRANCH --coordinator
+altruforge validate --path .
+```
+
+The command does not contact GitHub, start Docker, sign in, or invoke a model.
+Review/edit `.altruforge/project.yaml` to choose required/excluded labels,
+protected paths, checks, executor image/platform/network/resources, lease and PR
+capacity, and run budgets. The generated caller workflow uses matching immutable
+pins; review it and configure GitHub Actions permissions and
+`altruforge/leases` branch protection separately. Keep `enabled: false` until
+all checks and settings are reviewed. Only then may a maintainer separately
+change it to `true`. A run still requires an explicit
+`altruforge run OWNER/REPO --max-duration=30m --max-attempts=1`.
+
+Use `--json` for machine-readable non-TTY operation. Common results: exit `0`
+completed/handed off, `3` no eligible task, `4` missing dependency/auth/
+capability, `5` execution/verification/publication failure, `6` recoverable
+pause, and `130` cancellation. Inspect with `status --json`; `stop` requests
+termination; `resume RUN_ID` explicitly resumes a paused run. Ambiguous
+publication must be reconciled with coordinator markers before retrying.
+Maintainers review the Draft PR, required upstream CI, and changes before any
+merge. Independent/model review is not a substitute for checks or maintainer
+judgment. See [onboarding](docs/coordinator-github.md),
+[releases](docs/releases.md), and [the CLI contract](spec/cli.md).
 
 ## How it will work
 
@@ -71,26 +112,13 @@ These developer commands build and test the current Go reference implementation;
 
 A successful local run does not certify correctness. Project CI and human review remain authoritative. A badge or an agent's own report cannot replace them.
 
-## Build the first MVP
-
-[Track the first MVP](https://github.com/Lephiziel/altruforge/issues/19).
-
-Start with [the agent entry point](AGENTS.md), then [the implementation guide](docs/agents/START_HERE.md). The [backlog](docs/tasks/README.md) defines dependencies, acceptance criteria, and evidence for every work package.
-
-| Milestone | Deliverable |
-| --- | --- |
-| **M0 — prove the boundary** | Supported Codex sign-in, isolation, cancellation, and recovery evidence on the first Linux amd64 release route; qualify experimental targets separately. |
-| **M1 — make a reliable local run** | Project validation, persistent state, GitHub workspaces, a Codex adapter, and an executor. |
-| **M2 — coordinate and contribute** | Task leases, bounded orchestration, independent verification, and an idempotent Draft PR handoff. |
-| **M3 — validate the public MVP** | Linux amd64 end-to-end and contribution-quality evidence, usable onboarding, and honest release artifacts. |
-
-**MVP scope:** GitHub, one fully supported Codex adapter, local execution, repository-owned configuration, and the documented Linux amd64 host route for the first release. Windows/macOS and Linux arm64 remain experimental targets. The initial build environment targets Linux-compatible projects.
-
-A shared project hub, additional agent backends, native macOS/Windows build environments, and automatic responses to review feedback are later extensions. See [scope and non-goals](docs/product/mvp.md).
-
 ## Project-owned configuration
 
-The draft [project manifest](spec/project-manifest.md) lives in `.altruforge/project.yaml`. It specifies task eligibility, allowed paths, checks, and run limits. The [example](examples/project.yaml) is a contract fixture, not an installation command.
+The [project manifest](spec/project-manifest.md) specifies task eligibility,
+allowed paths, checks, and run limits. `init` is the documented generator;
+[`examples/project.yaml`](examples/project.yaml) remains a contract fixture.
+Altruforge's own manifest is disabled and has no eligible issues; see
+[`.altruforge/README.md`](.altruforge/README.md).
 
 The specification is published independently from the Go reference implementation so other tools can eventually implement it.
 

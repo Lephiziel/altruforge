@@ -7,7 +7,7 @@ an explanation and must not imply that work was performed.
 | Command | Result |
 | --- | --- |
 | `altruforge doctor [--json]` | Implemented: check Git, GitHub CLI/auth, exact Codex CLI version/auth, Docker Engine resource controls, and the active `workspace-only` profile reported by Codex app-server; this does not certify host isolation on every supported OS |
-| `altruforge init [--path PATH]` | Implemented: generate a disabled manifest and local instructions, without overwriting an existing manifest |
+| `altruforge init [--path PATH] [--repository OWNER/REPO] [--default-branch BRANCH] [--coordinator]` | Implemented: generate a disabled manifest and local instructions; target identity is explicit or read from local `origin`/`origin/HEAD`; optionally generate the pinned caller workflow; never overwrites existing files |
 | `altruforge validate [--path PATH] [--json]` | Implemented: validate manifest and referenced instructions without running project code |
 | `altruforge auth github` | Implemented: invoke GitHub CLI's supported browser flow |
 | `altruforge auth codex` | Implemented: invoke Codex's supported sign-in flow |
@@ -39,6 +39,21 @@ A materially ambiguous task is skipped or blocked according to policy. The tool 
 ## Output and exit codes
 
 JSON mode sends versioned structured output/events to stdout and human diagnostics to stderr. It must be usable without a TTY.
+
+`init` is local file generation only. It does not activate a project, access
+GitHub, start Docker, sign in, or invoke a model. When the repository or default
+branch cannot be determined from local Git metadata, pass `--repository` and/or
+`--default-branch`; generation fails rather than substituting an example value.
+Automatic origin discovery accepts GitHub HTTPS, SSH, git, and SCP-style URLs
+only; an unknown host (including GitHub Enterprise) requires an explicit
+`--repository owner/name`. Origin URL credentials are never included in
+diagnostics. The default branch is validated as a Git branch ref before any
+files are written; invalid configuration exits with code 2.
+`--coordinator` writes `.github/workflows/altruforge-coordinator.yml` with
+matching immutable pins. Review that pinned source and configure GitHub branch
+protection and Actions permissions separately before adding the workflow.
+Generation is exclusive: any target-file collision or write failure is an error,
+and files created earlier in that invocation are removed on failure.
 
 | Code | Meaning |
 | --- | --- |

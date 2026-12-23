@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -183,35 +185,89 @@ func statusDetail(err error, success, failure string) string {
 }
 
 func newInitCommand() *cobra.Command {
-	var path string
+	var path, repository, defaultBranch string
+	var coordinator bool
 	cmd := &cobra.Command{Use: "init", Short: "Create a disabled project manifest and local instructions", Args: cobra.NoArgs}
 	cmd.Flags().StringVar(&path, "path", ".", "Project directory")
+	cmd.Flags().StringVar(&repository, "repository", "", "Target repository as owner/name (defaults to local origin)")
+	cmd.Flags().StringVar(&defaultBranch, "default-branch", "", "Target repository default branch (defaults to local origin/HEAD)")
+	cmd.Flags().BoolVar(&coordinator, "coordinator", false, "Also create the pinned GitHub lease-coordinator caller workflow")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		root, err := filepath.Abs(path)
 		if err != nil {
 			return err
+		}
+		if repository == "" {
+			repository, err = localRepository(root)
+			if err != nil {
+				return exitError{code: 2, err: fmt.Errorf("cannot determine target repository: %w (pass --repository owner/name)", err)}
+			}
+		}
+		if !repositoryPattern.MatchString(repository) {
+			return exitError{code: 2, err: errors.New("invalid repository: expected owner/name")}
+		}
+		if defaultBranch == "" {
+			defaultBranch, err = localDefaultBranch(root)
+			if err != nil {
+				return exitError{code: 2, err: fmt.Errorf("cannot determine target default branch: %w (pass --default-branch)", err)}
+			}
+		}
+		if !validGitBranchName(defaultBranch) {
+			return exitError{code: 2, err: errors.New("invalid default branch: expected a valid Git branch name")}
 		}
 		dir := filepath.Join(root, ".altruforge")
 		if err = os.MkdirAll(dir, 0700); err != nil {
 			return fmt.Errorf("create project configuration directory: %w", err)
 		}
 		manifestPath := filepath.Join(dir, "project.yaml")
-		if _, err = os.Lstat(manifestPath); err == nil {
-			return fmt.Errorf("refusing to overwrite %s", manifestPath)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		content := []byte(disabledManifest)
-		if err = writeExclusive(manifestPath, content, 0600); err != nil {
-			return err
-		}
 		instructions := filepath.Join(dir, "instructions.md")
-		if _, err = os.Lstat(instructions); errors.Is(err, os.ErrNotExist) {
-			if err = writeExclusive(instructions, []byte("# Project instructions\n\nAdd project-specific guidance for AI-assisted contributions.\n"), 0600); err != nil {
-				return err
+		targets := []struct {
+			path string
+			data []byte
+		}{
+			{manifestPath, []byte(strings.NewReplacer("{{repository}}", strconv.Quote(repository), "{{default_branch}}", strconv.Quote(defaultBranch)).Replace(disabledManifest))},
+			{instructions, []byte("# Project instructions\n\nAdd project-specific guidance for AI-assisted contributions.\n")},
+		}
+		if coordinator {
+			targets = append(targets, struct {
+				path string
+				data []byte
+			}{filepath.Join(root, ".github", "workflows", "altruforge-coordinator.yml"), []byte(coordinatorCallerWorkflow)})
+		}
+		for _, target := range targets {
+			if _, statErr := os.Lstat(target.path); statErr == nil {
+				return fmt.Errorf("refusing to overwrite existing file %s", target.path)
+			} else if !errors.Is(statErr, os.ErrNotExist) {
+				return fmt.Errorf("inspect %s: %w", target.path, statErr)
 			}
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Created disabled manifest: %s\nReview and edit it before enabling contributions.\n", manifestPath)
+		created := make([]string, 0, len(targets))
+		for _, target := range targets {
+			if err = checkSafeParent(root, target.path); err != nil {
+				removeCreatedFiles(created)
+				return fmt.Errorf("onboarding incomplete; cannot write %s: %w", target.path, err)
+			}
+			if err = os.MkdirAll(filepath.Dir(target.path), 0700); err != nil {
+				removeCreatedFiles(created)
+				return fmt.Errorf("create directory for %s: %w", target.path, err)
+			}
+			if err = writeExclusive(target.path, target.data, 0600); err != nil {
+				removeCreatedFiles(created)
+				return fmt.Errorf("onboarding incomplete; create %s: %w", target.path, err)
+			}
+			created = append(created, target.path)
+		}
+		if _, err = fmt.Fprintf(cmd.OutOrStdout(), "Created disabled manifest: %s\nCreated local instructions: %s\n", manifestPath, instructions); err != nil {
+			removeCreatedFiles(created)
+			return fmt.Errorf("onboarding files were created but success output failed: %w", err)
+		}
+		if coordinator {
+			if _, err = fmt.Fprintf(cmd.OutOrStdout(), "Created pinned coordinator caller: %s\n", targets[2].path); err != nil {
+				removeCreatedFiles(created)
+				return fmt.Errorf("onboarding files were created but success output failed: %w", err)
+			}
+		}
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), "Review the generated policy and integration; the project remains disabled.")
 		return err
 	}
 	return cmd
@@ -220,8 +276,8 @@ func newInitCommand() *cobra.Command {
 const disabledManifest = `schema_version: '0.1'
 enabled: false
 project:
-  repository: example/project
-  default_branch: main
+  repository: {{repository}}
+  default_branch: {{default_branch}}
 tasks:
   source: github_issues
   required_labels: [agent-ready]
@@ -250,6 +306,10 @@ checks:
     argv: [go, test, ./...]
     timeout_seconds: 600
     required: true
+  - id: vet
+    argv: [go, vet, ./...]
+    timeout_seconds: 300
+    required: true
 limits:
   max_duration_seconds: 1800
   max_attempts: 2
@@ -258,6 +318,158 @@ publication:
   auto_merge: false
   branch_prefix: altruforge/
 `
+
+const coordinatorCallerWorkflow = `name: Altruforge task coordination
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: altruforge-coordinator-${{ github.repository }}-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  coordinator:
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: read
+    uses: Lephiziel/altruforge/.github/workflows/lease-coordinator.yml@81960bd1c403f2d1df2805f0cf14b347df0fdabe
+    with:
+      integration_sha: 81960bd1c403f2d1df2805f0cf14b347df0fdabe
+`
+
+var repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
+func localRepository(root string) (string, error) {
+	out, err := exec.Command("git", "-C", root, "config", "--get", "remote.origin.url").Output()
+	if err != nil {
+		return "", errors.New("cannot read local origin URL")
+	}
+	return repositoryFromGitRemote(string(out))
+}
+
+func repositoryFromGitRemote(remote string) (string, error) {
+	remote = strings.TrimSpace(remote)
+	var host, remotePath string
+	if !strings.Contains(remote, "://") {
+		sshTarget := remote
+		if at := strings.LastIndex(sshTarget, "@"); at >= 0 {
+			sshTarget = sshTarget[at+1:]
+		}
+		if candidateHost, candidatePath, found := strings.Cut(sshTarget, ":"); found && !strings.Contains(candidateHost, "/") {
+			host, remotePath = candidateHost, candidatePath
+		}
+	}
+	if host == "" {
+		parsed, err := url.Parse(remote)
+		if err != nil {
+			return "", errors.New("origin URL is invalid; pass --repository owner/name")
+		}
+		if parsed.Scheme != "https" && parsed.Scheme != "ssh" && parsed.Scheme != "git" {
+			return "", errors.New("origin is not a supported GitHub URL; pass --repository owner/name")
+		}
+		host, remotePath = parsed.Hostname(), parsed.Path
+		if parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Opaque != "" {
+			return "", errors.New("origin URL must identify a GitHub repository without query or fragment; pass --repository owner/name")
+		}
+	}
+	if !strings.EqualFold(host, "github.com") {
+		return "", errors.New("origin host is not GitHub; pass --repository owner/name")
+	}
+	remotePath = strings.Trim(remotePath, "/")
+	parts := strings.Split(remotePath, "/")
+	if len(parts) != 2 {
+		return "", errors.New("origin URL does not identify a GitHub owner/repository; pass --repository owner/name")
+	}
+	repository := strings.TrimSuffix(parts[1], ".git")
+	result := parts[0] + "/" + repository
+	if !repositoryPattern.MatchString(result) {
+		return "", errors.New("origin URL does not identify a valid GitHub owner/repository; pass --repository owner/name")
+	}
+	return result, nil
+}
+
+func validGitBranchName(branch string) bool {
+	if branch == "" || len(branch) > 1024 || branch != strings.TrimSpace(branch) ||
+		branch == "@" || strings.Contains(branch, "..") || strings.Contains(branch, "@{") ||
+		strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "/") ||
+		strings.HasSuffix(branch, "/") || strings.HasSuffix(branch, ".") ||
+		strings.ContainsAny(branch, " ~^:?*[\\") {
+		return false
+	}
+	for _, char := range branch {
+		if char < 0x20 || char == 0x7f {
+			return false
+		}
+	}
+	for _, component := range strings.Split(branch, "/") {
+		if component == "" || strings.HasPrefix(component, ".") || strings.HasSuffix(component, ".lock") {
+			return false
+		}
+	}
+	return true
+}
+
+func localDefaultBranch(root string) (string, error) {
+	out, err := exec.Command("git", "-C", root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD").Output()
+	if err != nil {
+		return "", err
+	}
+	branch := strings.TrimSpace(string(out))
+	branch = strings.TrimPrefix(branch, "origin/")
+	if branch == "" || strings.ContainsAny(branch, "\r\n") {
+		return "", errors.New("origin/HEAD is not configured")
+	}
+	return branch, nil
+}
+
+func removeCreatedFiles(paths []string) {
+	for _, path := range paths {
+		_ = os.Remove(path)
+	}
+}
+
+func checkSafeParent(root, target string) error {
+	relative, err := filepath.Rel(root, filepath.Dir(target))
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return errors.New("target is outside the project directory")
+	}
+	current := root
+	if info, statErr := os.Lstat(current); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("project directory is a symbolic link")
+	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		return statErr
+	}
+	if relative == "." {
+		return nil
+	}
+	for _, component := range strings.Split(relative, string(filepath.Separator)) {
+		current = filepath.Join(current, component)
+		info, statErr := os.Lstat(current)
+		if errors.Is(statErr, os.ErrNotExist) {
+			continue
+		}
+		if statErr != nil {
+			return statErr
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symbolic link", current)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s is not a directory", current)
+		}
+	}
+	return nil
+}
 
 func writeExclusive(path string, data []byte, mode os.FileMode) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)

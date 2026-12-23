@@ -2,13 +2,23 @@
 
 ## Current status
 
-Altruforge has no executable release. The draft trust model is documented in [docs/security/threat-model.md](docs/security/threat-model.md). Claims about supported isolation or platforms require the evidence defined in the MVP backlog.
+The executable reference CLI and temporary package CI artifacts exist, but no
+public release is available and the release gate remains open. See
+[release readiness](docs/release-readiness.md) and the
+[trust model](docs/security/threat-model.md).
 
 ## Reporting a vulnerability
 
-Use GitHub's **Report a vulnerability** option if private vulnerability reporting is enabled for this repository. Availability is a repository setting and is not guaranteed by this file.
+Use GitHub's **Report a vulnerability** option if it is visible in the
+repository's Security tab. An authenticated GitHub API check on 2026-12-22
+returned 404 for the private vulnerability reporting endpoint; this does not
+establish that reporting is enabled. No private mailbox or alternative channel
+has been confirmed by the maintainer.
 
-If that option is unavailable, open an issue titled **Request for a private security contact**. Include no exploit, credentials, affected private data, or reproduction details. The maintainer will arrange a private channel before requesting sensitive information.
+If that option is unavailable, open an issue titled **Request for a private
+security contact**. Include no exploit, credentials, affected private data, or
+reproduction details. Wait for a maintainer-confirmed private channel before
+sending sensitive information.
 
 There is no configured project security mailbox yet. Do not send sensitive material to guessed addresses.
 

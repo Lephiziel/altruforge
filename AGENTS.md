@@ -4,7 +4,7 @@
 
 This is the Altruforge repository: an open specification and Go reference harness for maintainer-governed AI contributions. Begin with [START_HERE](docs/agents/START_HERE.md), the selected task, [MVP scope](docs/product/mvp.md), and its referenced contracts.
 
-The repository is currently pre-implementation. Do not assume that a documented command, provider adapter, sandbox, or release already exists. Inspect the checkout first.
+The Go reference CLI and runtime components are implemented through the current MVP tasks, but the public release gate is still open. Do not assume that a documented command, provider adapter, sandbox, or release is currently available: inspect the checkout and accepted evidence first.
 
 ## Language and scope
 
@@ -49,7 +49,7 @@ Resolve conflicting requirements in the PR before shipping. Draft 0.1 is changea
 - Update docs and the task status to match actual behavior.
 - PR descriptions explain the problem, resulting behavior, validation, and material limitations.
 
-No runtime tests can run before the Go module exists. Do not report missing tests as passing. The bootstrap documentation workflow checks documents and contracts only.
+Run relevant runtime, contract, package, and workflow checks for the task. Do not report missing tests as passing; if a platform or live integration is unavailable, state that explicitly. Documentation checks do not substitute for application or release-route evidence.
 
 ## Platform and publication rules
 
