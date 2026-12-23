@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="#the-idea">The idea</a> ·
-  <a href="#how-it-will-work">How it works</a> ·
+  <a href="#how-it-works">How it works</a> ·
   <a href="#install-and-onboard">Install and onboard</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
@@ -32,27 +32,29 @@ People already pay for capable coding agents. Open-source maintainers already kn
 
 A contributor supplies their supported AI tool and GitHub account. The maintainer defines eligible work, change boundaries, and acceptance checks. Altruforge selects a task, explains what it will do, carries out the work, and hands the result to the maintainer.
 
-**Current status:** The Go reference CLI, project validation, coordinator, durable runs, execution, verification, and Draft-PR handoff are implemented. Linux amd64 is the only first-release route; a live Linux task-to-Draft-PR run and lifecycle evidence are recorded, and MVP-15 was accepted with explicit unknowns. This branch adds reproducible, disabled-by-default onboarding. No public release exists and the runtime release gate is still open. Windows, macOS, and Linux arm64 are experimental. A package CI artifact is not a public release or a full runtime qualification. See [MVP-16 candidate evidence](docs/evidence/MVP-16-onboarding-release-candidate.md), [release readiness](docs/release-readiness.md), and [platform evidence](docs/platforms.md). `doctor` checks prerequisites/auth but does not certify complete host isolation.
+**Current status:** The Go reference CLI, project validation, coordinator, durable runs, execution, verification, and Draft-PR handoff are implemented. Linux amd64 is the only first-release route; accepted Linux task-to-Draft-PR and lifecycle evidence is recorded, and MVP-15 was accepted with explicit unknowns. Onboarding generates a disabled manifest and reviewed coordinator caller. No public release exists; release readiness and Altruforge self-host activation remain blocked because the declared Docker allowlist cannot fetch Go module archives redirected to `storage.googleapis.com`. Windows, macOS, and Linux arm64 are experimental. A package CI artifact is not a public release or full runtime qualification. See [MVP-16 candidate evidence](docs/evidence/MVP-16-onboarding-release-candidate.md), [release readiness](docs/release-readiness.md), and [platform evidence](docs/platforms.md). `doctor` checks prerequisites/auth but does not certify complete host isolation.
 
 ## Install and onboard
 
 There are no public download URLs. For a reproducible source build, use Go
-`1.27.3` (the committed CI toolchain), clone this repository, and build the
-current checkout:
+`1.27.3` (the committed CI toolchain), clone the repository, and build the
+reviewed MVP-16 source revision:
 
 ```sh
 git clone https://github.com/Lephiziel/altruforge.git
 cd altruforge
-git fetch origin implementation/mvp-16-onboarding
-git checkout 3ab92c6aa539424f5b3155783e3603c513844615
-CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ./altruforge ./cmd/altruforge
-./altruforge --help
+git checkout c159c0e974f94422df7d96b034e8be3d7cf73125
+mkdir -p ./dist
+GOTOOLCHAIN=go1.27.3 CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ./dist/altruforge ./cmd/altruforge
+mkdir -p "$HOME/.local/bin"
+install -m 755 ./dist/altruforge "$HOME/.local/bin/altruforge"
+export PATH="$HOME/.local/bin:$PATH"
+altruforge --help
 ```
 
-The SHA above is the MVP-16 implementation candidate, not a public release or
-download. The generated coordinator separately pins the reusable integration
-to the reviewed source revision recorded in
-[its evidence record](docs/evidence/MVP-16-onboarding-release-candidate.md).
+The SHA above is the merged onboarding source, not a public release or download.
+The generated coordinator pins both call sites to the same reviewed immutable
+revision recorded in [the evidence record](docs/evidence/MVP-16-onboarding-release-candidate.md).
 For source use, install Git, Docker Engine, GitHub CLI, and Codex CLI `0.171.0`.
 Sign in only through `gh auth login` and `codex login`; no browser-session
 extraction or API billing fallback is supported. Run `altruforge doctor --json`
@@ -63,8 +65,11 @@ Docker Engine `29.10.2`; this is not evidence for every Linux distribution.
 From a project root, generate local files without enabling the project:
 
 ```sh
-altruforge init --repository OWNER/REPO --default-branch BRANCH --coordinator
-altruforge validate --path .
+project="$(mktemp -d)/clean project Ω"
+mkdir -p "$project"
+cd "$project"
+altruforge init --repository OWNER/REPO --default-branch main --coordinator
+altruforge validate --path . --json
 ```
 
 The command does not contact GitHub, start Docker, sign in, or invoke a model.
@@ -75,7 +80,10 @@ pins; review it and configure GitHub Actions permissions and
 `altruforge/leases` branch protection separately. Keep `enabled: false` until
 all checks and settings are reviewed. Only then may a maintainer separately
 change it to `true`. A run still requires an explicit
-`altruforge run OWNER/REPO --max-duration=30m --max-attempts=1`.
+`altruforge run OWNER/REPO --max-duration=30m --max-attempts=1`. Do not
+activate a project when its required checks cannot run under the selected
+executor/network policy; the self-hosted manifest remains disabled until its
+Go checks pass with the declared allowlist.
 
 Use `--json` for machine-readable non-TTY operation. Common results: exit `0`
 completed/handed off, `3` no eligible task, `4` missing dependency/auth/
@@ -88,7 +96,7 @@ merge. Independent/model review is not a substitute for checks or maintainer
 judgment. See [onboarding](docs/coordinator-github.md),
 [releases](docs/releases.md), and [the CLI contract](spec/cli.md).
 
-## How it will work
+## How it works
 
 1. **Connect** your GitHub account and a supported coding tool through its supported sign-in flow.
 2. **Choose** a repository that has opted in with `.altruforge/`.
@@ -98,7 +106,7 @@ judgment. See [onboarding](docs/coordinator-github.md),
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/workflow-dark.svg">
-  <img src="assets/workflow-light.svg" alt="Planned workflow: select an eligible task, implement it, verify it, and hand off a Draft PR; failed checks lead to bounded repair or a stopped report." width="100%">
+  <img src="assets/workflow-light.svg" alt="Reference lifecycle: select an eligible task, implement it, verify it, and hand off a Draft PR; failed checks lead to bounded repair or a stopped report." width="100%">
 </picture>
 
 ### What makes the contribution useful

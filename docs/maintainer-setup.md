@@ -12,12 +12,15 @@ Social preview: upload assets/social-preview.png in the repository's social-prev
 
 ## Before inviting external contributors
 
-- [ ] Configure a private vulnerability reporting/contact route and verify it works.
+- [x] Enable GitHub private vulnerability reporting and read back `enabled: true` on 2026-12-23; see [SECURITY.md](../SECURITY.md).
 - [ ] Publish a suitable confidential conduct contact.
-- [ ] Review main-branch rules against the actual CI names after the first checks pass.
+- [x] Read back active main ruleset `27914383`; it requires the Ubuntu, Windows, macOS application and Markdown/draft-contract checks.
 - [ ] Avoid a review requirement that the sole maintainer cannot satisfy for their own PRs.
-- [ ] Confirm workflow token permissions and third-party action policy.
+- [ ] Confirm workflow token permissions and third-party action policy. Repository Actions setting is `enabled: true`, `allowed_actions: all`, and `sha_pinning_required: false`; workflow permissions/pins are scoped, but the broad repository action policy remains a maintainer decision.
 - [ ] Keep runtime task labels separate from the implementation backlog.
 - [ ] Set release permissions only when packaging and readiness evidence exist.
 
-The bootstrap does not claim these settings were changed merely because the related documents exist. Follow the actual repository settings and the release checklist.
+The branch-scoped lease ruleset `30280841` blocks deletion and non-fast-forward
+updates without blocking normal CAS updates. The self-host project remains
+disabled until its declared Docker checks pass under an explicitly approved
+network policy. See the [release checklist](release-readiness.md).

@@ -122,3 +122,70 @@ remain independent gates.
 5. Decide separately whether to proceed with the still-incomplete Linux release
    gate. Do not publish a tag or package until every applicable gate has
    evidence and the release process is explicitly approved.
+
+## Completion-PR follow-up (2026-12-23)
+
+Work starts from fresh `origin/main` at `c159c0e974f94422df7d96b034e8be3d7cf73125`
+on `implementation/mvp-16-completion`. The previous untracked local file
+`altruforge` was preserved and not modified.
+
+The completion PR adds the tested `.github/workflows/altruforge-coordinator.yml`
+caller with two identical reviewed pins to `81960bd1c403f2d1df2805f0cf14b347df0fdabe`.
+It listens only to `issue_comment.created` and `pull_request_target.closed`,
+uses non-cancelling per-issue/PR concurrency, declares minimal top-level and
+job permissions, and does not check out or execute PR head or issue commands.
+The base reusable workflow pins Actions and checks out target policy at the
+event base and coordinator source separately. New caller execution is deferred:
+GitHub loads these event workflows from default-branch content, so an unmerged
+caller cannot be live-triggered from this PR branch.
+
+The fresh source build → user-owned `$HOME/.local/bin` install → clean
+Unicode/spaced project → `init` → `validate` → `auth status` → `doctor` →
+caller-review walkthrough passed on Linux amd64. Codex `0.171.0` was installed
+isolated under `$HOME/.local/share/altruforge/codex-0.171.0`; global
+`0.178.0` was untouched. `doctor --json` returned `ready:true`, verified
+authenticated GitHub/Codex sessions and the active `workspace-only` profile,
+and launched no model turn.
+
+The real project-profile Docker check resolved the image and exact digest,
+platform, network policy, and 2 CPU/4096 MiB limits. Both declared Go checks
+failed closed on the egress proxy's denial of the Go proxy's redirect to
+`storage.googleapis.com`; cleanup was verified. The allowlist was not widened.
+This specific network decision is the only blocker to check readiness and
+activation; `.altruforge/project.yaml` remains `enabled: false`.
+
+GitHub setting readbacks and diffs:
+
+| Setting | Before → after / observed | Result |
+| --- | --- | --- |
+| Private vulnerability reporting | `enabled:false` → `enabled:true` via `PUT /repos/Lephiziel/altruforge/private-vulnerability-reporting` | Read back `{"enabled":true}`. `SECURITY.md` points to the repository Security-tab reporting flow; no report was submitted. |
+| Lease protection | No existing lease branch/rule → ruleset `30280841` for exact ref `refs/heads/altruforge/leases`, rules `deletion` and `non_fast_forward`, no bypass actors | Read back unchanged; normal non-forced CAS updates are allowed. |
+| Main protection | Active ruleset `27914383` | Read back unchanged with all four required checks. |
+| GitHub Actions | `enabled:true`, `allowed_actions:all`, `sha_pinning_required:false` | Read-only observation; no change. Caller continues to use reviewed immutable pins. |
+
+The read-only open queue contains #18, #19, #42, #77; none has `agent-ready`.
+No labels were changed. PR #79 is merged (`ddd87640c1c4a70421eb255156c897907eaad69e`
+to `c159c0e974f94422df7d96b034e8be3d7cf73125`); four required checks passed.
+Its optional Windows executor failure remains tracked by #42 separately.
+
+Evidence-backed release rows are proposed closed in `release-readiness.md`;
+the row combining required CI and real Linux route checks remains open because
+the actual configured checks failed on the exact network restriction. RC3's
+independently rebuilt binary/package evidence is unchanged by documentation and
+caller files. The proposed release target is Linux amd64 `v0.1.0-mvp16`; no tag,
+release, or publish workflow was created/run.
+
+### Completion acceptance matrix
+
+| Acceptance | State | Evidence/limitation |
+| --- | --- | --- |
+| Disabled onboarding generator and real pinned caller | **met** | Clean Unicode/spaced-path source/install walkthrough; caller uses two identical immutable pins. |
+| Maintainer choices for labels, checks, limits, and protected paths | **met** | `.altruforge/README.md`; live queue empty, no labels added. |
+| AI/local provenance distinct from trusted verification | **met** | Caller, independent checks, upstream CI, and reviewer roles are documented separately. |
+| Enable self-hosting after runtime/tasks/checks/integration/settings verified | **blocked** | Real `go test`/`go vet` worker denied a required storage redirect. Exact allowlist choice requires maintainer approval; manifest stays disabled. |
+| Current install/usage, limitations, and evidence links | **met for tested Linux source route** | User-owned PATH and clean-project workflow passed; no download or public release is claimed. |
+| Private reporting and release readiness | **private reporting met; release gate pending** | PVR enabled/read back. One Linux route-check criterion remains open; no publication is authorized. |
+
+The completion PR description must be updated with its final branch HEAD and
+actual CI results after checks finish; do not make a follow-up evidence commit
+for each check completion.

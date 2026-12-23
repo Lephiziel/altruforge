@@ -9,22 +9,23 @@ public release is available and the release gate remains open. See
 
 ## Reporting a vulnerability
 
-Use GitHub's **Report a vulnerability** option if it is visible in the
-repository's Security tab. An authenticated GitHub API check on 2026-12-22
-returned 404 for the private vulnerability reporting endpoint; this does not
-establish that reporting is enabled. No private mailbox or alternative channel
-has been confirmed by the maintainer.
+GitHub private vulnerability reporting is enabled for this repository. Open the
+repository's **Security** tab and select **Report a vulnerability** to submit a
+private report through GitHub. The setting was enabled and read back as
+`enabled: true` on 2026-12-23. Do not put sensitive details in a public issue or
+pull request.
 
-If that option is unavailable, open an issue titled **Request for a private
-security contact**. Include no exploit, credentials, affected private data, or
-reproduction details. Wait for a maintainer-confirmed private channel before
-sending sensitive information.
-
-There is no configured project security mailbox yet. Do not send sensitive material to guessed addresses.
+If GitHub's private reporting flow is unavailable to you, open a public issue
+titled **Request for a private security contact** with no vulnerability details,
+exploit, credentials, affected private data, or reproduction steps. Do not guess
+an email address or disclose sensitive information until a private channel is
+confirmed.
 
 ## Report contents
 
-Once a private channel exists, include the affected revision, environment, impact, reproduction steps, and any proposed mitigation. Redact account identifiers and secrets. Coordinated disclosure timing is agreed after the report is assessed.
+Include the affected revision, environment, impact, reproduction steps, and any
+proposed mitigation in the private report. Redact account identifiers and
+secrets. Coordinated disclosure timing is agreed after the report is assessed.
 
 ## Runtime release requirements
 

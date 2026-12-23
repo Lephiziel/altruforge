@@ -8,6 +8,10 @@ published release or workflow artifact. Its tested source, package inventory,
 checksum, provenance, and limitations are in the
 [MVP-16 candidate record](evidence/MVP-16-onboarding-release-candidate.md).
 
+The proposed first publication is tag `v0.1.0-mvp16`, Linux amd64 only, after
+reviewer acceptance of the [release-readiness gate](release-readiness.md). The
+tag, final workflow artifacts, and publication do not exist yet.
+
 ### Candidate notes (not a public release)
 
 The local candidate contains the `altruforge` Linux amd64 executable and
