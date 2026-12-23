@@ -1,31 +1,29 @@
 # Task handoff template
 
+Copy the relevant sections into the pull request. Keep evidence concise and redact sensitive output.
+
 ## Task and revision
 
-MVP ID, issue URL, branch, and commit.
+- Card, issue and branch
+- Starting commit and tested head
+- Prerequisite PRs and evidence verified
 
-## Resulting behavior
+## Result and boundaries
 
-What now works and which acceptance criteria are met.
+Describe the observable behavior, affected paths, preserved behavior and explicit exclusions. Identify any changes to contracts, migrations, trust boundaries or rollback.
 
-## Changes
+## Acceptance evidence
 
-Relevant components and contract/documentation changes.
+| Criterion | Command or fixture | Revision and environment | Observed outcome |
+| --- | --- | --- | --- |
+| Replace with a criterion from the card | Exact invocation | OS, versions and SHA | Pass, fail, blocked or untested |
 
-## Validation
+Include the original failure, relevant negative cases and the smallest reproducible success. Distinguish controlled fixtures, real platform runs and upstream CI.
 
-| Command or scenario | Environment | Observed result |
-| --- | --- | --- |
-| Fill with actual evidence | Actual OS/versions | Passed, failed, blocked, or not run |
+## Integration and recovery
 
-## Boundaries
+Indicate shared files or dependencies that changed while the task was in progress. For stateful work record restart behavior, reconciliation, cleanup and any remaining remote effect. Link missing evidence or a follow-up when applicable.
 
-Remaining limitations, missing live-provider/platform evidence, and known risks.
+## Decision for the maintainer
 
-## Dependency handoff
-
-Newly unblocked tasks and the exact evidence they can rely on.
-
-## Review notes
-
-Design decisions, justified deviations, and any required ADR.
+State what can be accepted, what still blocks acceptance and which work a merge could unlock. Record material AI assistance and external sources. The integrator updates the engineering queue after review.

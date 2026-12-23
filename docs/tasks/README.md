@@ -4,7 +4,7 @@
 
 All 16 tasks are complete on the documented Linux amd64 route. [MVP-15](../evidence/MVP-15-maintainer-acceptance.md) records a bounded pilot with unresolved comparative questions. [MVP-16](MVP-16.md) completed onboarding and enabled self-hosting. The [release review](../release-readiness.md) and tagged publication are separate.
 
-For current priorities see the [roadmap](../roadmap.md) and [open issues](https://github.com/Lephiziel/altruforge/issues).
+For current work see the [engineering backlog](../plan/README.md), [roadmap](../roadmap.md) and [open issues](https://github.com/Lephiziel/altruforge/issues).
 
 | Task | Outcome | Dependencies | GitHub issue |
 | --- | --- | --- | --- |

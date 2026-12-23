@@ -2,6 +2,8 @@
 
 This directory defines intended interoperable behavior. It is a draft contract, not evidence of a working implementation.
 
+The [distributed design](../docs/design/distributed-development.md) describes future work. The engineering queue under `docs/plan/` is development metadata. Draft 0.1 does not consume that queue, approve worker graphs or add new publication modes.
+
 **Normative** requirements use MUST, MUST NOT, SHOULD, and MAY in their ordinary specification sense. Examples illustrate the contract and do not grant execution authority.
 
 | Contract | Definition | Machine-readable fixture |
@@ -11,6 +13,7 @@ This directory defines intended interoperable behavior. It is a draft contract, 
 | Events | [Events and reports](events-and-reports.md) | [Event schema](schemas/event.schema.json), [example](../examples/event.json) |
 | Task ownership | [Coordination](coordination.md) | [Lease schema](schemas/task-lease.schema.json), [example](../examples/task-lease.json) |
 | CLI | [Command and exit contract](cli.md) | Implemented and tested by MVP-13 |
+| Verification | [Verification and publication](verification.md) | Local evidence, project checks and Draft PR handoff |
 
 ## Compatibility
 

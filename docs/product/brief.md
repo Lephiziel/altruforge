@@ -1,42 +1,41 @@
 # Product brief
 
-## Purpose
+Help people coordinate, verify and integrate software changes from distributed coding agents while maintainers control the work they accept.
 
-Let people contribute available coding-agent capacity to open-source projects under rules set by the project's maintainers.
+## The job
 
-Altruforge provides an open specification and a reference CLI. A repository can adopt it without joining a mandatory central hub.
+A maintainer has a backlog of small fixes or a larger migration. Several people can help with their own tools. The maintainer has time to review only a few changes each day. The project needs to decide which changes can proceed independently, which results still match the current base and what deserves human attention.
 
-## People and responsibilities
+The first useful action should also work for one developer with an existing diff. That is the next product milestone. The [available source preview](../../README.md#try-it-locally) covers one contributor, an opted-in public project and one bounded Codex run.
 
-| Role | Controls |
-| --- | --- |
-| Maintainer | Eligible tasks, change boundaries, verification policy, review capacity, and merges |
-| Contributor | Their GitHub identity, supported AI tool, account usage, run limits, and stopping a run |
-| Altruforge runtime | Enforced workflow, checkpoints, task ownership, checks, and publication |
-| Coding agent | Reasoning and implementation inside the permitted task and execution boundary |
+## Who comes first
 
-A solo developer can hold both human roles. The process remains the same.
+| Participant | Value | Authority |
+| --- | --- | --- |
+| Developer or small team using coding agents | Check a local change and prepare a reviewable candidate | Owns the workspace, account, budget and submission decision |
+| Maintainer with a repeatable Go workload | Plan related tasks, bound review load and see combined checks | Owns policy, task approval, protected checks and merges |
+| Volunteer contributor | Offer a bounded run with an existing tool on their own machine | Chooses the project, grants usage and can stop |
+| Project reviewer | Reproduce the change and see unresolved risks | Accepts, requests changes or declines |
+| Researcher | Replay failure cases and compare controlled conditions | Owns a separate protocol, budget and evidence record |
 
-## Problem
+Start with public Go libraries and CLIs with working tests, explicit rules for AI-assisted contributions and an available reviewer. Separate maintainer-driven use from volunteer enrollment in all adoption reports.
 
-Potential contributors encounter unfamiliar setup and project conventions. Maintainers spend time reviewing unsuitable work and explaining expectations. More generated PRs can increase that burden.
+## One example
 
-The product must make a contribution useful enough to justify the maintainer's setup and review time.
+A Go CLI has three independent commands that parse a duration incorrectly. The maintainer supplies examples and a fixed check for each. A future planner identifies shared parsing code, proposes a prerequisite and splits the remaining independent work. The maintainer approves the plan and a review limit of two.
 
-## Intended experience
+Workers prepare immutable candidates. One passes its own tests but fails when combined with the new parser. The project sends only the affected work back for repair. The reviewer receives a bounded set of changes with the original failing cases, candidate outcomes and outstanding risks. Project CI checks the exact proposed result. A maintainer still decides what lands.
 
-The contributor connects accounts, selects a configured repository, and starts a bounded run. The tool finds eligible work, reports its choice, implements it, checks it, and returns a Draft PR or a clear stopped/failed outcome.
+This example describes the [target architecture](../design/distributed-development.md). Today's [recorded example](https://github.com/SkinyFlash/altruforge-mvp15-quality-pilot/pull/8) covers one issue.
 
-Task selection is a notification, not a routine approval prompt. Decisions outside the configured scope produce a blocked result or a proposal rather than an unauthorized feature.
+## Product principles
 
-## Outcomes
+- Keep local checks useful with externally authored code. A contributor should be able to try verification without switching coding tools.
+- Keep project-defined evidence reproducible. State exactly what passed, what failed and what was never observed.
+- Stop admission when review or storage capacity is exhausted. More available workers alone cannot justify more work.
+- Preserve explicit opt-in, supported sign-in, project-owned policy, independent checks and human merge control. No pooled credentials, automatic quota spending or automatic merge.
+- Keep the open specification usable without a mandatory hosted service. Additional agents, project discovery and contribution credit remain optional.
 
-Measure accepted changes, maintainer setup time, review time, required corrections, usage where measurable, and regressions after merge. Keep failed and interrupted attempts in the denominator.
+## Success
 
-Compare the harness with the same coding tool on similar tasks and budgets. Star count and generated lines are not evidence of reduced maintainer effort.
-
-## Constraints
-
-Subscription use must follow provider-supported integration and account controls. A subscriber's capacity is not pooled or resold. No silent fallback to billable APIs is permitted.
-
-The product does not guarantee that passing tests makes a change correct. Human review and project-owned CI remain necessary.
+Measure [accepted changes per active human hour](evaluation.md), repeat use, cost, corrections and regressions. An accepted change is a predeclared useful outcome. Splitting a patch into more PRs must not inflate the measure. Follow the [roadmap](../roadmap.md) and [program tracker](https://github.com/Lephiziel/altruforge/issues/86).
