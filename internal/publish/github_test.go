@@ -125,6 +125,12 @@ func TestExecGitPusherDoesNotUseWorkerGitRoutingOrCredentialConfig(t *testing.T)
 }
 
 func TestExecGitPusherCancellationBoundsGitTransportAndPipeWait(t *testing.T) {
+	// The Docker allow-list executor forces HTTP(S) through its proxy and sets
+	// NO_PROXY empty. This test's HTTP endpoint is inside the same worker's
+	// loopback namespace, so bypass only that namespace rather than sending the
+	// local cancellation fixture to the external egress proxy.
+	t.Setenv("NO_PROXY", "localhost,127.0.0.1,::1")
+	t.Setenv("no_proxy", "localhost,127.0.0.1,::1")
 	workspace := filepath.Join(t.TempDir(), "worker repo")
 	if err := os.Mkdir(workspace, 0700); err != nil {
 		t.Fatal(err)

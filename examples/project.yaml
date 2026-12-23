@@ -38,9 +38,11 @@ execution:
   platform: linux/amd64
   network:
     mode: allowlist
+    # Go's public module proxy redirects some module archives to this exact host.
     allow_hosts:
     - proxy.golang.org
     - sum.golang.org
+    - storage.googleapis.com
   cpus: 2
   memory_mb: 4096
 checks:

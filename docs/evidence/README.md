@@ -31,8 +31,8 @@ Add evidence records when a task actually runs. A document describing a scenario
 | [MVP-08 GitHub CAS](MVP-08-github-cas.md) | Live concurrent sibling-ref conflict/retry proof and local protocol tests; no target-project workflow activation |
 | [MVP-09 GitHub task selection](MVP-09-selection.md) | Deterministic fixtures, claim-conflict reselection, no-work/event persistence, and live read-only GitHub issue/PR discovery; no live claim |
 | [MVP-15 maintainer acceptance](MVP-15-maintainer-acceptance.md) | Accepted with modified Linux amd64 evidence-pilot scope; strict comparison, historical setup/review timings, and later-regression observation remain explicitly unknown; release gates remain open |
-| [MVP-16 onboarding and release candidate](MVP-16-onboarding-release-candidate.md) | Reproducible disabled onboarding and local Linux amd64 release-candidate smoke; no public release, private reporting confirmation, self-hosting activation, or new live model run |
-| [MVP-16 handoff](MVP-16-handoff.md) | Acceptance matrix, actual local results, reused evidence, exact deferred activation diff, and maintainer decisions |
+| [MVP-16 onboarding and release candidate](MVP-16-onboarding-release-candidate.md) | Source/install walkthrough and no-turn doctor pass; actual self-host worker failed closed on the configured egress allowlist; GitHub PVR enabled; no public release or self-host activation |
+| [MVP-16 handoff](MVP-16-handoff.md) | Completion PR evidence, settings readbacks, acceptance matrix, real executor result, release evidence mapping, and exact maintainer network decision |
 | [MVP-15 Linux evidence map](MVP-15-linux-mapping.md) | Six-slot results and lifecycle/auth evidence mapped; PR #8 accepted unmerged; exceptions and unknown observations are recorded in the maintainer decision |
 | [MVP-15 Linux pilot plan](MVP-15-linux-pilot-plan.md) | Six-slot series preserved at `628.039895896 / 1,800` seconds, without retries; PR #8 accepted unmerged; no strict paired comparison |
 | [Windows no-work request 08](windows/no-work-request-20261221-08.md) | Frozen guarded request and live identity preflight; native run not yet observed |

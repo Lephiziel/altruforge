@@ -5,13 +5,19 @@ The reference coordinator uses a trusted GitHub Actions workflow and the GitHub 
 ## Opt in and pin the integration
 
 1. From the project root, run `altruforge init --repository OWNER/REPO --default-branch BRANCH --coordinator` (or omit values only when the local `origin` and `origin/HEAD` are configured correctly). The command creates a disabled manifest, local instructions, and the caller workflow. Existing files are never overwritten.
-2. The generated caller pins both the reusable workflow and `integration_sha` to reviewed immutable Altruforge revision `81960bd1c403f2d1df2805f0cf14b347df0fdabe` (the merge of PR #78). Review the workflow at that revision and update both pins together when reviewing a later revision. Do not use a floating branch or tag.
+2. The generated and self-hosted caller pins both the reusable workflow and `integration_sha` to reviewed immutable Altruforge revision `81960bd1c403f2d1df2805f0cf14b347df0fdabe` (the merge of PR #78). Keep these identical pins unless the coordinator contract/source itself changes and a new revision is reviewed; do not rotate them merely to match every repository HEAD. Never use a floating branch or tag.
 3. Keep the project disabled until labels, capacity, checks, branch protections, and integration are reviewed. Enabling the manifest is a separate maintainer edit and does not itself start a run.
-4. Allow GitHub Actions to run this workflow. Its job requests only `contents: write`, `issues: write`, and `pull-requests: read`. The target project’s GitHub token stays in the trusted coordinator step and is never passed to a workspace or contributor process.
+4. Allow GitHub Actions to run this workflow. The observed repository setting permits all actions (`allowed_actions: all`); the caller nevertheless uses immutable action pins in the reusable workflow. Its job requests only `contents: write`, `issues: write`, and `pull-requests: read`. The target project’s GitHub token stays in the trusted coordinator step and is never passed to a workspace or contributor process.
 
 The reusable workflow checks out the target project at the GitHub event's base commit with credential persistence disabled, separately checks out the pinned Altruforge source, installs the Go version in its `go.mod`, and runs only `altruforge coordinator`. Issue-comment event fields are parsed as bounded data. The coordinator uses the event's numeric GitHub account ID and checks that it matches the comment author. Pull-request comments and repository mismatches are rejected. The close-event trigger uses `pull_request_target` only to recover write permission for a fork PR close; it checks out the base revision and never checks out or executes the PR head. The caller serializes events per issue/PR with `cancel-in-progress: false`; custom callers must preserve that.
 
 The first accepted coordinator request creates `altruforge/leases` if absent, with `.altruforge/lease-state.json`. This branch is the authority; local client state is not. The coordinator rejects missing schema versions/maps, malformed records, orphan reservations, and invalid idempotency entries rather than normalizing them into an empty state. GitHub API writes create child commits and update the ref with `force: false`. Concurrent first-branch creation is reconciled by rereading the ref. Protect the state branch against force-push and deletion, and do not grant untrusted contributors upstream write access. Administrators who can change the branch or coordinator workflow are part of the trust boundary.
+
+On 2026-12-23 the repository added active ruleset `30280841`, matching only
+`refs/heads/altruforge/leases` and blocking deletion and non-fast-forward
+updates. It has no bypass actors. Normal non-forced compare-and-swap updates
+remain allowed. The active main ruleset `27914383` was read back unchanged and
+still requires the four hosted application/Markdown checks.
 
 ## Comment protocol
 

@@ -151,7 +151,8 @@ func TestInitCoordinatorUsesSameImmutablePinAndPreservesFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Contains(data, []byte("enabled: false")) || bytes.Contains(data, []byte("example/project")) ||
-		!bytes.Contains(data, []byte(`repository: "Lephiziel/altruforge"`)) {
+		!bytes.Contains(data, []byte(`repository: "Lephiziel/altruforge"`)) ||
+		!bytes.Contains(data, []byte("allow_hosts: [proxy.golang.org, sum.golang.org, storage.googleapis.com]")) {
 		t.Fatalf("unexpected generated manifest:\n%s", data)
 	}
 	if err = Execute([]string{"validate", "--path", dir}, io.Discard, io.Discard); err != nil {
