@@ -298,7 +298,8 @@ execution:
   platform: linux/amd64
   network:
     mode: allowlist
-    allow_hosts: [proxy.golang.org, sum.golang.org]
+    # proxy.golang.org may redirect module archives to this exact storage host.
+    allow_hosts: [proxy.golang.org, sum.golang.org, storage.googleapis.com]
   cpus: 2
   memory_mb: 4096
 checks:
