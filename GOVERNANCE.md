@@ -8,6 +8,8 @@ Contributors can propose improvements through issues and pull requests. A substa
 
 ## Decision records
 
+The [distributed development decision](docs/adr/0006-distributed-development.md) sets direction. The [program tracker](https://github.com/Lephiziel/altruforge/issues/86) records progress. Maintainers accept completed tasks against merged evidence and decide whether to promote new modes or scale targets. A checked planning item grants no additional access.
+
 An accepted ADR records a project decision. An ADR marked proposed or evidence-gated must not be presented as a verified implementation. Replacement decisions supersede old records explicitly.
 
 Before the first stable specification, breaking draft changes are possible but must update prose, schemas, examples, and consumers together. Stable compatibility rules are described in [spec/README.md](spec/README.md).

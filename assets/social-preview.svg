@@ -1,1 +1,81 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#11120F"/><circle cx="1080" cy="565" r="300" fill="none" stroke="#30352A"/><circle cx="1080" cy="565" r="230" fill="none" stroke="#30352A"/><circle cx="1080" cy="565" r="160" fill="none" stroke="#30352A"/><g transform="translate(72 70) scale(.67)"><path d="M18 12V58Q18 86 48 86H80Q110 86 110 116V152" fill="none" stroke="#F6F4ED" stroke-width="14" stroke-linecap="round"/><path d="M110 12V46Q110 86 80 86" fill="none" stroke="#F2A43A" stroke-width="14" stroke-linecap="round"/><path d="M200 12V58Q200 86 170 86H144Q110 86 110 116" fill="none" stroke="#B6C89A" stroke-width="14" stroke-linecap="round"/><rect x="89" y="131" width="42" height="42" rx="11" fill="#F2A43A"/></g><g font-family="DejaVu Sans,Arial,sans-serif"><text x="72" y="325" font-size="100" font-weight="600" letter-spacing="-4" fill="#F6F4ED">Altruforge</text><text x="78" y="394" font-size="30" fill="#B3B6A9">Put your AI capacity to work for open source.</text><text x="78" y="536" font-size="16" letter-spacing="2" fill="#F2A43A">MAINTAINER-GOVERNED CONTRIBUTIONS</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title description">
+  <title id="title">Altruforge</title>
+  <desc id="description">Scale development without scaling chaos. Three paths converge at one verification checkpoint.</desc>
+  <defs>
+    <linearGradient id="surface" x2="1" y2=".3">
+      <stop stop-color="#101d20"/>
+      <stop offset="1" stop-color="#112e2b"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#65e9af" stop-opacity=".23"/>
+      <stop offset="1" stop-color="#65e9af" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="check" x2=".8" y2="1">
+      <stop stop-color="#b5f9cf"/>
+      <stop offset="1" stop-color="#57dda7"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.5" fill="#87d3be"/>
+    </pattern>
+  </defs>
+  <rect x="1" y="1" width="1198" height="628" rx="0" fill="url(#surface)" stroke="#285146" stroke-width="2"/>
+  <g transform="translate(636 144) scale(.884)">
+    <rect x="0" y="12" width="615" height="382" fill="url(#grid)" opacity="0.39"/>
+    <circle cx="471" cy="203" r="205" fill="url(#glow)"/>
+    <g fill="none" stroke="#87d3be">
+      <circle cx="471" cy="203" r="142" stroke-dasharray="4 9" opacity=".34"/>
+      <circle cx="471" cy="203" r="118" opacity=".18"/>
+      <circle cx="471" cy="203" r="85" opacity=".46"/>
+    </g>
+    <g fill="none" stroke="#87d3be" stroke-width="2.25" opacity=".28" stroke-linecap="round">
+      <path d="M47 24H107Q133 24 145 42L185 97M181 335L203 358Q218 378 238 378H315"/>
+      <path d="M14 266H102Q132 266 154 244L194 203M250 34H303Q321 34 333 46L363 76"/>
+      <path d="M471 121V60M471 345V285M548 203H605"/>
+    </g>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="7">
+      <path d="M40 95H187Q213 95 233 115L296 179Q320 203 352 203H396" stroke="#65e9af"/>
+      <path d="M55 203H373" stroke="#f8faf2"/>
+      <path d="M95 313H195Q217 313 235 294L302 225Q323 203 351 203H401" stroke="#ffb54d"/>
+      <path d="M399 203H444" stroke="#65e9af"/>
+      <path d="M544 203H592" stroke="#65e9af" stroke-dasharray="1 13"/>
+    </g>
+    <circle cx="46" cy="95" r="21" fill="#65e9af" opacity=".085"/>
+    <circle cx="46" cy="95" r="14" stroke="#65e9af" stroke-width="4" fill="#112e2b"/>
+    <circle cx="46" cy="95" r="5.6000000000000005" fill="#65e9af"/>
+    <circle cx="184" cy="95" r="17" fill="#65e9af" opacity=".085"/>
+    <circle cx="184" cy="95" r="10" stroke="#65e9af" stroke-width="4" fill="#112e2b"/>
+    <circle cx="184" cy="95" r="4" fill="#65e9af"/>
+    <circle cx="58" cy="203" r="21" fill="#f8faf2" opacity=".085"/>
+    <circle cx="58" cy="203" r="14" stroke="#f8faf2" stroke-width="4" fill="#112e2b"/>
+    <circle cx="58" cy="203" r="5.6000000000000005" fill="#f8faf2"/>
+    <circle cx="232" cy="203" r="17" fill="#f8faf2" opacity=".085"/>
+    <circle cx="232" cy="203" r="10" stroke="#f8faf2" stroke-width="4" fill="#112e2b"/>
+    <circle cx="232" cy="203" r="4" fill="#f8faf2"/>
+    <circle cx="96" cy="313" r="21" fill="#ffb54d" opacity=".085"/>
+    <circle cx="96" cy="313" r="14" stroke="#ffb54d" stroke-width="4" fill="#112e2b"/>
+    <circle cx="96" cy="313" r="5.6000000000000005" fill="#ffb54d"/>
+    <circle cx="190" cy="313" r="17" fill="#ffb54d" opacity=".085"/>
+    <circle cx="190" cy="313" r="10" stroke="#ffb54d" stroke-width="4" fill="#112e2b"/>
+    <circle cx="190" cy="313" r="4" fill="#ffb54d"/>
+    <circle cx="348" cy="203" r="24" fill="#65e9af" opacity=".085"/>
+    <circle cx="348" cy="203" r="17" stroke="#65e9af" stroke-width="4" fill="#112e2b"/>
+    <circle cx="348" cy="203" r="6.800000000000001" fill="#65e9af"/>
+    <rect x="405" y="137" width="132" height="132" rx="39" fill="#101d20" stroke="#65e9af" stroke-width="2.5"/>
+    <rect x="418" y="150" width="106" height="106" rx="29" fill="url(#check)"/>
+    <path d="M444 204L462 222L499 182" fill="none" stroke="#112322" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M578 94h18m-9 -9v18M356 318h16m-8 -8v16M274 63h14m-7 -7v14" fill="none" stroke="#87d3be" stroke-width="2.5" opacity=".74"/>
+  </g>
+  <g transform="translate(66 108)" font-family="DejaVu Sans, Arial, sans-serif">
+    <g fill="none" stroke-width="4.7" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M3 2V12Q3 20 12 20H17Q26 20 26 29V38" stroke="#f8faf2"/>
+      <path d="M26 2V11Q26 20 17 20" stroke="#ffb54d"/>
+      <path d="M49 2V12Q49 20 40 20H35Q26 20 26 29" stroke="#65e9af"/>
+    </g>
+    <rect x="19.5" y="33" width="13" height="13" rx="4" fill="#ffb54d"/>
+    <text x="77" y="30" fill="#96e6c1" font-family="DejaVu Sans Mono, monospace" font-size="19" letter-spacing="2.6" font-weight="bold">COORDINATE  /  VERIFY  /  INTEGRATE</text>
+    <text x="-5" y="201" font-size="100" font-weight="bold" letter-spacing="-6" fill="#f3f6eb">Altruforge</text>
+    <text x="1" y="293" font-size="39" fill="#c5dad1">Scale development</text>
+    <text x="1" y="349" font-size="39" fill="#c5dad1">without scaling chaos.</text>
+    <text x="1" y="443" font-family="DejaVu Sans Mono, monospace" font-size="21" fill="#96e6c1">github.com/Lephiziel/altruforge</text>
+  </g>
+</svg>

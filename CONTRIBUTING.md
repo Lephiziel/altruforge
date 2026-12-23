@@ -4,7 +4,14 @@ The Linux amd64 MVP is complete. Start with the [local demo](README.md#try-it-lo
 
 ## Choose work
 
-Read [AGENTS.md](AGENTS.md), [START_HERE](docs/agents/START_HERE.md), and the selected task. Check existing issues and pull requests before starting. State which task you are taking and keep its scope small enough to review.
+Read [AGENTS.md](AGENTS.md), [START_HERE](docs/agents/START_HERE.md) and the [engineering backlog](docs/plan/README.md). Check existing issues and pull requests before starting. State which task you are taking and keep its scope small enough to review.
+
+```sh
+python3 scripts/plan.py ready
+python3 scripts/plan.py brief AF-01
+```
+
+Replace the example ID with a ready assignment. Check the linked dependencies and any active owner. The [implementation form](https://github.com/Lephiziel/altruforge/issues/new?template=implementation_task.yml) is for new work. Only a maintainer can opt a task into the runtime queue.
 
 Dependencies are requirements, not suggestions. If a prerequisite has no accepted evidence, identify that gap rather than building on an assumed result.
 
@@ -22,9 +29,9 @@ check-jsonschema --schemafile spec/schemas/event.schema.json examples/event.json
 check-jsonschema --schemafile spec/schemas/task-lease.schema.json examples/task-lease.json
 ```
 
-The documentation workflow runs the same checks. These commands do not test the unimplemented runtime.
+Run `python3 -m unittest discover -s scripts -p 'test_*.py'` for planning and probe tests. The documentation workflow also checks Markdown and the draft contracts.
 
-Once MVP-02 introduces the Go module, follow [the development guide](docs/development.md). Keep tool versions pinned in the repository and use a supported Go release. Do not add a Go module merely to make an unrelated docs PR appear buildable.
+For Go changes use the pinned toolchain and [development guide](docs/development.md). Run focused tests, `go test ./...`, `go vet ./...`, `go test -race ./...` and the relevant platform or integration checks. Record any unavailable surface explicitly.
 
 ## Pull requests
 

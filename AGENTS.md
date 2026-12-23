@@ -2,9 +2,17 @@
 
 ## Read before making changes
 
-This is the Altruforge repository: an open specification and Go reference harness for maintainer-governed AI contributions. Begin with [START_HERE](docs/agents/START_HERE.md), the selected task, [MVP scope](docs/product/mvp.md), and its referenced contracts.
+Altruforge coordinates, verifies and integrates contributions under maintainer control. Read [START_HERE](docs/agents/START_HERE.md), [ADR 0006](docs/adr/0006-distributed-development.md), the selected [engineering card](docs/plan/README.md) and its referenced contracts.
 
 The Linux amd64 MVP tasks and [readiness review](docs/release-readiness.md) are complete. Tagged publication is separate. Do not assume that a documented command, provider adapter, sandbox, or release is currently available: inspect the checkout and accepted evidence first.
+
+## Engineering assignments
+
+- Use the issue and AF number supplied by the maintainer. Check `python3 scripts/plan.py ready` and `python3 scripts/plan.py brief AF-01` with the selected ID. The helper is an offline planning tool. Validate actual PR state and ownership before editing.
+- One task, one isolated branch and one reviewable PR. See [parallel ownership](docs/agents/START_HERE.md#first-parallel-assignments). Coordinate edits to shared registries, schemas, command files and the backlog.
+- A roadmap item is a target. Preserve the [current source route](spec/cli.md) and its recovery invariants. A card cannot turn a proposed command into a supported feature or waive a prerequisite.
+- Keep development assignments separate from the runtime `agent-ready` queue. Never grant that label, alter live permissions or start a model experiment simply because a task is ready for engineering.
+- Do not mark your own card accepted. The integrator records the merged evidence after review. Keep adoption, reliability and comparative study evidence separate.
 
 ## Language and scope
 

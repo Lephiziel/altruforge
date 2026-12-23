@@ -1,5 +1,7 @@
 # Development
 
+For post-MVP work, read the [task index](plan/README.md) and [assignment guide](agents/START_HERE.md). From the repository root, `python3 scripts/plan.py check` validates the engineering graph and `python3 scripts/plan.py ready` lists locally unblocked work. These commands do not call the runtime.
+
 ## Current checkout
 
 The repository contains an implemented Go CLI and composed contributor lifecycle: supported sign-in checks, project validation, task selection and leases, durable run state, Codex execution, Docker verification, cancellation/recovery, and Draft PR publication. A Linux amd64 task-to-Draft-PR scenario and lifecycle evidence are recorded in the MVP-13/15 handoffs. MVP-16 adds local disabled-by-default onboarding and a pinned caller workflow. The [Linux checklist](release-readiness.md) is complete and the [self-host policy](../.altruforge/README.md) is enabled. Tagged publication is separate. See the [CLI contract](../spec/cli.md), [platform matrix](platforms.md), and [MVP-16 candidate record](evidence/MVP-16-onboarding-release-candidate.md).

@@ -1,30 +1,33 @@
-## Problem and resulting behavior
+## Outcome
 
-Describe the concrete problem and what this change makes possible.
+What concrete problem does this solve? Describe the observable change and what stays unchanged.
 
-## Task and scope
+## Assignment
 
-- MVP task:
-- Related issue:
-- Dependencies and evidence:
+- Engineering card and issue
+- Prerequisite evidence and tested revision
+- Owned paths and overlapping changes
 
-## Validation
+## Acceptance and validation
 
-List actual commands, outcomes, and platforms. State what was not tested.
+| Criterion | Command or fixture | Environment | Observed result |
+| --- | --- | --- | --- |
+| Replace with real evidence | Exact command | Platform and versions | Pass, fail, blocked or untested |
 
-## Contract and documentation changes
+Include a failure case, any untested surface and relevant upstream checks. Link the [handoff](https://github.com/Lephiziel/altruforge/blob/main/docs/agents/HANDOFF.md) evidence where useful.
 
-Describe changes to schemas, examples, compatibility, or ADRs.
+## Compatibility and recovery
+
+Describe changes to public contracts, trust, permissions, rollback and recovery. State any unresolved effects or limitations.
 
 ## AI assistance and provenance
 
-Describe material AI assistance and third-party code or assets, if any.
+Describe material assistance, borrowed code or assets and how the output was verified.
 
 ## Review checklist
 
-- [ ] The change stays within the selected task.
-- [ ] Required dependency evidence is available.
-- [ ] Tests or checks support the reported result.
-- [ ] English-only project content is preserved.
-- [ ] Relevant docs, contracts, and examples match the change.
-- [ ] No credentials or private session data are included.
+- [ ] The work stays within one agreed scope and preserves unrelated changes.
+- [ ] Prerequisites and acceptance evidence are linked.
+- [ ] Relevant tests, docs, schema fixtures and migration notes match the behavior.
+- [ ] English-only content is preserved and sensitive information is redacted.
+- [ ] Remaining blockers and potential follow-up work are explicit.

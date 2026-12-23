@@ -1,5 +1,9 @@
 # Architecture
 
+This page describes the implemented one-task route. [ADR 0006](adr/0006-distributed-development.md) sets the next direction. See the [distributed design](design/distributed-development.md) for proposed capacity, approval and integration behavior.
+
+Today a [local lock](../internal/cli/runtime_lock.go) serializes runs per configuration, the [workspace](../internal/workspace/prepare.go) checks the contributor fork and the [coordinator](../internal/coordinator/engine.go) reserves a PR slot at claim time. These boundaries remain in force until the corresponding migrations are reviewed.
+
 ## Shape
 
 The reference runtime is one Go CLI with a modular core and adapters at external boundaries. The core owns the run state machine and policy decisions. It does not expose provider-specific payloads to the rest of the application.

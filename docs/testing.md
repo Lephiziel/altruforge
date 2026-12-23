@@ -1,5 +1,9 @@
 # Testing strategy
 
+For planned work, see the [task-specific validation](plan/README.md), [distributed design](design/distributed-development.md) and [evaluation protocol](product/evaluation.md). Keep single-run recovery tests as a compatibility suite when adding local, owner or multi-worker modes.
+
+Before claiming a new concurrency limit, inject lost responses, delayed closures, stale worker generations, cancelled siblings and a combined regression. Record the observed worker count, host topology, peak resource use, review queue occupancy, duplicate effects and cleanup. Label simulated results and live results separately.
+
 Tests must demonstrate the behavior promised by the selected task and the draft contracts. Keep normal tests offline with deterministic clocks, temporary repositories, and controlled provider/forge fixtures.
 
 | Surface | Required evidence |

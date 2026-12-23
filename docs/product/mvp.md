@@ -1,5 +1,7 @@
 # MVP scope
 
+This is the accepted baseline for the first Linux amd64 route. See [the product brief](brief.md) and [the roadmap](../roadmap.md) for later phases. The exclusions below describe this MVP only.
+
 ## Required end-to-end result
 
 A contributor on the documented Linux amd64 route can connect GitHub and the first supported coding agent, choose an opted-in GitHub project, and start a bounded run. The tool selects one eligible issue, obtains a valid task lease, announces its plan, implements and checks a patch, and creates at most one Draft PR for that run.

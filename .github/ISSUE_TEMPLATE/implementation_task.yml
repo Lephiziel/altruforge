@@ -1,37 +1,56 @@
-name: Implementation task
-description: Define a bounded work package with dependencies and verifiable acceptance.
+name: Engineering task
+description: Define a bounded assignment with acceptance criteria and failure cases.
 title: "[Task] "
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [the backlog](https://github.com/Lephiziel/altruforge/blob/main/docs/plan/README.md) first.
+        Reuse an existing issue when available. This form does not enable autonomous execution.
+        Keep secrets, credentials and private reports out of issues.
   - type: input
     id: task_id
     attributes:
-      label: Task ID
-      description: Existing MVP ID, or a proposed new identifier.
+      label: Work package
+      description: Use an existing card ID or propose a new scoped task.
+      placeholder: AF-04
     validations:
       required: true
   - type: textarea
     id: outcome
     attributes:
-      label: Required outcome and scope
+      label: Outcome and current behavior
+      description: Describe the user-visible result, current limitation and smallest reproduction.
     validations:
       required: true
   - type: textarea
     id: dependencies
     attributes:
-      label: Dependencies
-      description: Required tasks, ADRs, and accepted evidence.
+      label: Dependencies and ownership
+      description: Link prerequisites, decisions, accepted evidence and shared edit areas. Write None if independent.
     validations:
       required: true
   - type: textarea
     id: acceptance
     attributes:
-      label: Acceptance criteria
-      description: Observable behavior, failure cases, and exact evidence required.
+      label: Acceptance Criteria
+      description: Use one observable result per Markdown bullet. Include failure and recovery cases where relevant.
+      placeholder: |
+        - [ ] A disabled project is identified before any write.
+        - [ ] A stale snapshot cannot authorize a task claim.
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation
+      description: Specify test commands, fixtures, platforms and evidence. Distinguish offline and authorized live checks.
     validations:
       required: true
   - type: textarea
     id: exclusions
     attributes:
-      label: Out of scope
+      label: Boundaries
+      description: Name excluded behavior, protected paths and any trust or migration constraints.
     validations:
       required: true

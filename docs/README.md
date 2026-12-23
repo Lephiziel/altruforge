@@ -4,13 +4,16 @@ The Linux amd64 MVP is available from source. Start with the [local demo](../REA
 
 | Start here | Purpose |
 | --- | --- |
+| [Engineering backlog](plan/README.md) | Task briefs, dependencies, current issues and assignment commands |
+| [Distributed development](design/distributed-development.md) | Target design, boundaries and recovery |
+| [Evaluation protocol](product/evaluation.md) | Comparable workloads, human time, costs, failures and scale |
 | [Product brief](product/brief.md) | Users, motivation, outcomes, and success measures |
 | [MVP scope](product/mvp.md) | Required behavior and explicit exclusions |
 | [Architecture](architecture.md) | Components, boundaries, and repository layout |
 | [Specification](../spec/README.md) | Normative draft contracts and fixtures |
 | [Agent implementation guide](agents/START_HERE.md) | How to turn the backlog into reviewable changes |
-| [Task index](tasks/README.md) | Completed MVP tasks, dependencies and acceptance criteria |
-| [Development](development.md) | Current checks and future runtime checks |
+| [MVP archive](tasks/README.md) | Completed MVP tasks, dependencies and acceptance criteria |
+| [Development](development.md) | Build, local checks and integration testing |
 | [GitHub coordinator](coordinator-github.md) | Opt-in workflow template, lease commands, permissions, and reconciliation |
 | [Run storage](storage.md) | SQLite state, event, checkpoint, and side-effect persistence contract |
 | [Platforms](platforms.md) | Host targets, build environments, and verification status |

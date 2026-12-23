@@ -1,1 +1,42 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="510" viewBox="0 0 1200 510" role="img" aria-labelledby="title desc"><title id="title">Planned contribution workflow</title><desc id="desc">Maintainer policy and contributor resources feed task selection. Implementation is independently checked. Passing work becomes a Draft PR for project review. Failed checks can trigger bounded repair or a stopped report.</desc><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7" fill="#8D987F"/></marker></defs><rect width="1200" height="510" rx="18" fill="#F6F4ED"/><g font-family="DejaVu Sans,Arial,sans-serif"><rect x="40" y="24" width="250" height="68" rx="12" fill="#FFFFFF" stroke="#D7DFCD"/><text x="165.0" y="54" text-anchor="middle" fill="#20251A" font-size="17" font-weight="600">Maintainer policy</text><text x="165.0" y="79" text-anchor="middle" fill="#636C57" font-size="13">Rules and eligible tasks</text><rect x="330" y="24" width="250" height="68" rx="12" fill="#FFFFFF" stroke="#D7DFCD"/><text x="455.0" y="54" text-anchor="middle" fill="#20251A" font-size="17" font-weight="600">Contributor resources</text><text x="455.0" y="79" text-anchor="middle" fill="#636C57" font-size="13">Supported agent and budget</text><path d="M165 92V172" fill="none" stroke="#8D987F" stroke-width="2" marker-end="url(#arrow)"/><path d="M455 92V130H165V172" fill="none" stroke="#8D987F" stroke-width="2" marker-end="url(#arrow)"/><rect x="40" y="174" width="250" height="84" rx="12" fill="#FFFFFF" stroke="#D7DFCD"/><text x="165.0" y="204" text-anchor="middle" fill="#20251A" font-size="17" font-weight="600">Select and claim</text><text x="165.0" y="229" text-anchor="middle" fill="#636C57" font-size="13">One eligible task</text><rect x="330" y="174" width="250" height="84" rx="12" fill="#FFFFFF" stroke="#D7DFCD"/><text x="455.0" y="204" text-anchor="middle" fill="#20251A" font-size="17" font-weight="600">Implement the task</text><text x="455.0" y="229" text-anchor="middle" fill="#636C57" font-size="13">Isolated workspace</text><rect x="620" y="174" width="250" height="84" rx="12" fill="#FFFFFF" stroke="#D7DFCD"/><text x="745.0" y="204" text-anchor="middle" fill="#20251A" font-size="17" font-weight="600">Required checks</text><text x="745.0" y="229" text-anchor="middle" fill="#636C57" font-size="13">Independent verification</text><rect x="910" y="174" width="250" height="84" rx="12" fill="#F2A43A" stroke="#D7DFCD"/><text x="1035.0" y="204" text-anchor="middle" fill="#20251A" font-size="17" font-weight="600">Draft pull request</text><text x="1035.0" y="229" text-anchor="middle" fill="#20251A" font-size="13">Immutable result and report</text><path d="M290 216H328" fill="none" stroke="#8D987F" stroke-width="2" marker-end="url(#arrow)"/><path d="M580 216H618" fill="none" stroke="#8D987F" stroke-width="2" marker-end="url(#arrow)"/><path d="M870 216H908" fill="none" stroke="#8D987F" stroke-width="2" marker-end="url(#arrow)"/><text x="877" y="199" fill="#636C57" font-size="12">pass</text><rect x="480" y="325" width="250" height="72" rx="12" fill="#FFFFFF" stroke="#D7DFCD"/><text x="605.0" y="355" text-anchor="middle" fill="#20251A" font-size="17" font-weight="600">Bounded repair</text><text x="605.0" y="380" text-anchor="middle" fill="#636C57" font-size="13">Only while budget remains</text><path d="M745 258V296H605V323" fill="none" stroke="#8D987F" stroke-width="2" marker-end="url(#arrow)"/><text x="758" y="285" fill="#636C57" font-size="12">fail</text><path d="M480 361H455V260" fill="none" stroke="#8D987F" stroke-width="2" marker-end="url(#arrow)"/><text x="391" y="313" fill="#636C57" font-size="12">retry</text><rect x="480" y="438" width="250" height="52" rx="12" fill="#FFFFFF" stroke="#D7DFCD"/><text x="605.0" y="468" text-anchor="middle" fill="#20251A" font-size="17" font-weight="600">Stop with a report</text><path d="M605 397V436" fill="none" stroke="#8D987F" stroke-width="2" marker-end="url(#arrow)"/><text x="621" y="424" fill="#636C57" font-size="12">limit reached</text><rect x="910" y="325" width="250" height="72" rx="12" fill="#FFFFFF" stroke="#D7DFCD"/><text x="1035.0" y="355" text-anchor="middle" fill="#20251A" font-size="17" font-weight="600">Project CI and review</text><text x="1035.0" y="380" text-anchor="middle" fill="#636C57" font-size="13">The maintainer decides</text><path d="M1035 258V323" fill="none" stroke="#8D987F" stroke-width="2" marker-end="url(#arrow)"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="242" viewBox="0 0 1440 242" role="img" aria-labelledby="title description">
+  <title id="title">One Altruforge contribution</title>
+  <desc id="description">Select an eligible issue, claim a lease and implement a change with local Codex. Checks and review can stop the run before a Draft PR. A maintainer decides whether to merge.</desc>
+  <rect x="1" y="1" width="1438" height="240" rx="26" fill="#f7faf6" stroke="#cfe4dc" stroke-width="2"/>
+  <g font-family="DejaVu Sans, Arial, sans-serif" text-anchor="middle">
+    <g transform="translate(150 71)" color="#067957">
+      <path d="M54 0H229M220 -8L229 0L220 8" stroke="#375a53" stroke-width="2.5" opacity=".66" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="-36" y="-36" width="72" height="72" rx="21" fill="#dcf3e7" fill-opacity="1" stroke="currentColor" stroke-width="1.7"/>
+      <g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"><circle r="16"/><circle r="3" fill="currentColor"/></g>
+      <text y="85" fill="#112e2a" font-size="31" font-weight="bold" letter-spacing="-.8">Select</text>
+      <text y="130" fill="#375a53" font-size="24">Eligible issue</text>
+    </g>
+    <g transform="translate(435 71)" color="#067957">
+      <path d="M54 0H229M220 -8L229 0L220 8" stroke="#375a53" stroke-width="2.5" opacity=".66" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="-36" y="-36" width="72" height="72" rx="21" fill="#dcf3e7" fill-opacity="1" stroke="currentColor" stroke-width="1.7"/>
+      <g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"><rect x="-14" y="-3" width="28" height="21" rx="5"/><path d="M-9-3v-6a9 9 0 0 1 18 0v6M0 5v5"/></g>
+      <text y="85" fill="#112e2a" font-size="31" font-weight="bold" letter-spacing="-.8">Claim</text>
+      <text y="130" fill="#375a53" font-size="24">Limited lease</text>
+    </g>
+    <g transform="translate(720 71)" color="#067957">
+      <path d="M54 0H229M220 -8L229 0L220 8" stroke="#375a53" stroke-width="2.5" opacity=".66" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="-36" y="-36" width="72" height="72" rx="21" fill="#dcf3e7" fill-opacity="1" stroke="currentColor" stroke-width="1.7"/>
+      <g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"><path d="M-9-11L-20 0L-9 11M9-11L20 0L9 11M4-16L-4 16"/></g>
+      <text y="85" fill="#112e2a" font-size="31" font-weight="bold" letter-spacing="-.8">Implement</text>
+      <text y="130" fill="#375a53" font-size="24">Local Codex</text>
+    </g>
+    <g transform="translate(1005 71)" color="#067957">
+      <path d="M54 0H229M220 -8L229 0L220 8" stroke="#375a53" stroke-width="2.5" opacity=".66" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="-36" y="-36" width="72" height="72" rx="21" fill="#dcf3e7" fill-opacity="1" stroke="currentColor" stroke-width="1.7"/>
+      <g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"><path d="M0-19L16-13V-1Q16 11 0 19Q-16 11-16-1V-13Z M-7-2L-2 4L8-6"/></g>
+      <text y="85" fill="#112e2a" font-size="31" font-weight="bold" letter-spacing="-.8">Verify</text>
+      <text y="130" fill="#375a53" font-size="24">Checks and review</text>
+    </g>
+    <g transform="translate(1290 71)" color="#af4f14">
+
+      <rect x="-36" y="-36" width="72" height="72" rx="21" fill="#af4f14" fill-opacity="0.12" stroke="currentColor" stroke-width="1.7"/>
+      <g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"><circle cx="-12" cy="-13" r="5"/><circle cx="-12" cy="13" r="5"/><path d="M-12-8V8M12 7V-4Q12-13 3-13H0M6-19L0-13L6-7"/><circle cx="12" cy="13" r="5"/></g>
+      <text y="85" fill="#112e2a" font-size="31" font-weight="bold" letter-spacing="-.8">Draft PR</text>
+      <text y="130" fill="#375a53" font-size="24">Human decision</text>
+    </g>
+  </g>
+</svg>

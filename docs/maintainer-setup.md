@@ -4,11 +4,13 @@ These are GitHub UI/account settings, separate from committed files. A document 
 
 ## Suggested presentation
 
-Description: Maintainer-governed AI contributions to open source. Bring your coding agent; follow the project's rules.
+Suggested description for GitHub
 
-Topics: open-source, ai-agents, coding-agents, developer-tools, cli, golang, codex, harness, contributor-tools.
+> Coordinate AI coding agents under project rules. Verify changes and hand off reviewable Draft PRs. Open-source Go CLI.
 
-Social preview: upload assets/social-preview.png in the repository's social-preview settings.
+Suggested topics include `open-source`, `coding-agents`, `developer-tools`, `cli`, `golang`, `codex`, `github-actions`, `code-review` and `software-engineering`.
+
+Use [social-preview.png](../assets/social-preview.png) for the repository social preview. GitHub stores this setting separately from the artwork in Git.
 
 ## Before inviting external contributors
 
