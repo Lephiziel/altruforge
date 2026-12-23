@@ -83,7 +83,7 @@ func TestMVP16ConfiguredProjectChecks(t *testing.T) {
 		t.Fatal("project manifest has no configured checks")
 	}
 
-	runID := "mvp16-" + randomMVP16ID(t)
+	runID := "run_" + randomMVP16ID(t)
 	parent := filepath.Join(t.TempDir(), "Altruforge configured checks Ω ")
 	if err := os.Mkdir(parent, 0o700); err != nil {
 		t.Fatal(err)
@@ -199,6 +199,22 @@ func prepareMVP16Execution(t *testing.T, runID string, execution manifest.Execut
 
 func copyMVP16Project(t *testing.T, source, destination string) {
 	t.Helper()
+	top, gitErr := exec.Command("git", "-C", source, "rev-parse", "--show-toplevel").Output()
+	if gitErr == nil && filepath.Clean(strings.TrimSpace(string(top))) == filepath.Clean(source) {
+		tracked, err := exec.Command("git", "-C", source, "ls-files", "-z", "--cached").Output()
+		if err != nil {
+			t.Fatalf("list tracked acceptance source files: %v", err)
+		}
+		for _, name := range strings.Split(string(tracked), "\x00") {
+			if name == "" {
+				continue
+			}
+			if err := copyMVP16File(source, destination, name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return
+	}
 	err := filepath.WalkDir(source, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -216,26 +232,37 @@ func copyMVP16Project(t *testing.T, source, destination string) {
 		if entry.IsDir() && (entry.Name() == ".git" || entry.Name() == "dist" || entry.Name() == "node_modules") {
 			return filepath.SkipDir
 		}
-		target := filepath.Join(destination, rel)
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			return os.MkdirAll(target, info.Mode().Perm())
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("unsupported file type in acceptance source: %s", rel)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(target, data, info.Mode().Perm())
+		return copyMVP16File(source, destination, rel)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func copyMVP16File(source, destination, rel string) error {
+	if filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("acceptance source path escapes root: %s", rel)
+	}
+	target := filepath.Join(destination, rel)
+	sourcePath := filepath.Join(source, rel)
+	info, err := os.Lstat(sourcePath)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() && !info.IsDir() {
+		return fmt.Errorf("unsupported file type in acceptance source: %s", rel)
+	}
+	if info.IsDir() {
+		return os.MkdirAll(target, info.Mode().Perm())
+	}
+	data, err := os.ReadFile(sourcePath)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(target, data, info.Mode().Perm())
 }
 
 func assertMVP16DockerCleanup(runID string) error {
