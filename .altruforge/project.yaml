@@ -1,6 +1,5 @@
-# Disabled until the self-hosting release gate passes.
 schema_version: '0.1'
-enabled: false
+enabled: true
 project:
   repository: Lephiziel/altruforge
   default_branch: main
