@@ -1,6 +1,6 @@
 # GitHub task coordinator integration
 
-The reference coordinator uses a trusted GitHub Actions workflow and the GitHub Git Data API. It does not run issue text, PR code, project scripts, or target-repository actions with its write token. The target repository opts in explicitly; this repository does not activate the workflow for itself.
+The reference coordinator uses a trusted GitHub Actions workflow and the GitHub Git Data API. It does not run issue text, PR code, project scripts, or target-repository actions with its write token. Each target repository opts in explicitly. This repository has a [pinned caller](../.github/workflows/altruforge-coordinator.yml) on its default branch.
 
 ## Opt in and pin the integration
 

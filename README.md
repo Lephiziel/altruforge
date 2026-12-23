@@ -6,148 +6,75 @@
 </p>
 
 <p align="center">
-  <strong>Contribute your AI capacity to the projects you care about.</strong><br>
-  A maintainer-governed harness for autonomous open-source contributions.
+  <strong>Bring your own Codex to an issue a maintainer actually wants solved.</strong><br>
+  One issue, a limited run and a Draft PR with check results.
 </p>
 
 <p align="center">
+  <a href="docs/platforms.md"><img alt="Linux amd64 source preview" src="https://img.shields.io/badge/Linux_amd64-source_preview-246B54?style=flat-square"></a>
   <a href="https://github.com/Lephiziel/altruforge/actions/workflows/documentation.yml"><img alt="Documentation checks" src="https://img.shields.io/github/actions/workflow/status/Lephiziel/altruforge/documentation.yml?branch=main&amp;label=docs&amp;style=flat-square"></a>
-  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-18181B?style=flat-square"></a>
-  <a href="docs/tasks/MVP-16.md"><img alt="Stage: onboarding candidate, release gated" src="https://img.shields.io/badge/stage-onboarding_candidate%2Frelease_gated-3F3F46?style=flat-square"></a>
-  <a href="docs/platforms.md"><img alt="First release target: Linux amd64" src="https://img.shields.io/badge/first_release-Linux_amd64-3F3F46?style=flat-square"></a>
-  <a href="spec/README.md"><img alt="Specification: draft 0.1" src="https://img.shields.io/badge/spec-draft_0.1-3F3F46?style=flat-square"></a>
+  <a href="LICENSE"><img alt="License Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-18181B?style=flat-square"></a>
 </p>
 
 <p align="center">
-  <a href="#the-idea">The idea</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#install-and-onboard">Install and onboard</a> ·
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="#try-it-locally">Try it locally</a> ·
+  <a href="https://github.com/SkinyFlash/altruforge-mvp15-quality-pilot/pull/8">Example Draft PR</a> ·
+  <a href="docs/pilot.md">Pilot guide</a> ·
+  <a href="docs/README.md">Docs</a> ·
+  <a href="docs/roadmap.md">Roadmap</a>
 </p>
 
-## The idea
+## How it works
 
-People already pay for capable coding agents. Open-source maintainers already know what their projects need. Altruforge connects the two through project-owned rules, bounded execution, and reviewable pull requests.
+The maintainer decides which issues an agent may take, where it may edit files and which checks must pass. A contributor chooses a participating repository and runs Altruforge with their own GitHub account and local Codex sign-in. The project uses GitHub Issues and Actions to coordinate work. No Altruforge server is required.
 
-A contributor supplies their supported AI tool and GitHub account. The maintainer defines eligible work, change boundaries, and acceptance checks. Altruforge selects a task, explains what it will do, carries out the work, and hands the result to the maintainer.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/workflow-dark.svg">
+  <img src="assets/workflow-light.svg" alt="Select an eligible issue, claim it, implement the change and run checks. Hand off a Draft PR or stop with a report." width="100%">
+</picture>
 
-**Current status:** The Go reference CLI, project validation, coordinator, durable runs, execution, verification, and Draft-PR handoff are implemented. Linux amd64 is the only first-release route; accepted Linux task-to-Draft-PR and lifecycle evidence is recorded, and MVP-15 was accepted with explicit unknowns. Onboarding generates a disabled manifest and reviewed coordinator caller. The Altruforge self-host manifest is enabled for bounded, explicitly requested runs after real `go test ./...` and `go vet ./...` executor checks passed with the maintainer-approved exact `storage.googleapis.com` allowlist entry. No model or contribution run was started. No public release exists; the release gate remains open until four required checks pass on the final PR HEAD. Windows, macOS, and Linux arm64 are experimental. A package CI artifact is not a public release or full runtime qualification. See [MVP-16 candidate evidence](docs/evidence/MVP-16-onboarding-release-candidate.md), [release readiness](docs/release-readiness.md), and [platform evidence](docs/platforms.md). `doctor` checks prerequisites/auth but does not certify complete host isolation.
+**See an actual handoff.** In a controlled Go pilot, [issue #3](https://github.com/SkinyFlash/altruforge-mvp15-quality-pilot/issues/3) asked for Unicode whitespace normalization. [Draft PR #8](https://github.com/SkinyFlash/altruforge-mvp15-quality-pilot/pull/8) records the exact commit, tests, vet and independent test cases. Upstream CI was unknown at handoff. The maintainer decides whether to merge.
 
-## Install and onboard
+## Try it locally
 
-There are no public download URLs. For a reproducible source build, use Go
-`1.27.3` (the committed CI toolchain), clone the repository, and build the
-reviewed MVP-16 source revision:
+On **Linux amd64** with Git and Go **1.27.3**, build from source. The build may download Go modules. The demo only needs the resulting binary and standard Linux shell tools.
 
 ```sh
 git clone https://github.com/Lephiziel/altruforge.git
 cd altruforge
-git fetch origin implementation/mvp-16-completion
-git checkout 49b9517f42193313ac794aea6ed79d4aa9803e93
-mkdir -p ./dist
-GOTOOLCHAIN=go1.27.3 CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ./dist/altruforge ./cmd/altruforge
-mkdir -p "$HOME/.local/bin"
-install -m 755 ./dist/altruforge "$HOME/.local/bin/altruforge"
-export PATH="$HOME/.local/bin:$PATH"
-altruforge --help
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ./dist/altruforge ./cmd/altruforge
+bash scripts/try-local.sh
 ```
 
-This is the RC4 candidate source revision, not a public release or download.
-The generated coordinator pins both call sites to the same reviewed immutable
-revision recorded in [the evidence record](docs/evidence/MVP-16-onboarding-release-candidate.md).
-For source use, install Git, Docker Engine, GitHub CLI, and Codex CLI `0.171.0`.
-Sign in only through `gh auth login` and `codex login`; no browser-session
-extraction or API billing fallback is supported. Run `altruforge doctor --json`
-before a contribution run. The tested Linux run used Arch Linux x86_64,
-Go `1.27.5`, Git `2.56.1`, GitHub CLI `2.108.0`, Codex CLI `0.171.0`, and
-Docker Engine `29.10.2`; this is not evidence for every Linux distribution.
+The demo generates a disabled project in a temporary directory, validates it and tries to enable automatic merging. It should end with **“Blocked as expected. The maintainer keeps the merge decision.”** It cleans up on exit. No GitHub login, Docker daemon or model quota is needed for this check.
 
-From a project root, generate local files without enabling the project:
+## Run one contribution
+
+| Maintainers | Contributors |
+| --- | --- |
+| [Set up a project](docs/pilot.md#maintainer-setup) and review the pinned GitHub workflow, allowed paths and checks. | Use a Linux amd64 host with Git, GitHub CLI, Docker Engine and exactly **Codex CLI 0.171.0**. |
+| Enable the reviewed policy and mark one small issue with explicit [acceptance criteria](docs/pilot.md#one-good-first-issue). | [Sign in](docs/security/authentication.md) with your own accounts, inspect the policy and agree on a budget. |
+| Review the diff and upstream CI. Automatic merging is disabled. | Check the result or resume an interrupted run explicitly. |
+
+From the source checkout, replace `OWNER/REPO` with an **enabled, participating project**. Run the last command only when ready to spend model quota and make public GitHub changes, including a task claim and potentially a fork, branch and Draft PR.
 
 ```sh
-project="$(mktemp -d)/clean project Ω"
-mkdir -p "$project"
-cd "$project"
-altruforge init --repository OWNER/REPO --default-branch main --coordinator
-altruforge validate --path . --json
+./dist/altruforge doctor --json
+./dist/altruforge run OWNER/REPO --max-duration=30m --max-attempts=1
 ```
 
-The command does not contact GitHub, start Docker, sign in, or invoke a model.
-Review/edit `.altruforge/project.yaml` to choose required/excluded labels,
-protected paths, checks, executor image/platform/network/resources, lease and PR
-capacity, and run budgets. The generated caller workflow uses matching immutable
-pins; review it and configure GitHub Actions permissions and
-`altruforge/leases` branch protection separately. Generated projects remain
-`enabled: false` until their own checks and settings are reviewed. This
-repository's manifest is a separate, bounded configuration enabled only after
-its real required executor checks passed; that does not start a run or authorize
-unattended work. A run still requires an explicit
-`altruforge run OWNER/REPO --max-duration=30m --max-attempts=1`. Do not
-activate a project when its required checks cannot run under the selected
-executor/network policy.
+`doctor` checks prerequisites. The project may impose tighter limits. A run can finish with no eligible work or stop before publication. See [results and recovery](docs/pilot.md#read-the-result) and the [CLI contract](spec/cli.md).
 
-Use `--json` for machine-readable non-TTY operation. Common results: exit `0`
-completed/handed off, `3` no eligible task, `4` missing dependency/auth/
-capability, `5` execution/verification/publication failure, `6` recoverable
-pause, and `130` cancellation. Inspect with `status --json`; `stop` requests
-termination; `resume RUN_ID` explicitly resumes a paused run. Ambiguous
-publication must be reconciled with coordinator markers before retrying.
-Maintainers review the Draft PR, required upstream CI, and changes before any
-merge. Independent/model review is not a substitute for checks or maintainer
-judgment. See [onboarding](docs/coordinator-github.md),
-[releases](docs/releases.md), and [the CLI contract](spec/cli.md).
+## Status and limits
 
-## How it works
+- **Linux amd64 source preview.** The [16 MVP tasks](https://github.com/Lephiziel/altruforge/issues/19) and the [bounded readiness review](docs/release-readiness.md) are complete. There is no tagged [public release](docs/releases.md) yet. Windows, macOS and Linux arm64 are [experimental](docs/platforms.md).
+- **What we know.** The [six-slot pilot](docs/evidence/MVP-15-linux-pilot-plan.md#results-addendum) produced one Draft PR in three Altruforge attempts. It did not establish a quality advantage over direct Codex or a reduction in review time.
+- **What we want to learn.** Will independent Go maintainers offer a second issue? [Join the pilot](https://github.com/Lephiziel/altruforge/issues/82) or [review the plan](docs/roadmap.md). This repository has an [enabled self-hosting policy](.altruforge/README.md). Only explicitly eligible issues can be selected.
 
-1. **Connect** your GitHub account and a supported coding tool through its supported sign-in flow.
-2. **Choose** a repository that has opted in with `.altruforge/`.
-3. **Start** a run with a time and retry budget. Altruforge chooses eligible work and tells you what it selected.
-4. **Review the result:** a Draft PR, a verification report, and a clear account of what finished or stopped.
-5. **The maintainer decides** what to merge.
+## Build with us
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/workflow-dark.svg">
-  <img src="assets/workflow-light.svg" alt="Reference lifecycle: select an eligible task, implement it, verify it, and hand off a Draft PR; failed checks lead to bounded repair or a stopped report." width="100%">
-</picture>
+Read [CONTRIBUTING.md](CONTRIBUTING.md), the [architecture](docs/architecture.md), the [draft specification](spec/README.md) and the [trust model](docs/security/threat-model.md). Project content is in English. AI-assisted changes follow the same evidence and review requirements.
 
-### What makes the contribution useful
+[Issues](https://github.com/Lephiziel/altruforge/issues) · [Private security reporting](SECURITY.md) · [Apache-2.0 license](LICENSE)
 
-| For maintainers | For contributors |
-| --- | --- |
-| Work starts from an explicitly eligible task queue. | Choose a project and start a bounded run. |
-| Repository rules define the permitted scope. | Keep control of your account and usage. |
-| Required checks run outside the model's judgment. | See the selected task, progress, and final result. |
-| Verified commit references accompany each handoff. | Support a project without managing each coding step. |
-
-A successful local run does not certify correctness. Project CI and human review remain authoritative. A badge or an agent's own report cannot replace them.
-
-## Project-owned configuration
-
-The [project manifest](spec/project-manifest.md) specifies task eligibility,
-allowed paths, checks, and run limits. `init` is the documented generator;
-[`examples/project.yaml`](examples/project.yaml) remains a contract fixture.
-Altruforge's own manifest is disabled and has no eligible issues; see
-[`.altruforge/README.md`](.altruforge/README.md).
-
-The specification is published independently from the Go reference implementation so other tools can eventually implement it.
-
-## Architecture
-
-The reference CLI uses **Go** and **Cobra**. MVP-04 implements a local **SQLite** store for durable run state, events, checkpoints, and side-effect intent; MVP-13 composes these with the task, agent, executor, verification, orchestration, and publication adapters, with a recorded Linux live task-to-Draft-PR handoff and remaining Linux release validation. Other host/architecture qualification remains separate. Distributed task ownership belongs to a coordinator. Execution, verification, and publication have separate responsibilities.
-
-Read [the architecture](docs/architecture.md), [the stack decision](docs/adr/0001-reference-runtime.md), and [the trust model](docs/security/threat-model.md).
-
-## Contributing
-
-Documentation review, protocol review, and bounded implementation work are welcome. Pick an unblocked [MVP task](docs/tasks/README.md), read its acceptance criteria, and follow [CONTRIBUTING.md](CONTRIBUTING.md).
-
-All project content is written in English. AI-assisted contributions follow the same review and evidence requirements as other contributions.
-
-[Report a bug](https://github.com/Lephiziel/altruforge/issues/new/choose) ·
-[Propose a design](https://github.com/Lephiziel/altruforge/issues/new/choose) ·
-[Security reporting](SECURITY.md)
-
-## License
-
-[Apache-2.0](LICENSE). Copyright Altruforge contributors. Provider names describe intended compatibility; no provider endorsement is implied.
+Copyright Altruforge contributors. Provider names describe compatibility. No endorsement is implied.

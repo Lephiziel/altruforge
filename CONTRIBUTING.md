@@ -1,6 +1,6 @@
 # Contributing to Altruforge
 
-Altruforge already has an implemented Go CLI bootstrap, along with documentation, draft schemas, examples, and repository configuration. Follow the [development guide](docs/development.md) for local development instructions and consult the [ordered backlog](docs/tasks/README.md) for upcoming work.
+The Linux amd64 MVP is complete. Start with the [local demo](README.md#try-it-locally), the [pilot](docs/pilot.md) or an [open issue](https://github.com/Lephiziel/altruforge/issues). See the [roadmap](docs/roadmap.md) for priorities and the [development guide](docs/development.md) for local checks.
 
 ## Choose work
 
@@ -28,9 +28,9 @@ Once MVP-02 introduces the Go module, follow [the development guide](docs/develo
 
 ## Pull requests
 
-Use a branch named `docs/<topic>` or `feat/mvp-XX-<topic>`. Describe the concrete problem, resulting behavior, and validation. Link the relevant task using its MVP ID and GitHub issue when available.
+Use a short branch name such as `docs/<topic>`, `feat/<topic>` or `fix/<topic>`. Describe the concrete problem, resulting behavior and validation. Link the relevant GitHub issue and any applicable MVP evidence.
 
-Use concise commit messages such as `docs: define coordinator lease contract` or `feat: persist run checkpoints`. Conventional Commit prefixes are useful; a release automation system is not installed yet.
+Use concise commit messages such as `docs: define coordinator lease contract` or `feat: persist run checkpoints`. Publishing a [tagged release](docs/releases.md) is a separate maintainer action.
 
 Every change must preserve the language policy: English only. Update affected prose, schemas, examples, and acceptance criteria together.
 

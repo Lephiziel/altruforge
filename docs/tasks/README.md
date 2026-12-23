@@ -1,12 +1,10 @@
-# MVP implementation backlog
+# MVP implementation archive
 
 [First MVP tracker](https://github.com/Lephiziel/altruforge/issues/19)
 
-MVP-01 evidence is complete under the maintainer-directed macOS issue waiver. MVP-02 through MVP-10 have landed on upstream `main`. MVP-08 implements an authoritative GitHub lease backend with live CAS evidence; it does not activate the workflow in this repository. Other runtime tasks are not implied to be implemented by documentation or CI alone.
+All 16 tasks are complete on the documented Linux amd64 route. [MVP-15](../evidence/MVP-15-maintainer-acceptance.md) records a bounded pilot with unresolved comparative questions. [MVP-16](MVP-16.md) completed onboarding and enabled self-hosting. The [release review](../release-readiness.md) and tagged publication are separate.
 
-MVP-01 records the tested Linux/Windows Codex boundary and lifecycle evidence. It does not implement the production adapter or certify the executor. MVP-02 establishes a module baseline but does not certify runtime behavior.
-
-MVP-15 is accepted with a maintainer-approved modified Linux amd64 evidence-pilot scope. This task acceptance does not close release gates, establish a strict paired quality comparison, or authorize release; see the [acceptance record](../evidence/MVP-15-maintainer-acceptance.md). MVP-16 remains subject to its own acceptance criteria and the open release gates.
+For current priorities see the [roadmap](../roadmap.md) and [open issues](https://github.com/Lephiziel/altruforge/issues).
 
 | Task | Outcome | Dependencies | GitHub issue |
 | --- | --- | --- | --- |

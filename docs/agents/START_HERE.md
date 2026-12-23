@@ -6,13 +6,13 @@ This guide is the cold-start handoff for implementing Altruforge. The repository
 
 1. Read [AGENTS.md](../../AGENTS.md) and the current user request.
 2. Read [MVP scope](../product/mvp.md) and [architecture](../architecture.md).
-3. Select the requested task from [the backlog](../tasks/README.md).
+3. Find the requested issue in [open work](https://github.com/Lephiziel/altruforge/issues) and use the [MVP archive](../tasks/README.md) for dependencies.
 4. Read that task's dependencies, acceptance criteria, contracts, and ADRs.
 5. Inspect the checkout and accepted evidence; do not infer implementation from documentation.
 
 ## First task
 
-Start with the selected, unblocked task in the backlog. MVP-01 and MVP-02 are historical completed foundations; their accepted evidence is bounded and does not automatically pass later release gates.
+The 16 MVP tasks are complete. Start with the selected issue and the [roadmap](../roadmap.md). Keep the product pilot and the prospective quality study separate.
 
 If the provider integration cannot satisfy the required host matrix and credential boundary, record the concrete incompatibility and propose an ADR. Do not solve it by copying credentials into a worker, disabling isolation, or narrowing the public OS requirement without a decision.
 
@@ -28,4 +28,4 @@ Do not implement future marketplace, GUI, extra-provider, or automatic-merge fea
 
 Use [HANDOFF.md](HANDOFF.md). Update evidence and relevant docs. Report the next unblocked task, and leave unmet gates explicitly blocked.
 
-The repository's own `.altruforge/project.yaml` is disabled during bootstrap. It is a manifest fixture and future self-hosting configuration; it does not replace these implementation instructions.
+The [self-host policy](../../.altruforge/README.md) is enabled for bounded, explicitly requested runs. New projects start disabled. An open implementation issue does not authorize an autonomous run.

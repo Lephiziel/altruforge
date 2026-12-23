@@ -21,6 +21,6 @@ Social preview: upload assets/social-preview.png in the repository's social-prev
 - [ ] Set release permissions only when packaging and readiness evidence exist.
 
 The branch-scoped lease ruleset `30280841` blocks deletion and non-fast-forward
-updates without blocking normal CAS updates. The self-host project remains
-disabled until its declared Docker checks pass under an explicitly approved
-network policy. See the [release checklist](release-readiness.md).
+updates without blocking normal CAS updates. The [self-host policy](../.altruforge/README.md) is enabled after both
+required Docker checks passed under the reviewed allowlist. Newly generated
+projects still start disabled. See the [release checklist](release-readiness.md).

@@ -34,6 +34,6 @@ A global marketplace, GUI, multi-provider parity, native Xcode/Windows build env
 
 ## Acceptance
 
-Every requirement in [release readiness](../release-readiness.md) needs recorded evidence for the first supported Linux amd64 route. The first public release requires a complete Linux amd64 scenario and the contribution-quality evaluation in MVP-15. Windows/macOS live runs and Linux arm64 execution qualify those experimental targets separately when hosts become available; they do not block this release. A successful cross-build is insufficient to promote a target to supported.
+Every requirement in [release readiness](../release-readiness.md) needs recorded evidence for the first supported Linux amd64 route. The accepted Linux scenario and [MVP-15 pilot](../evidence/MVP-15-maintainer-acceptance.md) cover the bounded first release. [Comparative quality](https://github.com/Lephiziel/altruforge/issues/77) remains an open question. Windows/macOS live runs and Linux arm64 execution qualify those experimental targets separately when hosts become available; they do not block this release. A successful cross-build is insufficient to promote a target to supported.
 
 The public README must distinguish specification, implemented behavior, and verified platforms. No planned installer, package, integration, or test result may be presented as available.

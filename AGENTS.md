@@ -4,7 +4,7 @@
 
 This is the Altruforge repository: an open specification and Go reference harness for maintainer-governed AI contributions. Begin with [START_HERE](docs/agents/START_HERE.md), the selected task, [MVP scope](docs/product/mvp.md), and its referenced contracts.
 
-The Go reference CLI and runtime components are implemented through the current MVP tasks, but the public release gate is still open. Do not assume that a documented command, provider adapter, sandbox, or release is currently available: inspect the checkout and accepted evidence first.
+The Linux amd64 MVP tasks and [readiness review](docs/release-readiness.md) are complete. Tagged publication is separate. Do not assume that a documented command, provider adapter, sandbox, or release is currently available: inspect the checkout and accepted evidence first.
 
 ## Language and scope
 

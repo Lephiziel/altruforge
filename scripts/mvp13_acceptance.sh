@@ -20,7 +20,7 @@ export XDG_CONFIG_HOME="$evidence_root/config"
 export GH_CONFIG_DIR="${GH_CONFIG_DIR:-$HOME/.config/gh}"
 mkdir -m 700 -p "$XDG_CONFIG_HOME"
 project="$evidence_root/project Ω with spaces"
-"$evidence_root/altruforge" init --path "$project"
+"$evidence_root/altruforge" init --path "$project" --repository acme/widgets --default-branch main
 "$evidence_root/altruforge" validate --path "$project" --json >"$evidence_root/validate.json"
 "$evidence_root/altruforge" status --json >"$evidence_root/status.json"
 cat "$evidence_root/validate.json"

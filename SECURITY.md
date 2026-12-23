@@ -2,8 +2,8 @@
 
 ## Current status
 
-The executable reference CLI and temporary package CI artifacts exist, but no
-public release is available and the release gate remains open. See
+The Linux amd64 readiness review is complete. The CLI is available from
+source. A tagged public release is still pending. See
 [release readiness](docs/release-readiness.md) and the
 [trust model](docs/security/threat-model.md).
 

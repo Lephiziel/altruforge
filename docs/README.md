@@ -1,6 +1,6 @@
 # Documentation
 
-Altruforge is pre-release. Some bounded packages are implemented; documents distinguish those behaviors from the full MVP, and the [evidence index](evidence/README.md) records what has actually been demonstrated.
+The Linux amd64 MVP is available from source. Start with the [local demo](../README.md#try-it-locally) or [pilot a single issue](pilot.md). See the [evidence index](evidence/README.md) for tested versions and limitations.
 
 | Start here | Purpose |
 | --- | --- |
@@ -9,7 +9,7 @@ Altruforge is pre-release. Some bounded packages are implemented; documents dist
 | [Architecture](architecture.md) | Components, boundaries, and repository layout |
 | [Specification](../spec/README.md) | Normative draft contracts and fixtures |
 | [Agent implementation guide](agents/START_HERE.md) | How to turn the backlog into reviewable changes |
-| [Task index](tasks/README.md) | Dependencies, acceptance criteria, and current implementation order |
+| [Task index](tasks/README.md) | Completed MVP tasks, dependencies and acceptance criteria |
 | [Development](development.md) | Current checks and future runtime checks |
 | [GitHub coordinator](coordinator-github.md) | Opt-in workflow template, lease commands, permissions, and reconciliation |
 | [Run storage](storage.md) | SQLite state, event, checkpoint, and side-effect persistence contract |
@@ -17,7 +17,7 @@ Altruforge is pre-release. Some bounded packages are implemented; documents dist
 | [Testing](testing.md) | Required behavior and failure-case coverage |
 | [Release readiness](release-readiness.md) | Evidence required for the first public runtime |
 | [Maintainer settings](maintainer-setup.md) | GitHub settings separate from committed files |
-| [Roadmap](roadmap.md) | Milestones and later extensions |
+| [Roadmap](roadmap.md) | Independent pilot, decision criteria and follow-up work |
 | [Decision records](adr/README.md) | Accepted decisions and evidence-gated proposals |
 | [Trust model](security/threat-model.md) | Authority, credentials, untrusted input, and execution boundaries |
 | [Authentication](security/authentication.md) | Account ownership and supported integration requirements |
