@@ -42,6 +42,7 @@ On **Linux amd64** with Git and Go **1.27.3**, build from source. The build may 
 ```sh
 git clone https://github.com/Lephiziel/altruforge.git
 cd altruforge
+mkdir -p ./dist
 CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ./dist/altruforge ./cmd/altruforge
 bash scripts/try-local.sh
 ```

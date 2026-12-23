@@ -1,6 +1,6 @@
 # Pilot one Go issue
 
-Start with a public Go CLI or library whose maintainer welcomes AI-assisted changes, can reproduce a small bug and has working tests. Pair one maintainer with one Linux amd64 contributor. Agree on the issue, allowed changes, usage limits and what the maintainer wants to review. Use [the local demo](../README.md#try-it-locally) first.
+Start with a public Go CLI or library with working tests and a reproducible bug. Confirm that the maintainer explicitly allows agents to open Draft PRs from contributor forks. Some projects allow AI assistance but require a human to review the change before submission. Skip those projects for this workflow. Pair one maintainer with one Linux amd64 contributor. Agree on the issue, allowed changes, usage limits and what the maintainer wants to review. Use [the local demo](../README.md#try-it-locally) first.
 
 ## Maintainer setup
 

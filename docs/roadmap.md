@@ -10,7 +10,7 @@ The [Linux amd64 MVP](https://github.com/Lephiziel/altruforge/issues/19) is impl
 
 | Window | Work | Evidence for the decision |
 | --- | --- | --- |
-| Before the first run | Try the [local demo](../README.md#try-it-locally). Review the Linux [publication procedure](release-readiness.md#release-contents-and-publication-procedure) separately. | A tester can explain which changes and checks the maintainer controls. Record the first point of confusion. |
+| Before the first run | Try the [local demo](../README.md#try-it-locally). Review the Linux [publication procedure](release-readiness.md#release-contents-and-publication-procedure) separately. | A tester can explain which changes and checks the maintainer controls. Record the first point of confusion. Inspect [the pilot PR description](https://github.com/Lephiziel/altruforge/issues/85) with a reviewer. |
 | Weeks 1–2 | Walk through [one small issue](pilot.md) with one maintainer and one contributor. Observe setup before adding features. | Record setup time, who needed help, first blocker and the maintainer's disposition. |
 | Weeks 3–4 | Expand to three independent projects, one issue at a time per project. Admit at most ten distinct issues across the cohort. | Keep every outcome, including no work, failed checks and unpublished changes. Record preparation, review and repair minutes. |
 | Weeks 5–6 | Close enrollment and follow each project's first outcome for 14 days. | Report reviewable drafts, merges, repeat issues, missing observations and why maintainers stopped. |
