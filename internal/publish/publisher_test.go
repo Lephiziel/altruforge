@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Lephiziel/altruforge/internal/store"
 )
@@ -81,6 +82,7 @@ type testForge struct {
 	pr                     *PullRequest
 	pushes, creates, finds int
 	loseResponse           bool
+	body                   string
 }
 
 func (f *testForge) Find(context.Context, Evidence) (PullRequest, bool, error) {
@@ -101,10 +103,11 @@ func (f *testForge) PushResult(_ context.Context, _ Evidence, branch string) err
 	f.pushes++
 	return nil
 }
-func (f *testForge) CreateDraft(context.Context, Evidence, string, string) (PullRequest, error) {
+func (f *testForge) CreateDraft(_ context.Context, _ Evidence, _, body string) (PullRequest, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.creates++
+	f.body = body
 	pr := PullRequest{Number: 8, URL: "https://github.com/owner/repo/pull/8", Draft: true, HeadSHA: testResult, Checks: "pending"}
 	f.pr = &pr
 	if f.loseResponse {
@@ -142,7 +145,7 @@ func fixture(t *testing.T, state store.State) (Publisher, *testJournal, *testAut
 		ActorLogin: "contributor", Repository: "owner/repo", Fork: "contributor/repo",
 		Workspace: "/tmp/workspace", BaseSHA: testBase, BaseRef: "main", PolicyDigest: testPolicy,
 		ResultSHA: testResult, ResultTreeDigest: testTree, Checks: []Check{{ID: "tests", Required: true, ExitCode: &exit, Passed: true}},
-		Title: "Fix issue", Scope: "Changes parser", Summary: "Implemented parser fix",
+		Title: "Fix issue", Scope: `{"task_id":"github:owner/repo#42","issue_number":42,"acceptance_criteria":["Parser handles the pilot input.","Preserve the exact result."],"candidate_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","body":"private issue body","labels":["internal"],"selection_reason":"ranked first"}`, Summary: "Implemented parser fix",
 	}
 	return Publisher{Journal: j, Authority: a, Forge: f}, j, a, f, e
 }
@@ -269,14 +272,154 @@ func TestPublishRejectsChangedVerificationMetadata(t *testing.T) {
 
 func TestDraftDescriptionRendersObservedExitCodeValue(t *testing.T) {
 	_, _, _, _, e := fixture(t, store.Paused)
-	body, err := description(e)
+	body, err := RenderDescription(e)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(body, "exit_code=0") || strings.Contains(body, "exit_code=0x") ||
 		!strings.Contains(body, "AI assistance") || !strings.Contains(body, e.ResultSHA) ||
-		!strings.Contains(body, e.ResultTreeDigest) || !strings.Contains(body, e.PolicyDigest) {
+		!strings.Contains(body, e.ResultTreeDigest) || !strings.Contains(body, e.PolicyDigest) ||
+		!strings.Contains(body, "https://github.com/owner/repo/issues/42") ||
+		!strings.Contains(body, "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc") ||
+		strings.Contains(body, "private issue body") || strings.Contains(body, "selection_reason") ||
+		strings.Contains(body, `"labels"`) {
 		t.Fatalf("Draft description omitted or misrendered publication evidence:\n%s", body)
+	}
+}
+
+func TestDraftDescriptionExpectedMarkdown(t *testing.T) {
+	_, _, _, _, e := fixture(t, store.Paused)
+	body, err := RenderDescription(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `<!-- altruforge-run:` + testRun + ` -->
+<!-- altruforge-task:` + testTask + ` -->
+
+## Task
+[github:owner/repo#42](https://github.com/owner/repo/issues/42)
+
+## Result
+Implemented parser fix
+
+## Scope
+### Acceptance criteria
+1. Parser handles the pilot input.
+2. Preserve the exact result.
+
+
+Issue snapshot digest: ` + "`sha256:" + strings.Repeat("c", 64) + "`" + `
+
+## Checks
+- Check ID: tests; passed=true, exit_code=0, timed_out=false (required=true)
+
+## Limitations
+- Upstream CI and human review have not yet been observed.
+
+## Provenance
+- AI assistance: this change was prepared with AI assistance; no provider endorsement is implied.
+- Base commit: ` + testBase + `
+- Immutable result commit: ` + testResult + `
+- Result tree digest: ` + testTree + `
+- Policy digest: ` + testPolicy + `
+- Run: ` + testRun + `
+- This PR is a draft; auto-merge is not enabled.
+`
+	if body != want {
+		t.Fatalf("Draft description differs from expected Markdown fixture:\n--- got ---\n%s\n--- want ---\n%s", body, want)
+	}
+}
+
+func TestPublishSendsRenderedDescriptionToFakeForge(t *testing.T) {
+	p, _, _, forge, e := fixture(t, store.Paused)
+	want, err := RenderDescription(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.Publish(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+	if forge.body != want {
+		t.Fatalf("fake publisher received unexpected description:\n%s", forge.body)
+	}
+}
+
+func TestDraftDescriptionEscapesUntrustedCriteriaAndBoundsOmissions(t *testing.T) {
+	_, _, _, _, e := fixture(t, store.Paused)
+	var scope map[string]any
+	if err := json.Unmarshal([]byte(e.Scope), &scope); err != nil {
+		t.Fatal(err)
+	}
+	criteria := []string{"Café ✅\nsecond line\x00 <script>alert(1)</script> [click](https://evil.example)"}
+	for range 15 {
+		criteria = append(criteria, strings.Repeat("oversized 🧪 ", 55))
+	}
+	scope["acceptance_criteria"] = criteria
+	encoded, err := json.Marshal(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Scope = string(encoded)
+	body, err := RenderDescription(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"<script>", "[click]", "\x00"} {
+		if strings.Contains(body, forbidden) {
+			t.Errorf("untrusted issue text was active or unnormalized (%q):\n%s", forbidden, body)
+		}
+	}
+	if !strings.Contains(body, "Café ✅") || !strings.Contains(body, "second line") ||
+		!strings.Contains(body, "Omitted ") || !strings.Contains(body, "acceptance criteria to keep this description compact") ||
+		!strings.Contains(body, "https://github.com/owner/repo/issues/42") {
+		t.Fatalf("Unicode, multiline, or omission disclosure missing:\n%s", body)
+	}
+	if utf8.RuneCountInString(body) > maxDescriptionRunes {
+		t.Fatalf("description exceeds %d runes", maxDescriptionRunes)
+	}
+}
+
+func TestDraftDescriptionBoundsOversizedCompleteEvidence(t *testing.T) {
+	_, _, _, _, e := fixture(t, store.Paused)
+	e.Summary = strings.Repeat("summary 🧪 ", 10000)
+	e.Checks = make([]Check, 100)
+	for i := range e.Checks {
+		e.Checks[i] = Check{ID: strings.Repeat("#", 256), Required: true, Passed: false, TimedOut: i%2 == 0}
+	}
+	e.Limitations = make([]string, 50)
+	for i := range e.Limitations {
+		e.Limitations[i] = strings.Repeat("limitation <unsafe> ", 100)
+	}
+	body, err := RenderDescription(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := utf8.RuneCountInString(body); got > maxDescriptionRunes {
+		t.Fatalf("description has %d runes; maximum is %d", got, maxDescriptionRunes)
+	}
+	if !strings.Contains(body, "passed=false") || !strings.Contains(body, "timed_out=true") ||
+		!strings.Contains(body, strings.Repeat("\\#", 256)) {
+		t.Fatal("bounded rendering lost full check identities or failures")
+	}
+}
+
+func TestDraftDescriptionPreservesDistinctLongCheckIDs(t *testing.T) {
+	_, _, _, _, e := fixture(t, store.Paused)
+	prefix := strings.Repeat("a", 24)
+	first, second := prefix+"-first-long-check", prefix+"-second-long-check"
+	e.Checks = []Check{
+		{ID: first, Required: true, Passed: true},
+		{ID: second, Required: true, Passed: false},
+	}
+	body, err := RenderDescription(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body, "Check ID: "+first) || !strings.Contains(body, "Check ID: "+second) {
+		t.Fatalf("full distinct check IDs were not preserved:\n%s", body)
+	}
+	if !strings.Contains(body, "passed=true") || !strings.Contains(body, "passed=false") {
+		t.Fatalf("check outcomes were lost:\n%s", body)
 	}
 }
 

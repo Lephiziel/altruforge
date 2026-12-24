@@ -11,7 +11,10 @@ import (
 	"github.com/Lephiziel/altruforge/internal/agent/codex"
 	"github.com/Lephiziel/altruforge/internal/coordinator"
 	"github.com/Lephiziel/altruforge/internal/orchestrator"
+	"github.com/Lephiziel/altruforge/internal/publish"
+	"github.com/Lephiziel/altruforge/internal/store"
 	"github.com/Lephiziel/altruforge/internal/task"
+	"github.com/Lephiziel/altruforge/internal/verify"
 )
 
 func TestCandidateDigestBindsImmutableIssueContent(t *testing.T) {
@@ -31,6 +34,91 @@ func TestCandidateDigestBindsImmutableIssueContent(t *testing.T) {
 		t.Fatal("candidate digest did not bind extracted acceptance criteria")
 	}
 }
+
+func TestPublicationEvidenceRendersPilotShapedPRDescription(t *testing.T) {
+	runID := "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	taskID := "github:owner/repo#8"
+	base := strings.Repeat("1", 40)
+	result := strings.Repeat("2", 40)
+	policy := "sha256:" + strings.Repeat("a", 64)
+	tree := "sha256:" + strings.Repeat("b", 64)
+	issueDigest := strings.Repeat("c", 64)
+	scope := selectedScope{
+		TaskID: taskID, IssueNumber: 8, Title: "Pilot acceptance quality",
+		Body:   "This private body is retained locally, not copied into the PR.",
+		Labels: []string{"agent-ready", "internal-label"},
+		Criteria: []string{
+			"Add pilot-shaped acceptance evidence.\nKeep the review readable.",
+			"Preserve immutable commit identity.",
+		},
+		CandidateSHA256: issueDigest, Reason: "internal ranking metadata",
+	}
+	lease, err := json.Marshal(coordinator.Lease{
+		LeaseID: "lease_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Generation: 3,
+		Holder:  coordinator.Holder{GitHubUserID: 7, GitHubLogin: "contributor"},
+		BaseSHA: base, BaseRef: "main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := json.Marshal(preparedRuntimeData{
+		Repository: "owner/repo", Fork: "contributor/repo", Scope: scope,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	verification, err := json.Marshal(verify.Result{
+		CandidateSHA: result, CandidateTreeDigest: tree, PolicySHA: policy,
+		Review: verify.ReviewResult{Summary: "Pilot-shaped result is ready for human review."},
+		Checks: []verify.CheckResult{{ID: "go-test", Required: true, ExitCode: intPointer(0), Passed: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence, err := publicationEvidence(orchestrator.Outcome{
+		Run:          store.Run{ID: runID},
+		Selection:    orchestrator.Selection{TaskID: taskID, Lease: lease},
+		Prepared:     orchestrator.Prepared{Workspace: "/tmp/pilot", Policy: policy, Data: prepared},
+		Verification: orchestrator.Verification{Passed: true, Data: verification},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var preserved selectedScope
+	if err = json.Unmarshal([]byte(evidence.Scope), &preserved); err != nil {
+		t.Fatal(err)
+	}
+	if preserved.Body != scope.Body || strings.Join(preserved.Labels, ",") != strings.Join(scope.Labels, ",") ||
+		preserved.Reason != scope.Reason || preserved.CandidateSHA256 != issueDigest {
+		t.Fatal("publication evidence did not preserve the complete selected issue snapshot locally")
+	}
+	body, err := publish.RenderDescription(evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"[github:owner/repo#8](https://github.com/owner/repo/issues/8)",
+		"Pilot-shaped result is ready for human review.",
+		"1. Add pilot-shaped acceptance evidence.",
+		"> Keep the review readable.",
+		"2. Preserve immutable commit identity.",
+		"Issue snapshot digest: `sha256:" + issueDigest + "`",
+		"Base commit: " + base, "Immutable result commit: " + result,
+		"Result tree digest: " + tree, "Policy digest: " + policy,
+		"Run: " + runID, "AI assistance:",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("rendered PR description omitted %q:\n%s", want, body)
+		}
+	}
+	for _, forbidden := range []string{"This private body", "internal-label", "internal ranking metadata"} {
+		if strings.Contains(body, forbidden) {
+			t.Errorf("private issue selection data leaked (%q):\n%s", forbidden, body)
+		}
+	}
+}
+
+func intPointer(value int) *int { return &value }
 
 func TestReviewTaskIncludesIssueBodyAndAcceptanceCriteria(t *testing.T) {
 	scope := selectedScope{
