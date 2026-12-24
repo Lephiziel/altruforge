@@ -167,7 +167,8 @@ func (r *strictReadOnlyRunner) Run(_ context.Context, executable string, args ..
 	}
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "-X") || arg == "--method" || strings.HasPrefix(arg, "--method=") ||
-			arg == "-f" || strings.HasPrefix(arg, "-f=") || arg == "--field" || arg == "--raw-field" || arg == "--input" {
+			strings.HasPrefix(arg, "-f") || strings.HasPrefix(arg, "--field") ||
+			strings.HasPrefix(arg, "--raw-field") || strings.HasPrefix(arg, "--input") {
 			return nil, fmt.Errorf("strict preview transport rejected method override")
 		}
 	}
