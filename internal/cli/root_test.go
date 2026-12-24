@@ -132,6 +132,53 @@ func TestInitCreatesDisabledManifestWithoutOverwriting(t *testing.T) {
 	}
 }
 
+func TestInitDetectIsReadOnlyAndExplicitGenerationIsDisabledAndPinned(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/demo\ngo 1.24\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err = Execute([]string{"init", "--path", dir, "--detect"}, &out, io.Discard); err != nil {
+		t.Fatalf("detect: %v: %s", err, out.String())
+	}
+	after, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) != len(after) || len(after) != 1 || after[0].Name() != "go.mod" {
+		t.Fatalf("inspection changed filesystem: before=%v after=%v", before, after)
+	}
+	if !strings.Contains(out.String(), "go.mod") || !strings.Contains(out.String(), "Approved check commands") {
+		t.Fatalf("proposal lacks evidence/unresolved choices: %s", out.String())
+	}
+	if err = Execute([]string{"init", "--path", dir, "--repository", "owner/repo", "--default-branch", "main", "--detect", "--write", "--coordinator"}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	manifestPath := filepath.Join(dir, ".altruforge", "project.yaml")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	workflow, err := os.ReadFile(filepath.Join(dir, ".github", "workflows", "altruforge-coordinator.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, "enabled: false") || !strings.Contains(string(workflow), "81960bd1c403f2d1df2805f0cf14b347df0fdabe") {
+		t.Fatalf("generated config enabled or lost reviewed pin: %s", text)
+	}
+	if err = Execute([]string{"validate", "--path", dir}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("generated config failed CLI validation: %v", err)
+	}
+	if err = Execute([]string{"init", "--path", dir, "--repository", "owner/repo", "--default-branch", "main", "--detect", "--write", "--coordinator"}, io.Discard, io.Discard); err == nil {
+		t.Fatal("repeat generation should refuse existing files")
+	}
+}
+
 func TestInitCoordinatorUsesSameImmutablePinAndPreservesFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "project with spaces 日本語")
 	if err := os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0700); err != nil {
