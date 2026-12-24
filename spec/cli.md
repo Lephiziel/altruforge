@@ -41,8 +41,8 @@ A materially ambiguous task is skipped or blocked according to policy. The tool 
 
 JSON mode sends versioned structured output/events to stdout and human diagnostics to stderr. It must be usable without a TTY.
 
-`preview` human output lists the inspected coordinator revision and server
-time, enabled state, permitted paths, selection strategy, project budgets,
+`preview` human output lists the inspected base and coordinator revisions and
+server time, enabled state, path grants and denials, selection strategy, project budgets,
 required checks, remaining lease/PR capacity, eligible issue numbers and
 exclusion counts. For example:
 
@@ -54,7 +54,8 @@ Server time: 2026-12-24T12:00:00Z
 Enabled: true
 Selection: oldest_first
 Permitted paths: internal/**
-Budgets: active leases 2, open PRs 1
+Denied paths: .github/**
+Budgets: active leases 2, open PRs 3, run duration 1800 seconds, attempts 2
 Remaining capacity: 1 active lease, 2 open-PR slots
 Required checks: [unit]
 Eligible issues: [42 47]
@@ -73,7 +74,15 @@ shape is:
   "coordinator_revision": "89abcdef0123456789abcdef0123456789abcdef",
   "server_time": "2026-12-24T12:00:00Z",
   "enabled": true,
+  "permitted_paths": ["internal/**"],
+  "denied_paths": [".github/**"],
   "selection_strategy": "oldest_first",
+  "budgets": {
+    "max_active_leases": 2,
+    "max_open_pull_requests": 3,
+    "max_duration_seconds": 1800,
+    "max_attempts": 2
+  },
   "eligible_issues": [42, 47],
   "excluded": {"labels": 3, "reserved": 1},
   "remaining_capacity": {"active_leases": 1, "open_pull_requests": 2, "available_slots": 1},

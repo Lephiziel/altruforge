@@ -146,6 +146,7 @@ func TestPreviewReadFailuresAreRedactedAndDistinct(t *testing.T) {
 	}{
 		{source: "issues", err: "GitHub API returned HTTP 403 with secret-body", code: 4, want: "read access"},
 		{source: "issues", err: "pagination exceeded the maximum", code: 5, want: "pagination was incomplete"},
+		{source: "project policy", err: "GitHub API returned HTTP 404", code: 2, want: "policy or declared instruction"},
 		{source: "coordinator", err: "invalid lease state token=secret", code: 5, want: "malformed"},
 	} {
 		err := classifyPreviewReadError(test.source, errors.New(test.err))
@@ -165,7 +166,8 @@ func (r *strictReadOnlyRunner) Run(_ context.Context, executable string, args ..
 		return nil, fmt.Errorf("strict preview transport rejected command %q %q", executable, strings.Join(args, " "))
 	}
 	for _, arg := range args {
-		if arg == "-X" || arg == "--method" || strings.HasPrefix(arg, "--method=") {
+		if strings.HasPrefix(arg, "-X") || arg == "--method" || strings.HasPrefix(arg, "--method=") ||
+			arg == "-f" || strings.HasPrefix(arg, "-f=") || arg == "--field" || arg == "--raw-field" || arg == "--input" {
 			return nil, fmt.Errorf("strict preview transport rejected method override")
 		}
 	}
