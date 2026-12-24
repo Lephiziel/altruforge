@@ -349,7 +349,9 @@ func sameLocalPaths(a, b []string) bool {
 }
 
 func overlayCandidateFile(sourceRoot, targetRoot, path string) error {
-	if filepath.IsAbs(path) || path == "" || filepath.Clean(filepath.FromSlash(path)) != filepath.FromSlash(path) ||
+	nativePath := filepath.FromSlash(path)
+	if path == "" || filepath.IsAbs(nativePath) || filepath.VolumeName(nativePath) != "" ||
+		filepath.Clean(nativePath) != nativePath ||
 		path == ".." || strings.HasPrefix(path, "../") {
 		return fmt.Errorf("candidate path is unsafe: %q", path)
 	}
