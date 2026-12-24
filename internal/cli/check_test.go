@@ -277,6 +277,34 @@ func TestExecuteLocalChecksStopsAfterCandidateMutation(t *testing.T) {
 	}
 }
 
+func TestLocalTreeDigestChangesWhenSymlinkBecomesRegularFile(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "candidate")
+	if err := os.Symlink("payload", path); err != nil {
+		t.Skipf("symlinks unavailable on this host: %v", err)
+	}
+	symlinkDigest, err := localTreeDigest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("payload"), 0777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0777); err != nil {
+		t.Fatal(err)
+	}
+	regularDigest, err := localTreeDigest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if symlinkDigest == regularDigest {
+		t.Fatalf("digest did not change across file-type replacement: %s", symlinkDigest)
+	}
+}
+
 func TestVerifyCheckoutUnchangedDetectsNewTrackedChange(t *testing.T) {
 	root := t.TempDir()
 	run := func(args ...string) {

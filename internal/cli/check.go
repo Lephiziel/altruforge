@@ -543,7 +543,9 @@ func localTreeDigest(root string) (string, error) {
 			return "", statErr
 		}
 		var data []byte
+		fileType := "regular"
 		if info.Mode()&os.ModeSymlink != 0 {
+			fileType = "symlink"
 			target, linkErr := os.Readlink(full)
 			if linkErr != nil {
 				return "", linkErr
@@ -556,7 +558,7 @@ func localTreeDigest(root string) (string, error) {
 		if readErr != nil {
 			return "", readErr
 		}
-		_, _ = io.WriteString(h, fmt.Sprintf("%d\x00%s\x00%o\x00%d\x00", len(path), path, info.Mode().Perm(), len(data)))
+		_, _ = io.WriteString(h, fmt.Sprintf("%d\x00%s\x00%s\x00%o\x00%d\x00", len(path), path, fileType, info.Mode().Perm(), len(data)))
 		_, _ = h.Write(data)
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
