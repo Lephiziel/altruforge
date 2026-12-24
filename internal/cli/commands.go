@@ -21,6 +21,7 @@ import (
 	"github.com/Lephiziel/altruforge/internal/agent/codex"
 	"github.com/Lephiziel/altruforge/internal/executor"
 	"github.com/Lephiziel/altruforge/internal/manifest"
+	"github.com/Lephiziel/altruforge/internal/onboarding"
 	"github.com/Lephiziel/altruforge/internal/store"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
@@ -190,91 +191,157 @@ func statusDetail(err error, success, failure string) string {
 
 func newInitCommand() *cobra.Command {
 	var path, repository, defaultBranch string
-	var coordinator bool
+	var coordinator, detect, writeDetected, jsonMode bool
 	cmd := &cobra.Command{Use: "init", Short: "Create a disabled project manifest and local instructions", Args: cobra.NoArgs}
 	cmd.Flags().StringVar(&path, "path", ".", "Project directory")
 	cmd.Flags().StringVar(&repository, "repository", "", "Target repository as owner/name (defaults to local origin)")
 	cmd.Flags().StringVar(&defaultBranch, "default-branch", "", "Target repository default branch (defaults to local origin/HEAD)")
 	cmd.Flags().BoolVar(&coordinator, "coordinator", false, "Also create the pinned GitHub lease-coordinator caller workflow")
+	cmd.Flags().BoolVar(&detect, "detect", false, "Inspect allowlisted repository metadata and propose settings")
+	cmd.Flags().BoolVar(&writeDetected, "write", false, "Write the disabled configuration after detection (requires --detect)")
+	cmd.Flags().BoolVar(&jsonMode, "json", false, "Write structured JSON")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		// Reject unsupported output/generation combinations before inspecting the
+		// project or creating directories. Plain init remains human-output only.
+		if writeDetected && !detect {
+			return exitError{code: 2, err: errors.New("--write requires --detect")}
+		}
+		if jsonMode && !detect {
+			return exitError{code: 2, err: errors.New("--json is supported only with --detect")}
+		}
+		if writeDetected && jsonMode {
+			return exitError{code: 2, err: errors.New("--json cannot be combined with --write")}
+		}
+		if detect && coordinator && !writeDetected {
+			return exitError{code: 2, err: errors.New("--coordinator with --detect requires --write")}
+		}
 		root, err := filepath.Abs(path)
 		if err != nil {
 			return err
 		}
-		if repository == "" {
-			repository, err = localRepository(root)
-			if err != nil {
-				return exitError{code: 2, err: fmt.Errorf("cannot determine target repository: %w (pass --repository owner/name)", err)}
+		if detect {
+			proposal, detectErr := onboarding.Detect(root)
+			if detectErr != nil {
+				return exitError{code: 2, err: fmt.Errorf("inspect repository: %w", detectErr)}
 			}
-		}
-		if !repositoryPattern.MatchString(repository) {
-			return exitError{code: 2, err: errors.New("invalid repository: expected owner/name")}
-		}
-		if defaultBranch == "" {
-			defaultBranch, err = localDefaultBranch(root)
-			if err != nil {
-				return exitError{code: 2, err: fmt.Errorf("cannot determine target default branch: %w (pass --default-branch)", err)}
+			if jsonMode {
+				if err = output(cmd, true, proposal, ""); err != nil {
+					return err
+				}
+			} else if err = printProposal(cmd, proposal); err != nil {
+				return err
 			}
+			if !writeDetected {
+				return nil
+			}
+			return createInitFiles(root, repository, defaultBranch, coordinator, cmd)
 		}
-		if !validGitBranchName(defaultBranch) {
-			return exitError{code: 2, err: errors.New("invalid default branch: expected a valid Git branch name")}
+		return createInitFiles(root, repository, defaultBranch, coordinator, cmd)
+	}
+	return cmd
+}
+
+func printProposal(cmd *cobra.Command, proposal onboarding.Proposal) error {
+	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Detected layout: %s (%s confidence)\n", proposal.Stack, proposal.Confidence); err != nil {
+		return err
+	}
+	for _, item := range proposal.Evidence {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Evidence: %s — %s\n", item.Path, item.Detail); err != nil {
+			return err
 		}
-		dir := filepath.Join(root, ".altruforge")
-		if err = os.MkdirAll(dir, 0700); err != nil {
-			return fmt.Errorf("create project configuration directory: %w", err)
+	}
+	for _, item := range proposal.Suggested {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Suggestion: %s\n", item); err != nil {
+			return err
 		}
-		manifestPath := filepath.Join(dir, "project.yaml")
-		instructions := filepath.Join(dir, "instructions.md")
-		targets := []struct {
+	}
+	for _, item := range proposal.Unresolved {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Review required: %s\n", item); err != nil {
+			return err
+		}
+	}
+	for _, item := range proposal.Untrusted {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Untrusted (not read/executed): %s\n", item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func createInitFiles(root, repository, defaultBranch string, coordinator bool, cmd *cobra.Command) error {
+	var err error
+	if repository == "" {
+		repository, err = localRepository(root)
+		if err != nil {
+			return exitError{code: 2, err: fmt.Errorf("cannot determine target repository: %w (pass --repository owner/name)", err)}
+		}
+	}
+	if !repositoryPattern.MatchString(repository) {
+		return exitError{code: 2, err: errors.New("invalid repository: expected owner/name")}
+	}
+	if defaultBranch == "" {
+		defaultBranch, err = localDefaultBranch(root)
+		if err != nil {
+			return exitError{code: 2, err: fmt.Errorf("cannot determine target default branch: %w (pass --default-branch)", err)}
+		}
+	}
+	if !validGitBranchName(defaultBranch) {
+		return exitError{code: 2, err: errors.New("invalid default branch: expected a valid Git branch name")}
+	}
+	dir := filepath.Join(root, ".altruforge")
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		return fmt.Errorf("create project configuration directory: %w", err)
+	}
+	manifestPath := filepath.Join(dir, "project.yaml")
+	instructions := filepath.Join(dir, "instructions.md")
+	targets := []struct {
+		path string
+		data []byte
+	}{
+		{manifestPath, []byte(strings.NewReplacer("{{repository}}", strconv.Quote(repository), "{{default_branch}}", strconv.Quote(defaultBranch)).Replace(disabledManifest))},
+		{instructions, []byte("# Project instructions\n\nAdd project-specific guidance for AI-assisted contributions.\n")},
+	}
+	if coordinator {
+		targets = append(targets, struct {
 			path string
 			data []byte
-		}{
-			{manifestPath, []byte(strings.NewReplacer("{{repository}}", strconv.Quote(repository), "{{default_branch}}", strconv.Quote(defaultBranch)).Replace(disabledManifest))},
-			{instructions, []byte("# Project instructions\n\nAdd project-specific guidance for AI-assisted contributions.\n")},
+		}{filepath.Join(root, ".github", "workflows", "altruforge-coordinator.yml"), []byte(coordinatorCallerWorkflow)})
+	}
+	for _, target := range targets {
+		if _, statErr := os.Lstat(target.path); statErr == nil {
+			return fmt.Errorf("refusing to overwrite existing file %s", target.path)
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return fmt.Errorf("inspect %s: %w", target.path, statErr)
 		}
-		if coordinator {
-			targets = append(targets, struct {
-				path string
-				data []byte
-			}{filepath.Join(root, ".github", "workflows", "altruforge-coordinator.yml"), []byte(coordinatorCallerWorkflow)})
+	}
+	created := make([]string, 0, len(targets))
+	for _, target := range targets {
+		if err = checkSafeParent(root, target.path); err != nil {
+			removeCreatedFiles(created)
+			return fmt.Errorf("onboarding incomplete; cannot write %s: %w", target.path, err)
 		}
-		for _, target := range targets {
-			if _, statErr := os.Lstat(target.path); statErr == nil {
-				return fmt.Errorf("refusing to overwrite existing file %s", target.path)
-			} else if !errors.Is(statErr, os.ErrNotExist) {
-				return fmt.Errorf("inspect %s: %w", target.path, statErr)
-			}
+		if err = os.MkdirAll(filepath.Dir(target.path), 0700); err != nil {
+			removeCreatedFiles(created)
+			return fmt.Errorf("create directory for %s: %w", target.path, err)
 		}
-		created := make([]string, 0, len(targets))
-		for _, target := range targets {
-			if err = checkSafeParent(root, target.path); err != nil {
-				removeCreatedFiles(created)
-				return fmt.Errorf("onboarding incomplete; cannot write %s: %w", target.path, err)
-			}
-			if err = os.MkdirAll(filepath.Dir(target.path), 0700); err != nil {
-				removeCreatedFiles(created)
-				return fmt.Errorf("create directory for %s: %w", target.path, err)
-			}
-			if err = writeExclusive(target.path, target.data, 0600); err != nil {
-				removeCreatedFiles(created)
-				return fmt.Errorf("onboarding incomplete; create %s: %w", target.path, err)
-			}
-			created = append(created, target.path)
+		if err = writeExclusive(target.path, target.data, 0600); err != nil {
+			removeCreatedFiles(created)
+			return fmt.Errorf("onboarding incomplete; create %s: %w", target.path, err)
 		}
-		if _, err = fmt.Fprintf(cmd.OutOrStdout(), "Created disabled manifest: %s\nCreated local instructions: %s\n", manifestPath, instructions); err != nil {
+		created = append(created, target.path)
+	}
+	if _, err = fmt.Fprintf(cmd.OutOrStdout(), "Created disabled manifest: %s\nCreated local instructions: %s\n", manifestPath, instructions); err != nil {
+		removeCreatedFiles(created)
+		return fmt.Errorf("onboarding files were created but success output failed: %w", err)
+	}
+	if coordinator {
+		if _, err = fmt.Fprintf(cmd.OutOrStdout(), "Created pinned coordinator caller: %s\n", targets[2].path); err != nil {
 			removeCreatedFiles(created)
 			return fmt.Errorf("onboarding files were created but success output failed: %w", err)
 		}
-		if coordinator {
-			if _, err = fmt.Fprintf(cmd.OutOrStdout(), "Created pinned coordinator caller: %s\n", targets[2].path); err != nil {
-				removeCreatedFiles(created)
-				return fmt.Errorf("onboarding files were created but success output failed: %w", err)
-			}
-		}
-		_, err = fmt.Fprintln(cmd.OutOrStdout(), "Review the generated policy and integration; the project remains disabled.")
-		return err
 	}
-	return cmd
+	_, err = fmt.Fprintln(cmd.OutOrStdout(), "Review the generated policy and integration; the project remains disabled.")
+	return err
 }
 
 const disabledManifest = `schema_version: '0.1'
