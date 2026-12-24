@@ -2,6 +2,19 @@
 
 `internal/task` implements the MVP-09 selection boundary. It reads GitHub issues and open PR metadata through the user's authenticated `gh` CLI, applies the pinned manifest's eligibility policy, selects only an eligible issue, and asks the authoritative coordinator for a lease before returning work to a caller.
 
+The read-only `preview` command shares `FilterCandidates` with this selector. It
+reports a snapshot of eligible issue numbers and first-match exclusion counts;
+it does not rank, reserve, claim, create a durable run, prepare a workspace, or
+execute project code. A later `run` performs discovery and filtering again,
+then ranks (when configured) and requests its own lease. Preview output is not
+an authorization or a promise of selection.
+
+Preview obtains the public repository base, manifest, and declared instruction
+files through read-only GitHub API calls. `manifest.LoadFiles` validates those
+pinned contents in memory; preview does not clone or create a temporary
+checkout. Disabled policy is displayed as disabled instead of being treated as
+an authorization to run.
+
 ## Eligibility
 
 A candidate must be an open GitHub issue with every configured required label, no configured excluded label, and an explicit `Acceptance Criteria` Markdown heading containing at least one non-empty, non-placeholder list item. Label matching is case-insensitive. Closed issues, issue-shaped PR records, tracked published tasks, tasks with an unresolved coordinator reservation, active leases according to the coordinator's server time, and tasks with an open PR carrying the stable Altruforge run/task markers are excluded.
@@ -13,6 +26,7 @@ The issue body is untrusted data. The selector only extracts the criteria list f
 - `oldest_first` sorts eligible candidates by creation timestamp and then issue number.
 - `agent_ranked` passes no more than 20 already-eligible candidates to the caller-supplied `Ranker`. Its context deadline is capped at 15 seconds, and its result must identify an issue in the bounded set. Missing or invalid rankers fail explicitly; there is no silent fallback to another strategy.
 - A selection call makes at most three lease-claim attempts. A coordinator conflict or a task that became unavailable returns the run to selection and repeats discovery within this same count budget. Other errors fail without starting a second claim with a different request identity.
+- Preview sorts issue numbers with the same creation-time/issue-number order used by deterministic selection. It reports policy strategy but does not invoke `agent_ranked`; the displayed list is not a prediction of the ranker result.
 
 ## Durable handoff
 
