@@ -394,7 +394,7 @@ func checkPR(pr PullRequest, e Evidence) error {
 	return nil
 }
 
-const maxDescriptionRunes = 32000
+const maxDescriptionRunes = 80000
 
 type publicScope struct {
 	TaskID          string   `json:"task_id"`
@@ -424,11 +424,15 @@ func RenderDescription(e Evidence) (string, error) {
 	}
 	var checks strings.Builder
 	for _, c := range e.Checks {
+		checkID, idErr := safeCheckID(c.ID)
+		if idErr != nil {
+			return "", idErr
+		}
 		exitCode := "unobserved"
 		if c.ExitCode != nil {
 			exitCode = fmt.Sprint(*c.ExitCode)
 		}
-		fmt.Fprintf(&checks, "- `%s`: passed=%t, exit_code=%s, timed_out=%t (required=%t)\n", safeCode(c.ID, 24), c.Passed, exitCode, c.TimedOut, c.Required)
+		fmt.Fprintf(&checks, "- Check ID: %s; passed=%t, exit_code=%s, timed_out=%t (required=%t)\n", checkID, c.Passed, exitCode, c.TimedOut, c.Required)
 	}
 	if len(e.Checks) == 0 {
 		return "", errors.New("Draft PR requires check evidence")
@@ -507,15 +511,22 @@ func safeText(value string, limit int) string {
 	return strings.TrimSpace(out.String())
 }
 
-func safeCode(value string, limit int) string {
-	value = strings.ReplaceAll(value, "`", "'")
-	value = strings.Map(func(r rune) rune {
+func safeCheckID(value string) (string, error) {
+	if value == "" || len(value) > 256 || !utf8.ValidString(value) {
+		return "", errors.New("publication check identity is invalid")
+	}
+	var out strings.Builder
+	for _, r := range value {
 		if unicode.IsControl(r) {
-			return ' '
+			return "", errors.New("publication check identity contains a control character")
 		}
-		return r
-	}, value)
-	return truncateRunes(value, limit)
+		switch r {
+		case '\\', '`', '*', '_', '[', ']', '(', ')', '#', '!', '|', '<', '>':
+			out.WriteByte('\\')
+		}
+		out.WriteRune(r)
+	}
+	return out.String(), nil
 }
 
 func renderCriteria(criteria []string, budget int) (string, int) {

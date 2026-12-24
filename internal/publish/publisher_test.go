@@ -311,7 +311,7 @@ Implemented parser fix
 Issue snapshot digest: ` + "`sha256:" + strings.Repeat("c", 64) + "`" + `
 
 ## Checks
-- ` + "`tests`" + `: passed=true, exit_code=0, timed_out=false (required=true)
+- Check ID: tests; passed=true, exit_code=0, timed_out=false (required=true)
 
 ## Limitations
 - Upstream CI and human review have not yet been observed.
@@ -384,7 +384,7 @@ func TestDraftDescriptionBoundsOversizedCompleteEvidence(t *testing.T) {
 	e.Summary = strings.Repeat("summary 🧪 ", 10000)
 	e.Checks = make([]Check, 100)
 	for i := range e.Checks {
-		e.Checks[i] = Check{ID: strings.Repeat("check` ", 100), Required: true, Passed: false, TimedOut: i%2 == 0}
+		e.Checks[i] = Check{ID: strings.Repeat("#", 256), Required: true, Passed: false, TimedOut: i%2 == 0}
 	}
 	e.Limitations = make([]string, 50)
 	for i := range e.Limitations {
@@ -397,8 +397,29 @@ func TestDraftDescriptionBoundsOversizedCompleteEvidence(t *testing.T) {
 	if got := utf8.RuneCountInString(body); got > maxDescriptionRunes {
 		t.Fatalf("description has %d runes; maximum is %d", got, maxDescriptionRunes)
 	}
-	if !strings.Contains(body, "passed=false") || !strings.Contains(body, "timed_out=true") {
-		t.Fatal("bounded rendering lost check failures")
+	if !strings.Contains(body, "passed=false") || !strings.Contains(body, "timed_out=true") ||
+		!strings.Contains(body, strings.Repeat("\\#", 256)) {
+		t.Fatal("bounded rendering lost full check identities or failures")
+	}
+}
+
+func TestDraftDescriptionPreservesDistinctLongCheckIDs(t *testing.T) {
+	_, _, _, _, e := fixture(t, store.Paused)
+	prefix := strings.Repeat("a", 24)
+	first, second := prefix+"-first-long-check", prefix+"-second-long-check"
+	e.Checks = []Check{
+		{ID: first, Required: true, Passed: true},
+		{ID: second, Required: true, Passed: false},
+	}
+	body, err := RenderDescription(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body, "Check ID: "+first) || !strings.Contains(body, "Check ID: "+second) {
+		t.Fatalf("full distinct check IDs were not preserved:\n%s", body)
+	}
+	if !strings.Contains(body, "passed=true") || !strings.Contains(body, "passed=false") {
+		t.Fatalf("check outcomes were lost:\n%s", body)
 	}
 }
 
