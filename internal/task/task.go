@@ -151,6 +151,69 @@ type Result struct {
 	Reason    string
 }
 
+// EligibilitySummary is the deterministic, policy-only result shared by run
+// selection and read-only previews. Counts are categorized by the first
+// matching exclusion so they are stable and add up to the inspected issues.
+type EligibilitySummary struct {
+	Candidates []Candidate    `json:"candidates"`
+	Excluded   map[string]int `json:"excluded"`
+	Inspected  int            `json:"inspected"`
+}
+
+// FilterCandidates applies the same deterministic eligibility rules to a
+// frozen issue/coordinator snapshot. It performs no I/O and never ranks.
+func FilterCandidates(repository string, issues []Candidate, openPRTasks map[string]bool, state coordinator.State, serverNow time.Time, policy manifest.Manifest) (EligibilitySummary, error) {
+	if !repositoryPattern.MatchString(repository) {
+		return EligibilitySummary{}, errors.New("repository must be owner/name")
+	}
+	result := EligibilitySummary{Inspected: len(issues), Excluded: map[string]int{}}
+	publishedTasks := make(map[string]bool, len(state.Published))
+	for _, pull := range state.Published {
+		publishedTasks[pull.TaskID] = true
+	}
+	for _, issue := range issues {
+		if issue.Number < 1 || len(issue.Title) > 1024 || len(issue.Body) > 1<<20 || len(issue.Labels) > 100 {
+			return EligibilitySummary{}, fmt.Errorf("GitHub issue source returned invalid or oversized issue #%d", issue.Number)
+		}
+		exclusion := ""
+		switch {
+		case issue.State != "open":
+			exclusion = "not_open"
+		case !matchesLabels(issue.Labels, policy.Tasks.RequiredLabels, policy.Tasks.ExcludedLabels):
+			exclusion = "labels"
+		default:
+			issue.Criteria = ActionableCriteria(issue.Body)
+			if len(issue.Criteria) == 0 {
+				exclusion = "missing_acceptance_criteria"
+			} else {
+				taskID := issue.TaskID(repository)
+				switch {
+				case openPRTasks[taskID]:
+					exclusion = "open_pull_request"
+				case publishedTasks[taskID]:
+					exclusion = "published"
+				case state.Reservations[taskID].TaskID != "":
+					exclusion = "reserved"
+				case state.Leases[taskID].TaskID != "" && state.Leases[taskID].ExpiresAt.After(serverNow):
+					exclusion = "leased"
+				}
+			}
+		}
+		if exclusion != "" {
+			result.Excluded[exclusion]++
+			continue
+		}
+		result.Candidates = append(result.Candidates, issue)
+	}
+	sort.Slice(result.Candidates, func(i, j int) bool {
+		if result.Candidates[i].Created.Equal(result.Candidates[j].Created) {
+			return result.Candidates[i].Number < result.Candidates[j].Number
+		}
+		return result.Candidates[i].Created.Before(result.Candidates[j].Created)
+	})
+	return result, nil
+}
+
 // ActionableCriteria requires an explicit Acceptance Criteria heading and at
 // least one non-placeholder list item. Other issue prose is never interpreted
 // as authority or used to expand the project policy.
@@ -444,44 +507,11 @@ func (s *Selector) eligible(ctx context.Context, req Request) ([]Candidate, erro
 	if err != nil {
 		return nil, fmt.Errorf("read authoritative lease state: %w", err)
 	}
-	publishedTasks := make(map[string]bool, len(state.Published))
-	for _, pull := range state.Published {
-		publishedTasks[pull.TaskID] = true
+	summary, err := FilterCandidates(req.Repository, issues, openPRTasks, state, now, req.Policy)
+	if err != nil {
+		return nil, err
 	}
-	var eligible []Candidate
-	for _, issue := range issues {
-		if issue.Number < 1 || len(issue.Title) > 1024 || len(issue.Body) > 1<<20 || len(issue.Labels) > 100 {
-			return nil, fmt.Errorf("GitHub issue source returned invalid or oversized issue #%d", issue.Number)
-		}
-		if issue.State != "open" || !matchesLabels(issue.Labels, req.Policy.Tasks.RequiredLabels, req.Policy.Tasks.ExcludedLabels) {
-			continue
-		}
-		issue.Criteria = ActionableCriteria(issue.Body)
-		if len(issue.Criteria) == 0 {
-			continue
-		}
-		taskID := issue.TaskID(req.Repository)
-		if openPRTasks[taskID] {
-			continue
-		}
-		if publishedTasks[taskID] {
-			continue
-		}
-		if _, exists := state.Reservations[taskID]; exists {
-			continue
-		}
-		if lease, exists := state.Leases[taskID]; exists && lease.ExpiresAt.After(now) {
-			continue
-		}
-		eligible = append(eligible, issue)
-	}
-	sort.Slice(eligible, func(i, j int) bool {
-		if eligible[i].Created.Equal(eligible[j].Created) {
-			return eligible[i].Number < eligible[j].Number
-		}
-		return eligible[i].Created.Before(eligible[j].Created)
-	})
-	return eligible, nil
+	return summary.Candidates, nil
 }
 
 func (s *Selector) selectCandidate(ctx context.Context, eligible []Candidate, strategy, repository string) (Candidate, string, error) {

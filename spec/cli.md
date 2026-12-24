@@ -17,6 +17,7 @@ an explanation and must not imply that work was performed.
 | `altruforge projects list [--json]` | Implemented: list locally selected projects |
 | `altruforge projects remove <owner/repo>` | Implemented: remove a local selection without altering upstream |
 | `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Implemented and covered by process fixtures and a recorded Linux live handoff: preflights dependencies, selects/leases a permitted task, prepares a pinned workspace, runs Codex and isolated checks, then attempts idempotent Draft PR handoff |
+| `altruforge preview <owner/repo> [--json]` | Implemented: read-only policy, issue, open-PR-marker and coordinator snapshot; displays eligibility and capacity without ranking, claiming, creating a run, preparing a workspace or executing project code |
 | `altruforge status [run-id] [--json]` | Implemented: read local durable run state and persisted Draft PR handoff metadata |
 | `altruforge resume <run-id> [--json]` | Implemented and covered by process recovery fixtures: revalidates the saved run and resumes only a paused run |
 | `altruforge stop <run-id> [--json]` | Implemented and covered by process termination fixtures: requests cancellation from a live owner and waits for its lock release; a paused publication remains resumable for ambiguous-effect reconciliation |
@@ -39,6 +40,52 @@ A materially ambiguous task is skipped or blocked according to policy. The tool 
 ## Output and exit codes
 
 JSON mode sends versioned structured output/events to stdout and human diagnostics to stderr. It must be usable without a TTY.
+
+`preview` human output lists the inspected coordinator revision and server
+time, enabled state, permitted paths, selection strategy, project budgets,
+required checks, remaining lease/PR capacity, eligible issue numbers and
+exclusion counts. For example:
+
+```text
+Preview: octo/project
+Base revision: 0123456789abcdef0123456789abcdef01234567
+Coordinator revision: 89abcdef0123456789abcdef0123456789abcdef
+Server time: 2026-12-24T12:00:00Z
+Enabled: true
+Selection: oldest_first
+Permitted paths: internal/**
+Budgets: active leases 2, open PRs 1
+Remaining capacity: 1 active lease, 2 open-PR slots
+Required checks: [unit]
+Eligible issues: [42 47]
+Excluded: labels=3, reserved=1
+Eligible issues are a snapshot; a later run revalidates before claiming.
+```
+
+With `--json`, the same result is a schema-versioned object. A representative
+shape is:
+
+```json
+{
+  "schema_version": "0.1",
+  "repository": "octo/project",
+  "base_revision": "0123456789abcdef0123456789abcdef01234567",
+  "coordinator_revision": "89abcdef0123456789abcdef0123456789abcdef",
+  "server_time": "2026-12-24T12:00:00Z",
+  "enabled": true,
+  "selection_strategy": "oldest_first",
+  "eligible_issues": [42, 47],
+  "excluded": {"labels": 3, "reserved": 1},
+  "remaining_capacity": {"active_leases": 1, "open_pull_requests": 2, "available_slots": 1},
+  "reason": "Eligible issues are a snapshot; a later run revalidates before claiming."
+}
+```
+
+Preview never includes issue bodies or credentials. Empty, disabled and full
+queues include an actionable reason. Exit code 0 means the snapshot was read
+successfully, including when there are no eligible issues. Exit 2 means invalid
+arguments or policy; exit 4 means required read access is unavailable; exit 5
+means the snapshot could not be read completely or coordinator state is invalid.
 
 `init` is local file generation only. It does not activate a project, access
 GitHub, start Docker, sign in, or invoke a model. When the repository or default

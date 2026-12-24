@@ -1,0 +1,185 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/Lephiziel/altruforge/internal/coordinator"
+	"github.com/Lephiziel/altruforge/internal/manifest"
+	"github.com/Lephiziel/altruforge/internal/task"
+	"github.com/spf13/cobra"
+)
+
+type previewSnapshot struct {
+	Policy   manifest.Manifest
+	Base     string
+	Revision string
+	Now      time.Time
+	Issues   []task.Candidate
+	PRTasks  map[string]bool
+	State    coordinator.State
+}
+
+type previewReader interface {
+	ReadPreview(*cobra.Command, string) (previewSnapshot, error)
+}
+
+type githubPreviewReader struct{}
+
+func (githubPreviewReader) ReadPreview(cmd *cobra.Command, repository string) (previewSnapshot, error) {
+	project, err := inspectRunProject(cmd.Context(), repository)
+	if err != nil {
+		return previewSnapshot{}, exitError{code: 4, err: errors.New("project policy or read permissions could not be validated")}
+	}
+	source := task.GitHubSource{Repository: repository}
+	issues, err := source.ListIssues(cmd.Context())
+	if err != nil {
+		return previewSnapshot{}, classifyPreviewReadError("issues", err)
+	}
+	prTasks, err := source.OpenHarnessPRTasks(cmd.Context())
+	if err != nil {
+		return previewSnapshot{}, classifyPreviewReadError("pull requests", err)
+	}
+	parts := strings.SplitN(repository, "/", 2)
+	backend := &coordinator.GitHubBackend{Owner: parts[0], Repository: parts[1]}
+	state, revision, now, err := backend.Read(cmd.Context())
+	if err != nil {
+		return previewSnapshot{}, classifyPreviewReadError("coordinator", err)
+	}
+	return previewSnapshot{
+		Policy: project.Policy.Manifest, Base: project.Policy.BaseCommit, Revision: revision, Now: now.UTC(),
+		Issues: issues, PRTasks: prTasks, State: state,
+	}, nil
+}
+
+func classifyPreviewReadError(source string, err error) error {
+	message := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(message, "http 401"), strings.Contains(message, "http 403"), strings.Contains(message, "permission"), strings.Contains(message, "authentication"):
+		return exitError{code: 4, err: fmt.Errorf("preview requires read access to GitHub %s", source)}
+	case strings.Contains(message, "pagination"), strings.Contains(message, "10000"), strings.Contains(message, "1000 records"):
+		return exitError{code: 5, err: fmt.Errorf("GitHub %s pagination was incomplete", source)}
+	case source == "coordinator":
+		return exitError{code: 5, err: errors.New("coordinator state is unavailable or malformed")}
+	default:
+		return exitError{code: 5, err: fmt.Errorf("cannot read GitHub %s", source)}
+	}
+}
+
+func newPreviewCommand() *cobra.Command {
+	var jsonMode bool
+	return newPreviewCommandWithReader(githubPreviewReader{}, &jsonMode)
+}
+
+func newPreviewCommandWithReader(reader previewReader, jsonMode *bool) *cobra.Command {
+	cmd := &cobra.Command{Use: "preview <owner/repo>", Short: "Preview eligible issues without claiming work", Args: cobra.ExactArgs(1)}
+	cmd.Flags().BoolVar(jsonMode, "json", false, "Write structured JSON")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		repository := args[0]
+		if !slugRE.MatchString(repository) {
+			return exitError{code: 2, err: errors.New("repository must be owner/name")}
+		}
+		snapshot, err := reader.ReadPreview(cmd, repository)
+		if err != nil {
+			return err
+		}
+		if !strings.EqualFold(snapshot.Policy.Project.Repository, repository) {
+			return exitError{code: 5, err: errors.New("project policy repository does not match the requested repository")}
+		}
+		if snapshot.Policy.Tasks.Source != "github_issues" ||
+			snapshot.Policy.Tasks.Selection != "oldest_first" && snapshot.Policy.Tasks.Selection != "agent_ranked" ||
+			snapshot.Policy.Tasks.MaxActiveLeases < 1 || snapshot.Policy.Tasks.MaxOpenPullRequests < 1 ||
+			snapshot.Policy.Limits.MaxDurationSeconds < 60 || snapshot.Policy.Limits.MaxDurationSeconds > 86400 {
+			return exitError{code: 2, err: errors.New("project task policy is invalid or unsupported")}
+		}
+		summary, err := task.FilterCandidates(repository, snapshot.Issues, snapshot.PRTasks, snapshot.State, snapshot.Now, snapshot.Policy)
+		if err != nil {
+			return exitError{code: 5, err: errors.New("project eligibility snapshot is invalid")}
+		}
+		activeLeases := 0
+		for _, lease := range snapshot.State.Leases {
+			if lease.ExpiresAt.After(snapshot.Now) {
+				activeLeases++
+			}
+		}
+		seenTasks := make(map[string]bool)
+		for _, pull := range snapshot.State.Published {
+			seenTasks[pull.TaskID] = true
+		}
+		for taskID := range snapshot.PRTasks {
+			seenTasks[taskID] = true
+		}
+		openPRs := len(seenTasks)
+		leaseRemaining := max(0, snapshot.Policy.Tasks.MaxActiveLeases-activeLeases)
+		prRemaining := max(0, snapshot.Policy.Tasks.MaxOpenPullRequests-openPRs)
+		remaining := min(leaseRemaining, prRemaining)
+		issues := make([]int, 0, len(summary.Candidates))
+		for _, candidate := range summary.Candidates {
+			issues = append(issues, candidate.Number)
+		}
+		reason := "Eligible issues are a snapshot; a later run revalidates before claiming."
+		switch {
+		case !snapshot.Policy.Enabled:
+			reason = "Project is disabled; ask a maintainer to enable it before running."
+		case remaining == 0:
+			reason = "Active-lease capacity is full; wait for a lease to expire or be released."
+		case len(issues) == 0:
+			reason = "No eligible issues; add required labels and explicit acceptance criteria, or resolve the listed exclusions."
+		}
+		result := map[string]any{
+			"schema_version": "0.1", "repository": repository, "base_revision": snapshot.Base, "coordinator_revision": snapshot.Revision,
+			"server_time": snapshot.Now.Format(time.RFC3339), "enabled": snapshot.Policy.Enabled,
+			"permitted_paths": snapshot.Policy.Policy.AllowedPaths, "selection_strategy": snapshot.Policy.Tasks.Selection,
+			"budgets":         map[string]int{"max_active_leases": snapshot.Policy.Tasks.MaxActiveLeases, "max_open_pull_requests": snapshot.Policy.Tasks.MaxOpenPullRequests},
+			"required_checks": requiredCheckIDs(snapshot.Policy), "active_leases": activeLeases, "open_harness_pull_requests": openPRs,
+			"remaining_capacity": map[string]int{"active_leases": leaseRemaining, "open_pull_requests": prRemaining, "available_slots": remaining},
+			"eligible_issues":    issues, "excluded": summary.Excluded, "reason": reason,
+		}
+		if !*jsonMode {
+			return writePreviewHuman(cmd, result)
+		}
+		return output(cmd, true, result, "")
+	}
+	return cmd
+}
+
+func requiredCheckIDs(policy manifest.Manifest) []string {
+	var ids []string
+	for _, check := range policy.Checks {
+		if check.Required {
+			ids = append(ids, check.ID)
+		}
+	}
+	return ids
+}
+
+func writePreviewHuman(cmd *cobra.Command, result map[string]any) error {
+	capacity := result["remaining_capacity"].(map[string]int)
+	_, err := fmt.Fprintf(cmd.OutOrStdout(), "Preview: %s\nBase revision: %s\nCoordinator revision: %s\nServer time: %s\nEnabled: %t\nSelection: %s\nPermitted paths: %s\nBudgets: active leases %v, open PRs %v\nRemaining capacity: %d lease slots, %d open-PR slots\nRequired checks: %v\nEligible issues: %v\nExcluded: %s\n%s\n",
+		result["repository"], result["base_revision"], result["coordinator_revision"], result["server_time"], result["enabled"], result["selection_strategy"],
+		strings.Join(anyStrings(result["permitted_paths"]), ", "), result["budgets"].(map[string]int)["max_active_leases"],
+		result["budgets"].(map[string]int)["max_open_pull_requests"], capacity["active_leases"], capacity["open_pull_requests"],
+		result["required_checks"], result["eligible_issues"], formatExclusions(result["excluded"].(map[string]int)), result["reason"])
+	return err
+}
+
+func formatExclusions(excluded map[string]int) string {
+	keys := make([]string, 0, len(excluded))
+	for key := range excluded {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, fmt.Sprintf("%s=%d", key, excluded[key]))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func anyStrings(value any) []string {
+	values, _ := value.([]string)
+	return values
+}

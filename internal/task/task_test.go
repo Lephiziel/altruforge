@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,57 @@ type fixtureSource struct {
 	issues []Candidate
 	pulls  map[string]bool
 	calls  int
+}
+
+func TestFilterCandidatesPreviewSnapshot(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	policy := manifest.Manifest{
+		Tasks: manifest.Tasks{RequiredLabels: []string{"ready"}, ExcludedLabels: []string{"blocked"}},
+	}
+	issue := func(number int, state, labels, body string, created time.Time) Candidate {
+		var parsed []string
+		if labels != "" {
+			parsed = strings.Split(labels, ",")
+		}
+		return Candidate{Number: number, State: state, Labels: parsed, Body: body, Created: created}
+	}
+	valid := "## Acceptance Criteria\n- Fix the behavior"
+	issues := []Candidate{
+		issue(9, "open", "ready", valid, now.Add(time.Hour)),
+		issue(2, "open", "ready", valid, now),
+		issue(3, "open", "ready", valid, now),
+		issue(4, "open", "ready", "no criteria", now),
+		issue(5, "closed", "ready", valid, now),
+		issue(6, "open", "blocked,ready", valid, now),
+		issue(7, "open", "", valid, now),
+	}
+	state := coordinator.EmptyState()
+	state.Reservations["github:owner/repo#9"] = coordinator.Lease{TaskID: "github:owner/repo#9"}
+	state.Published[8] = coordinator.PullRequest{TaskID: "github:owner/repo#3"}
+	state.Leases["github:owner/repo#2"] = coordinator.Lease{TaskID: "github:owner/repo#2", ExpiresAt: now.Add(time.Second)}
+	summary, err := FilterCandidates("owner/repo", issues, map[string]bool{"github:owner/repo#2": true}, state, now, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(summary.Candidates) != 0 {
+		t.Fatalf("occupied and excluded issues unexpectedly eligible: %+v", summary.Candidates)
+	}
+	want := map[string]int{"reserved": 1, "open_pull_request": 1, "published": 1, "missing_acceptance_criteria": 1, "not_open": 1, "labels": 2}
+	if !reflect.DeepEqual(summary.Excluded, want) {
+		t.Fatalf("exclusions = %#v, want %#v", summary.Excluded, want)
+	}
+	state.Reservations = map[string]coordinator.Lease{}
+	state.Published = map[int]coordinator.PullRequest{}
+	state.Leases = map[string]coordinator.Lease{
+		"github:owner/repo#2": {TaskID: "github:owner/repo#2", ExpiresAt: now.Add(-time.Second)},
+	}
+	summary, err = FilterCandidates("owner/repo", issues[:3], nil, state, now, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(summary.Candidates) != 3 || summary.Candidates[0].Number != 2 || summary.Candidates[1].Number != 3 {
+		t.Fatalf("stable order = %+v", summary.Candidates)
+	}
 }
 
 func (s *fixtureSource) ListIssues(context.Context) ([]Candidate, error) {
