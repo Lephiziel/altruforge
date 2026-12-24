@@ -36,7 +36,7 @@ func ExecuteContext(ctx context.Context, args []string, stdout, stderr io.Writer
 		_, err := fmt.Fprint(cmd.OutOrStdout(), cmd.Short+"\n\n"+cmd.UsageString())
 		helpErr = errors.Join(helpErr, err)
 	})
-	root.AddCommand(newDoctorCommand(), newInitCommand(), newValidateCommand(),
+	root.AddCommand(newDoctorCommand(), newInitCommand(), newValidateCommand(), newCheckCommand(),
 		newAuthCommand(), newProjectsCommand(), newRunCommand(), newPreviewCommand(), newStatusCommand(),
 		newResumeCommand(), newStopCommand(), newCoordinatorCommand())
 	for _, command := range root.Commands() {
@@ -61,8 +61,12 @@ func wrapJSONErrors(command *cobra.Command) {
 			if err == nil || !jsonEnabled(cmd) {
 				return err
 			}
-			code := ExitCode(err)
+			var reported interface{ jsonReportWritten() bool }
+			if errors.As(err, &reported) && reported.jsonReportWritten() {
+				return err
+			}
 			var coded exitError
+			code := ExitCode(err)
 			details := any(nil)
 			if errors.As(err, &coded) {
 				details = coded.details
