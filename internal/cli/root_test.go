@@ -132,6 +132,107 @@ func TestInitCreatesDisabledManifestWithoutOverwriting(t *testing.T) {
 	}
 }
 
+func TestInitDetectIsReadOnlyAndExplicitGenerationIsDisabledAndPinned(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/demo\ngo 1.24\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err = Execute([]string{"init", "--path", dir, "--detect"}, &out, io.Discard); err != nil {
+		t.Fatalf("detect: %v: %s", err, out.String())
+	}
+	after, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) != len(after) || len(after) != 1 || after[0].Name() != "go.mod" {
+		t.Fatalf("inspection changed filesystem: before=%v after=%v", before, after)
+	}
+	if !strings.Contains(out.String(), "go.mod") || !strings.Contains(out.String(), "Approved check commands") {
+		t.Fatalf("proposal lacks evidence/unresolved choices: %s", out.String())
+	}
+	if err = Execute([]string{"init", "--path", dir, "--repository", "owner/repo", "--default-branch", "main", "--detect", "--write", "--coordinator"}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	manifestPath := filepath.Join(dir, ".altruforge", "project.yaml")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	workflow, err := os.ReadFile(filepath.Join(dir, ".github", "workflows", "altruforge-coordinator.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, "enabled: false") || !strings.Contains(string(workflow), "81960bd1c403f2d1df2805f0cf14b347df0fdabe") {
+		t.Fatalf("generated config enabled or lost reviewed pin: %s", text)
+	}
+	if err = Execute([]string{"validate", "--path", dir}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("generated config failed CLI validation: %v", err)
+	}
+	if err = Execute([]string{"init", "--path", dir, "--repository", "owner/repo", "--default-branch", "main", "--detect", "--write", "--coordinator"}, io.Discard, io.Discard); err == nil {
+		t.Fatal("repeat generation should refuse existing files")
+	}
+}
+
+func TestInitJSONContractAndUnsupportedCombinationsHaveNoSideEffects(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/demo\ngo 1.24\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	if err := Execute([]string{"init", "--detect", "--json", "--path", dir}, &out, io.Discard); err != nil {
+		t.Fatalf("detect JSON: %v: %s", err, out.String())
+	}
+	var response struct {
+		SchemaVersion string `json:"schema_version"`
+		Stack         string `json:"stack"`
+		Evidence      []struct {
+			Path string `json:"path"`
+		} `json:"evidence"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &response); err != nil {
+		t.Fatalf("decode JSON response: %v: %q", err, out.String())
+	}
+	if response.SchemaVersion != "0.1" || response.Stack != "go_module" ||
+		len(response.Evidence) != 1 || response.Evidence[0].Path != "go.mod" ||
+		strings.Contains(out.String(), "Detected layout:") {
+		t.Fatalf("unexpected JSON contract: %#v; raw=%q", response, out.String())
+	}
+
+	for _, args := range [][]string{
+		{"init", "--path", dir, "--json"},
+		{"init", "--path", dir, "--detect", "--json", "--write"},
+		{"init", "--path", dir, "--detect", "--coordinator"},
+		{"init", "--path", dir, "--write"},
+	} {
+		before, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stdout bytes.Buffer
+		if err = Execute(args, &stdout, io.Discard); err == nil {
+			t.Errorf("expected unsupported flags to fail: %v", args)
+			continue
+		}
+		after, readErr := os.ReadDir(dir)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if len(before) != len(after) {
+			t.Errorf("unsupported flags %v changed filesystem: before=%v after=%v", args, before, after)
+		}
+		if _, statErr := os.Stat(filepath.Join(dir, ".altruforge")); !errors.Is(statErr, os.ErrNotExist) {
+			t.Errorf("unsupported flags %v created configuration directory: stat err=%v", args, statErr)
+		}
+	}
+}
+
 func TestInitCoordinatorUsesSameImmutablePinAndPreservesFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "project with spaces 日本語")
 	if err := os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0700); err != nil {
@@ -485,6 +586,29 @@ func TestDoctorJSONReportsUnverifiedCapabilitiesAsNotReady(t *testing.T) {
 	}
 	if got.Details.Ready {
 		t.Fatal("doctor claimed readiness without verified capabilities")
+	}
+}
+
+func TestCodexVersionDiagnosticUsesAdapterAllowlist(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		output      string
+		err         error
+		wantOK      bool
+		wantMessage string
+	}{
+		{name: "supported baseline", output: "codex-cli 0.171.0\n", wantOK: true, wantMessage: "compatible codex-cli 0.171.0"},
+		{name: "unqualified candidate", output: "codex-cli 0.178.0\n", wantMessage: "found codex-cli 0.178.0; require 0.171.0"},
+		{name: "unknown version", output: "codex-cli nightly\n", wantMessage: "found codex-cli nightly; require 0.171.0"},
+		{name: "malformed output", output: "unexpected version output\n", wantMessage: "incompatible version; require codex-cli 0.171.0"},
+		{name: "version command failed", err: errors.New("synthetic process failure"), wantMessage: "cannot determine Codex version"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gotOK, gotMessage := codexVersionDiagnostic([]byte(tc.output), tc.err)
+			if gotOK != tc.wantOK || gotMessage != tc.wantMessage {
+				t.Fatalf("codexVersionDiagnostic() = (%t, %q), want (%t, %q)", gotOK, gotMessage, tc.wantOK, tc.wantMessage)
+			}
+		})
 	}
 }
 

@@ -518,7 +518,7 @@ func checkSupportedCodex(ctx context.Context) error {
 		return errors.Join(orchestrator.ErrCapability, errors.New("Codex CLI version check failed"))
 	}
 	fields := strings.Fields(string(out))
-	if len(fields) != 2 || fields[0] != "codex-cli" || fields[1] != codex.SupportedCLIVersion {
+	if len(fields) != 2 || fields[0] != "codex-cli" || !codex.IsSupportedCLIVersion(fields[1]) {
 		return fmt.Errorf("%w: require codex-cli %s", orchestrator.ErrCapability, codex.SupportedCLIVersion)
 	}
 	return nil
