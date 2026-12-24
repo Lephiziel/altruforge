@@ -20,12 +20,13 @@ type Evidence struct {
 }
 
 type Proposal struct {
-	Stack      string     `json:"stack"`
-	Confidence string     `json:"confidence"`
-	Evidence   []Evidence `json:"evidence"`
-	Suggested  []string   `json:"suggested_settings"`
-	Unresolved []string   `json:"unresolved_choices"`
-	Untrusted  []string   `json:"untrusted_inputs"`
+	SchemaVersion string     `json:"schema_version"`
+	Stack         string     `json:"stack"`
+	Confidence    string     `json:"confidence"`
+	Evidence      []Evidence `json:"evidence"`
+	Suggested     []string   `json:"suggested_settings"`
+	Unresolved    []string   `json:"unresolved_choices"`
+	Untrusted     []string   `json:"untrusted_inputs"`
 }
 
 // Detect reads only root go.mod/go.work regular files without following symlinks.
@@ -42,9 +43,10 @@ func Detect(root string) (Proposal, error) {
 		return Proposal{}, errors.New("project path must be a non-symlink directory")
 	}
 	result := Proposal{
-		Stack:      "unsupported_or_unknown",
-		Confidence: "low",
-		Suggested:  []string{},
+		SchemaVersion: "0.1",
+		Stack:         "unsupported_or_unknown",
+		Confidence:    "low",
+		Suggested:     []string{},
 		Unresolved: []string{
 			"Whether this repository should enable Altruforge",
 			"Repository identity and default branch",

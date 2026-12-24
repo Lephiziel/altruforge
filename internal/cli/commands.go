@@ -197,15 +197,23 @@ func newInitCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&writeDetected, "write", false, "Write the disabled configuration after detection (requires --detect)")
 	cmd.Flags().BoolVar(&jsonMode, "json", false, "Write structured JSON")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		root, err := filepath.Abs(path)
-		if err != nil {
-			return err
-		}
+		// Reject unsupported output/generation combinations before inspecting the
+		// project or creating directories. Plain init remains human-output only.
 		if writeDetected && !detect {
 			return exitError{code: 2, err: errors.New("--write requires --detect")}
 		}
+		if jsonMode && !detect {
+			return exitError{code: 2, err: errors.New("--json is supported only with --detect")}
+		}
 		if writeDetected && jsonMode {
 			return exitError{code: 2, err: errors.New("--json cannot be combined with --write")}
+		}
+		if detect && coordinator && !writeDetected {
+			return exitError{code: 2, err: errors.New("--coordinator with --detect requires --write")}
+		}
+		root, err := filepath.Abs(path)
+		if err != nil {
+			return err
 		}
 		if detect {
 			proposal, detectErr := onboarding.Detect(root)

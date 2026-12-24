@@ -179,6 +179,60 @@ func TestInitDetectIsReadOnlyAndExplicitGenerationIsDisabledAndPinned(t *testing
 	}
 }
 
+func TestInitJSONContractAndUnsupportedCombinationsHaveNoSideEffects(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/demo\ngo 1.24\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	if err := Execute([]string{"init", "--detect", "--json", "--path", dir}, &out, io.Discard); err != nil {
+		t.Fatalf("detect JSON: %v: %s", err, out.String())
+	}
+	var response struct {
+		SchemaVersion string `json:"schema_version"`
+		Stack         string `json:"stack"`
+		Evidence      []struct {
+			Path string `json:"path"`
+		} `json:"evidence"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &response); err != nil {
+		t.Fatalf("decode JSON response: %v: %q", err, out.String())
+	}
+	if response.SchemaVersion != "0.1" || response.Stack != "go_module" ||
+		len(response.Evidence) != 1 || response.Evidence[0].Path != "go.mod" ||
+		strings.Contains(out.String(), "Detected layout:") {
+		t.Fatalf("unexpected JSON contract: %#v; raw=%q", response, out.String())
+	}
+
+	for _, args := range [][]string{
+		{"init", "--path", dir, "--json"},
+		{"init", "--path", dir, "--detect", "--json", "--write"},
+		{"init", "--path", dir, "--detect", "--coordinator"},
+		{"init", "--path", dir, "--write"},
+	} {
+		before, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stdout bytes.Buffer
+		if err = Execute(args, &stdout, io.Discard); err == nil {
+			t.Errorf("expected unsupported flags to fail: %v", args)
+			continue
+		}
+		after, readErr := os.ReadDir(dir)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if len(before) != len(after) {
+			t.Errorf("unsupported flags %v changed filesystem: before=%v after=%v", args, before, after)
+		}
+		if _, statErr := os.Stat(filepath.Join(dir, ".altruforge")); !errors.Is(statErr, os.ErrNotExist) {
+			t.Errorf("unsupported flags %v created configuration directory: stat err=%v", args, statErr)
+		}
+	}
+}
+
 func TestInitCoordinatorUsesSameImmutablePinAndPreservesFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "project with spaces 日本語")
 	if err := os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0700); err != nil {

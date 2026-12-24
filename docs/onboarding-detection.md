@@ -7,6 +7,19 @@ arbitrary files to derive commands or path policy. Workflow YAML, README files,
 and contributor instructions are untrusted repository text: detection does not
 read or execute them.
 
+## Supported flag combinations
+
+| Invocation | Output/effect |
+| --- | --- |
+| `init [--path ...] [--repository ...] [--default-branch ...] [--coordinator]` | Existing explicit, human-readable generation flow |
+| `init --detect [--path ...]` | Human-readable, read-only proposal |
+| `init --detect --json [--path ...]` | Versioned JSON proposal (`schema_version: "0.1"`), read-only |
+| `init --detect --write [--coordinator] ...` | Human-readable proposal, then explicit disabled configuration generation |
+
+`--json` without `--detect`, `--json` with `--write`, `--write` without
+`--detect`, and `--coordinator` with `--detect` but without `--write` are
+rejected before repository inspection or filesystem changes.
+
 The default inspection creates no files. To create the standard starter config
 after inspecting the proposal, explicitly run:
 
