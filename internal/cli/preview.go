@@ -132,7 +132,7 @@ func readPreviewPolicy(ctx context.Context, runner task.CommandRunner, repositor
 }
 
 func readPreviewFile(ctx context.Context, runner task.CommandRunner, repository, file, base string) ([]byte, error) {
-	target := "repos/" + repository + "/contents/" + file + "?ref=" + url.QueryEscape(base)
+	target := "repos/" + repository + "/contents/" + escapeGitHubPath(file) + "?ref=" + url.QueryEscape(base)
 	output, err := runner.Run(ctx, "gh", "api", target)
 	if err != nil {
 		return nil, classifyPreviewReadError("project policy", err)
@@ -153,6 +153,14 @@ func readPreviewFile(ctx context.Context, runner task.CommandRunner, repository,
 		return nil, exitError{code: 2, err: errors.New("project policy file encoding is invalid")}
 	}
 	return content, nil
+}
+
+func escapeGitHubPath(file string) string {
+	parts := strings.Split(file, "/")
+	for i := range parts {
+		parts[i] = url.PathEscape(parts[i])
+	}
+	return strings.Join(parts, "/")
 }
 
 func safePreviewPath(file string) bool {
@@ -206,8 +214,7 @@ func newPreviewCommandWithReader(reader previewReader, jsonMode *bool) *cobra.Co
 		if snapshot.Policy.Tasks.Source != "github_issues" ||
 			snapshot.Policy.Tasks.Selection != "oldest_first" && snapshot.Policy.Tasks.Selection != "agent_ranked" ||
 			snapshot.Policy.Tasks.MaxActiveLeases < 1 || snapshot.Policy.Tasks.MaxOpenPullRequests < 1 ||
-			snapshot.Policy.Limits.MaxDurationSeconds < 60 || snapshot.Policy.Limits.MaxDurationSeconds > 86400 ||
-			hasControlCharacters(snapshot.Policy.Policy.AllowedPaths) {
+			snapshot.Policy.Limits.MaxDurationSeconds < 1 || snapshot.Policy.Limits.MaxDurationSeconds > 86400 {
 			return exitError{code: 2, err: errors.New("project task policy is invalid or unsupported")}
 		}
 		summary, err := task.FilterCandidates(repository, snapshot.Issues, snapshot.PRTasks, snapshot.State, snapshot.Now, snapshot.Policy)
@@ -254,8 +261,8 @@ func newPreviewCommandWithReader(reader previewReader, jsonMode *bool) *cobra.Co
 		result := map[string]any{
 			"schema_version": "0.1", "repository": repository, "base_revision": snapshot.Base, "coordinator_revision": snapshot.Revision,
 			"server_time": snapshot.Now.Format(time.RFC3339), "enabled": snapshot.Policy.Enabled,
-			"permitted_paths": snapshot.Policy.Policy.AllowedPaths, "selection_strategy": snapshot.Policy.Tasks.Selection,
-			"denied_paths": snapshot.Policy.Policy.DeniedPaths,
+			"permitted_paths": sanitizePolicyStrings(snapshot.Policy.Policy.AllowedPaths), "selection_strategy": snapshot.Policy.Tasks.Selection,
+			"denied_paths": sanitizePolicyStrings(snapshot.Policy.Policy.DeniedPaths),
 			"budgets": map[string]int{
 				"max_active_leases":      snapshot.Policy.Tasks.MaxActiveLeases,
 				"max_open_pull_requests": snapshot.Policy.Tasks.MaxOpenPullRequests,
@@ -274,15 +281,20 @@ func newPreviewCommandWithReader(reader previewReader, jsonMode *bool) *cobra.Co
 	return cmd
 }
 
-func hasControlCharacters(values []string) bool {
-	for _, value := range values {
+func sanitizePolicyStrings(values []string) []string {
+	sanitized := make([]string, len(values))
+	for i, value := range values {
+		var output strings.Builder
 		for _, character := range value {
 			if unicode.IsControl(character) {
-				return true
+				fmt.Fprintf(&output, "\\u%04x", character)
+			} else {
+				output.WriteRune(character)
 			}
 		}
+		sanitized[i] = output.String()
 	}
-	return false
+	return sanitized
 }
 
 func requiredCheckIDs(policy manifest.Manifest) []string {

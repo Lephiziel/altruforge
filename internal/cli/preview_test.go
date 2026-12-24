@@ -186,7 +186,7 @@ func (r *strictReadOnlyRunner) Run(_ context.Context, executable string, args ..
 		return []byte(strings.Repeat("a", 40)), nil
 	case strings.HasPrefix(target, "repos/owner/repo/contents/.altruforge/project.yaml?ref="):
 		return encodedFile(r.t, strings.ReplaceAll(testProjectPolicy(r.t), "example/project", "owner/repo")), nil
-	case strings.HasPrefix(target, "repos/owner/repo/contents/AGENTS.md?ref="):
+	case strings.HasPrefix(target, "repos/owner/repo/contents/instructions%23v2.md?ref="):
 		return encodedFile(r.t, "Instructions only. Never execute this file."), nil
 	case strings.HasPrefix(target, "repos/owner/repo/contents/.altruforge/instructions.md?ref="):
 		return encodedFile(r.t, "Additional read-only fixture instructions."), nil
@@ -214,7 +214,7 @@ func testProjectPolicy(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(content)
+	return strings.Replace(string(content), "- AGENTS.md", "- instructions#v2.md", 1)
 }
 
 type strictReadOnlyBackend struct {
@@ -244,10 +244,49 @@ func TestGitHubPreviewReaderIsStrictlyReadOnlyAndCreatesNoWorkspace(t *testing.T
 	if len(snapshot.Issues) != 1 || backend.reads != 1 || len(runner.calls) != 7 {
 		t.Fatalf("unexpected read-only observations: issue_count=%d backend_reads=%d GitHub reads=%d calls=%v", len(snapshot.Issues), backend.reads, len(runner.calls), runner.calls)
 	}
+	foundEscapedPath := false
+	for _, call := range runner.calls {
+		if strings.Contains(call, "instructions%23v2.md?ref="+strings.Repeat("a", 40)) {
+			foundEscapedPath = true
+		}
+	}
+	if !foundEscapedPath {
+		t.Fatalf("instruction path was not escaped before the pinned ref query: %v", runner.calls)
+	}
 	// Runner permits only gh api requests without a method override. Backend
 	// deliberately panics on CAS. Neither interface exposes run, rank, model,
 	// Docker, fork, comment, workspace, or target execution operations.
 	if !strings.Contains(snapshot.Issues[0].Body, "fixture body") {
 		t.Fatal("fixture issue payload was not loaded for eligibility filtering")
+	}
+}
+
+func TestPreviewEscapesControlsInEveryDisplayedPolicyPath(t *testing.T) {
+	policy := manifest.Manifest{
+		Enabled: true,
+		Project: manifest.Project{Repository: "owner/repo"},
+		Tasks:   manifest.Tasks{Source: "github_issues", Selection: "oldest_first", MaxActiveLeases: 1, MaxOpenPullRequests: 1},
+		Limits:  manifest.Limits{MaxDurationSeconds: 30, MaxAttempts: 1},
+		Policy: manifest.PathPolicy{
+			AllowedPaths: []string{"src/\x07allowed"},
+			DeniedPaths:  []string{".github/\x1b]8;;https://example.invalid\x07"},
+		},
+	}
+	reader := previewReaderFunc(func(*cobra.Command, string) (previewSnapshot, error) {
+		return previewSnapshot{Policy: policy, Base: strings.Repeat("a", 40), Revision: strings.Repeat("b", 40), Now: time.Now().UTC(), State: coordinator.EmptyState()}, nil
+	})
+	var out bytes.Buffer
+	cmd := newPreviewCommandWithReader(reader, new(bool))
+	cmd.SetOut(&out)
+	if err := cmd.RunE(cmd, []string{"owner/repo"}); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	if strings.ContainsAny(text, "\x07\x1b") || !strings.Contains(text, `src/\u0007allowed`) ||
+		!strings.Contains(text, `\u001b]8;;https://example.invalid\u0007`) {
+		t.Fatalf("policy controls were not rendered inert: %q", text)
+	}
+	if !strings.Contains(text, "run duration 30 seconds") {
+		t.Fatalf("valid 30-second budget was rejected or omitted: %q", text)
 	}
 }
