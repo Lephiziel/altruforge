@@ -164,28 +164,8 @@ func runLocalCheck(ctx context.Context, revision string) (localCheckReport, erro
 		return localCheckReport{}, err
 	}
 	for _, path := range paths {
-		source := filepath.Join(root, filepath.FromSlash(path))
-		target := filepath.Join(workspace.Path(), filepath.FromSlash(path))
-		info, statErr := os.Lstat(source)
-		if errors.Is(statErr, os.ErrNotExist) {
-			_ = os.Remove(target)
-			continue
-		}
-		if statErr != nil {
-			return localCheckReport{}, statErr
-		}
-		if !info.Mode().IsRegular() {
-			return localCheckReport{}, exitError{code: 2, err: fmt.Errorf("candidate path is not a regular file: %s", path)}
-		}
-		data, readErr := os.ReadFile(source)
-		if readErr != nil {
-			return localCheckReport{}, readErr
-		}
-		if err = os.MkdirAll(filepath.Dir(target), 0700); err != nil {
-			return localCheckReport{}, err
-		}
-		if err = os.WriteFile(target, data, info.Mode().Perm()); err != nil {
-			return localCheckReport{}, err
+		if err = overlayCandidateFile(root, workspace.Path(), path); err != nil {
+			return localCheckReport{}, exitError{code: 2, err: err}
 		}
 	}
 	sourceAfterCapture, err := sourceFingerprint(root, paths)
@@ -217,16 +197,25 @@ func runLocalCheck(ctx context.Context, revision string) (localCheckReport, erro
 	prepared, prepErr := engine.Prepare(runCtx, policy.Manifest.Execution, func(context.Context, executor.Identity) error { return nil })
 	if prepErr != nil {
 		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-			report.Checks = executeLocalChecks(runCtx, policy.Manifest.Checks, nil)
+			report.Checks, _ = executeLocalChecks(runCtx, policy.Manifest.Checks, nil, nil)
 			report.Status = "failed"
 			report.Summary = "Total verification budget exceeded while preparing isolation; this is not authorization to publish."
 			return report, nil
 		}
 		return unavailableReport(report, policy.Manifest.Checks, "Docker isolation or required resource controls are unavailable")
 	}
-	report.Checks = executeLocalChecks(runCtx, policy.Manifest.Checks, func(checkCtx context.Context, check manifest.Check) (executor.Result, error) {
+	report.Checks, err = executeLocalChecks(runCtx, policy.Manifest.Checks, func(checkCtx context.Context, check manifest.Check) (executor.Result, error) {
 		return engine.Run(checkCtx, workspace, prepared, check.Argv, nil)
+	}, func() error {
+		after, hashErr := localTreeDigest(workspace.Path())
+		if hashErr != nil || after != before {
+			return errors.New("candidate changed during verification")
+		}
+		return verifyCheckoutUnchanged(root, base, paths, sourceBefore)
 	})
+	if err != nil {
+		return localCheckReport{}, exitError{code: 5, err: err}
+	}
 	for _, entry := range report.Checks {
 		if entry.Required && entry.Status != "passed" {
 			if entry.Status == "unavailable" && !entry.TimedOut {
@@ -263,7 +252,15 @@ func resolveGitRoot(ctx context.Context, workingDir string) (string, error) {
 	if root == "" {
 		return "", errors.New("Git returned an empty working-tree root")
 	}
-	return root, nil
+	absolute, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return "", err
+	}
+	return resolved, nil
 }
 
 func verifyCheckoutUnchanged(root, base string, expectedPaths []string, expectedFingerprint string) error {
@@ -290,7 +287,8 @@ func executeLocalChecks(
 	ctx context.Context,
 	checks []manifest.Check,
 	run func(context.Context, manifest.Check) (executor.Result, error),
-) []localCheck {
+	verify func() error,
+) ([]localCheck, error) {
 	results := make([]localCheck, 0, len(checks))
 	for _, check := range checks {
 		entry := localCheck{ID: check.ID, Required: check.Required, Status: "unavailable", Detail: "check was not run"}
@@ -329,8 +327,13 @@ func executeLocalChecks(
 			}
 		}
 		results = append(results, entry)
+		if verify != nil {
+			if err := verify(); err != nil {
+				return results, err
+			}
+		}
 	}
-	return results
+	return results, nil
 }
 
 func sameLocalPaths(a, b []string) bool {
@@ -343,6 +346,70 @@ func sameLocalPaths(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+func overlayCandidateFile(sourceRoot, targetRoot, path string) error {
+	if filepath.IsAbs(path) || path == "" || filepath.Clean(filepath.FromSlash(path)) != filepath.FromSlash(path) ||
+		path == ".." || strings.HasPrefix(path, "../") {
+		return fmt.Errorf("candidate path is unsafe: %q", path)
+	}
+	if err := rejectSymlinkPath(sourceRoot, path); err != nil {
+		return fmt.Errorf("candidate source %q is unsafe: %w", path, err)
+	}
+	if err := rejectSymlinkPath(targetRoot, path); err != nil {
+		return fmt.Errorf("candidate destination %q is unsafe: %w", path, err)
+	}
+	source := filepath.Join(sourceRoot, filepath.FromSlash(path))
+	target := filepath.Join(targetRoot, filepath.FromSlash(path))
+	info, err := os.Lstat(source)
+	if errors.Is(err, os.ErrNotExist) {
+		if removeErr := os.Remove(target); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			return removeErr
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("candidate path is not a regular file: %s", path)
+	}
+	data, err := os.ReadFile(source)
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		return err
+	}
+	if err = os.WriteFile(target, data, info.Mode().Perm()); err != nil {
+		return err
+	}
+	return nil
+}
+
+func rejectSymlinkPath(root, relative string) error {
+	current := root
+	parts := strings.Split(filepath.ToSlash(relative), "/")
+	for index, component := range parts {
+		if component == "" || component == "." || component == ".." {
+			return errors.New("path contains an unsafe component")
+		}
+		current = filepath.Join(current, filepath.FromSlash(component))
+		info, err := os.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("symbolic links are not supported in overlay paths")
+		}
+		if index < len(parts)-1 && !info.IsDir() {
+			return fmt.Errorf("non-directory parent in overlay path")
+		}
+	}
+	return nil
 }
 
 func unavailableReport(report localCheckReport, checks []manifest.Check, reason string) (localCheckReport, error) {

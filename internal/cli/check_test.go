@@ -152,8 +152,16 @@ func TestResolveGitRootFromSubdirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != root {
-		t.Fatalf("resolved root = %q, want %q", got, root)
+	gotInfo, err := os.Stat(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantInfo, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(gotInfo, wantInfo) {
+		t.Fatalf("resolved root %q and expected root %q are not the same directory", got, root)
 	}
 }
 
@@ -163,14 +171,17 @@ func TestExecuteLocalChecksAppliesPerCheckAndOverallDeadlines(t *testing.T) {
 		{ID: "fast", TimeoutSeconds: 1, Required: true},
 	}
 	calls := 0
-	results := executeLocalChecks(context.Background(), checks, func(ctx context.Context, check manifest.Check) (executor.Result, error) {
+	results, err := executeLocalChecks(context.Background(), checks, func(ctx context.Context, check manifest.Check) (executor.Result, error) {
 		calls++
 		if check.ID == "slow" {
 			<-ctx.Done()
 			return executor.Result{TimedOut: errors.Is(ctx.Err(), context.DeadlineExceeded)}, ctx.Err()
 		}
 		return executor.Result{ExitCode: 0}, nil
-	})
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if calls != 2 || results[0].Status != "failed" || !results[0].TimedOut || results[1].Status != "passed" {
 		t.Fatalf("per-check timeout results = %#v; calls = %d", results, calls)
 	}
@@ -178,14 +189,91 @@ func TestExecuteLocalChecksAppliesPerCheckAndOverallDeadlines(t *testing.T) {
 	totalCtx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
 	calls = 0
-	results = executeLocalChecks(totalCtx, checks, func(ctx context.Context, _ manifest.Check) (executor.Result, error) {
+	results, err = executeLocalChecks(totalCtx, checks, func(ctx context.Context, _ manifest.Check) (executor.Result, error) {
 		calls++
 		<-ctx.Done()
 		return executor.Result{TimedOut: errors.Is(ctx.Err(), context.DeadlineExceeded)}, ctx.Err()
-	})
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if calls != 1 || len(results) != 2 || !results[0].TimedOut || !results[1].TimedOut ||
 		results[0].Status != "failed" || results[1].Status != "failed" {
 		t.Fatalf("overall deadline results = %#v; calls = %d", results, calls)
+	}
+}
+
+func TestOverlayRejectsSymlinkEscapeBeforeWriting(t *testing.T) {
+	sourceRoot, targetRoot, external := t.TempDir(), t.TempDir(), t.TempDir()
+	sentinel := filepath.Join(external, "sentinel.txt")
+	if err := os.WriteFile(sentinel, []byte("unchanged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(targetRoot, "internal"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(external, filepath.Join(targetRoot, "internal", "escape")); err != nil {
+		t.Skipf("symlinks unavailable on this host: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(sourceRoot, "internal", "escape"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sourceRoot, "internal", "escape", "sentinel.txt"), []byte("overwritten"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := overlayCandidateFile(sourceRoot, targetRoot, "internal/escape/sentinel.txt")
+	if err == nil {
+		t.Fatal("expected symlink destination to be rejected")
+	}
+	got, readErr := os.ReadFile(sentinel)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(got) != "unchanged" {
+		t.Fatalf("outside sentinel was overwritten: %q", got)
+	}
+}
+
+func TestExecuteLocalChecksStopsAfterCandidateMutation(t *testing.T) {
+	candidate := filepath.Join(t.TempDir(), "candidate.txt")
+	if err := os.WriteFile(candidate, []byte("initial"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := localTreeDigest(filepath.Dir(candidate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := []manifest.Check{
+		{ID: "mutate", TimeoutSeconds: 1, Required: true},
+		{ID: "restore", TimeoutSeconds: 1, Required: true},
+	}
+	calls := 0
+	results, err := executeLocalChecks(context.Background(), checks, func(context.Context, manifest.Check) (executor.Result, error) {
+		calls++
+		if calls == 1 {
+			if writeErr := os.WriteFile(candidate, []byte("mutated"), 0600); writeErr != nil {
+				t.Fatal(writeErr)
+			}
+		} else if writeErr := os.WriteFile(candidate, []byte("initial"), 0600); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+		return executor.Result{ExitCode: 0}, nil
+	}, func() error {
+		after, digestErr := localTreeDigest(filepath.Dir(candidate))
+		if digestErr != nil {
+			return digestErr
+		}
+		if after != before {
+			return errors.New("candidate changed during verification")
+		}
+		return nil
+	})
+	if err == nil {
+		t.Fatal("expected candidate mutation to abort verification")
+	}
+	if calls != 1 || len(results) != 1 {
+		t.Fatalf("checks continued after mutation: calls=%d results=%#v", calls, results)
 	}
 }
 
