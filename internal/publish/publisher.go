@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Lephiziel/altruforge/internal/store"
 	"github.com/google/uuid"
@@ -23,6 +25,7 @@ var (
 	leasePattern = regexp.MustCompile(`^lease_[0-9a-f]{32}$`)
 	shaPattern   = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 	digest       = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	snapshotHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // Evidence is the immutable data authorized for publication.
@@ -206,7 +209,7 @@ func (p Publisher) Publish(ctx context.Context, e Evidence) (Result, error) {
 		if err = p.Forge.PushResult(ctx, e, branch); err != nil {
 			return Result{Run: run}, fmt.Errorf("push immutable result to contributor fork (retry reconciles before writing): %w", err)
 		}
-		body, bodyErr := description(e)
+		body, bodyErr := RenderDescription(e)
 		if bodyErr != nil {
 			return Result{Run: run}, bodyErr
 		}
@@ -391,17 +394,31 @@ func checkPR(pr PullRequest, e Evidence) error {
 	return nil
 }
 
-func description(e Evidence) (string, error) {
+const maxDescriptionRunes = 32000
+
+type publicScope struct {
+	TaskID          string   `json:"task_id"`
+	IssueNumber     int      `json:"issue_number"`
+	Criteria        []string `json:"acceptance_criteria"`
+	CandidateSHA256 string   `json:"candidate_sha256"`
+}
+
+// RenderDescription builds the public PR description from pinned publication
+// evidence. The complete Scope remains available in local checkpoints; only
+// this bounded projection is sent to GitHub.
+func RenderDescription(e Evidence) (string, error) {
 	markers := "<!-- altruforge-run:" + e.RunID + " -->\n<!-- altruforge-task:" + e.TaskID + " -->"
-	title := strings.TrimSpace(e.Title)
-	if title == "" {
-		title = "Altruforge: " + e.TaskID
+	var selected publicScope
+	if err := json.Unmarshal([]byte(e.Scope), &selected); err != nil {
+		return "", errors.New("publication scope is not a valid selected issue snapshot")
 	}
-	scope := strings.TrimSpace(e.Scope)
-	if scope == "" {
-		scope = "See the immutable result diff."
+	parts := strings.SplitN(e.TaskID, "#", 2)
+	if len(parts) != 2 || selected.TaskID != e.TaskID || selected.IssueNumber < 1 ||
+		!snapshotHash.MatchString(selected.CandidateSHA256) || !strings.EqualFold(parts[1], fmt.Sprint(selected.IssueNumber)) {
+		return "", errors.New("publication scope does not match the selected task identity")
 	}
-	summary := strings.TrimSpace(e.Summary)
+	issueURL := "https://github.com/" + strings.TrimPrefix(parts[0], "github:") + "/issues/" + fmt.Sprint(selected.IssueNumber)
+	summary := safeText(e.Summary, 1000)
 	if summary == "" {
 		summary = "Implementation and required checks completed; independent review found no blocking issue."
 	}
@@ -411,28 +428,38 @@ func description(e Evidence) (string, error) {
 		if c.ExitCode != nil {
 			exitCode = fmt.Sprint(*c.ExitCode)
 		}
-		fmt.Fprintf(&checks, "- `%s`: passed=%t, exit_code=%s, timed_out=%t (required=%t)\n", c.ID, c.Passed, exitCode, c.TimedOut, c.Required)
+		fmt.Fprintf(&checks, "- `%s`: passed=%t, exit_code=%s, timed_out=%t (required=%t)\n", safeCode(c.ID, 24), c.Passed, exitCode, c.TimedOut, c.Required)
 	}
 	if len(e.Checks) == 0 {
 		return "", errors.New("Draft PR requires check evidence")
 	}
 	var limitations strings.Builder
 	for _, limitation := range e.Limitations {
-		fmt.Fprintf(&limitations, "- %s\n", limitation)
+		fmt.Fprintf(&limitations, "- %s\n", safeText(limitation, 60))
 	}
 	if limitations.Len() == 0 {
 		limitations.WriteString("- Upstream CI and human review have not yet been observed.\n")
 	}
+	criteria, omitted := renderCriteria(selected.Criteria, 5000)
+	if len(selected.Criteria) == 0 {
+		criteria += "- See the source issue for acceptance criteria.\n"
+	}
+	if omitted > 0 {
+		criteria += fmt.Sprintf("\n_Omitted %d acceptance criteria to keep this description compact; see the [original issue](%s)._ \n", omitted, issueURL)
+	}
 	body := fmt.Sprintf(`%s
 
 ## Task
-%s
+[%s](%s)
 
 ## Result
 %s
 
 ## Scope
+### Acceptance criteria
 %s
+
+Issue snapshot digest: `+"`sha256:%s`"+`
 
 ## Checks
 %s
@@ -446,6 +473,73 @@ func description(e Evidence) (string, error) {
 - Policy digest: %s
 - Run: %s
 - This PR is a draft; auto-merge is not enabled.
-`, markers, e.TaskID, summary, scope, checks.String(), limitations.String(), e.BaseSHA, e.ResultSHA, e.ResultTreeDigest, e.PolicyDigest, e.RunID)
+`, markers, e.TaskID, issueURL, summary, criteria, selected.CandidateSHA256, checks.String(), limitations.String(), e.BaseSHA, e.ResultSHA, e.ResultTreeDigest, e.PolicyDigest, e.RunID)
+	if utf8.RuneCountInString(body) > maxDescriptionRunes {
+		return "", errors.New("publication description exceeds the supported bound")
+	}
 	return body, nil
+}
+
+func safeText(value string, limit int) string {
+	var out strings.Builder
+	count := 0
+	for _, r := range strings.TrimSpace(value) {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			r = ' '
+		}
+		if r == '\n' {
+			out.WriteString("\n> ")
+		} else if r == '\t' {
+			out.WriteByte(' ')
+		} else {
+			switch r {
+			case '\\', '`', '*', '_', '[', ']', '(', ')', '#', '!', '|', '<', '>':
+				out.WriteByte('\\')
+			}
+			out.WriteRune(r)
+		}
+		count++
+		if count >= limit {
+			out.WriteString("…")
+			break
+		}
+	}
+	return strings.TrimSpace(out.String())
+}
+
+func safeCode(value string, limit int) string {
+	value = strings.ReplaceAll(value, "`", "'")
+	value = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, value)
+	return truncateRunes(value, limit)
+}
+
+func renderCriteria(criteria []string, budget int) (string, int) {
+	var out strings.Builder
+	omitted := 0
+	used := 0
+	for i, criterion := range criteria {
+		text := safeText(criterion, 600)
+		line := fmt.Sprintf("%d. %s\n", i+1, text)
+		n := utf8.RuneCountInString(line)
+		if used+n > budget {
+			omitted = len(criteria) - i
+			break
+		}
+		out.WriteString(line)
+		used += n
+	}
+	return out.String(), omitted
+}
+
+func truncateRunes(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return value
 }
