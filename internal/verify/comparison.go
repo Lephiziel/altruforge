@@ -35,10 +35,19 @@ type ComparisonExecution struct {
 }
 
 // ComparisonRunner must run checks in the supplied immutable tree without changing
-// its identity. The same runner instance executes both sides.
+// its identity, applying every supplied trusted file to the check overlay. The
+// same runner instance executes both sides.
 type ComparisonRunner interface {
 	Identity() string
-	RunTree(context.Context, string, []string, time.Duration) ComparisonExecution
+	RunTree(context.Context, string, []string, []TrustedCheckFile, time.Duration) ComparisonExecution
+}
+
+// TrustedCheckFile is copied into the runner's trusted check overlay, rather than
+// being sourced from either candidate tree. The set must include every test file
+// that defines the compared assertion; callers must not omit files from the check.
+type TrustedCheckFile struct {
+	Path    string `json:"path"`
+	Content []byte `json:"content"`
 }
 
 type ComparisonRequest struct {
@@ -48,6 +57,7 @@ type ComparisonRequest struct {
 	CandidatePolicySHA     string
 	Check                  manifest.Check
 	ExpectedBaselineMarker string
+	TrustedCheckFiles      []TrustedCheckFile
 	Base                   Snapshotter
 	Candidate              Snapshotter
 	BasePath               string
@@ -86,13 +96,22 @@ func CompareRegression(ctx context.Context, req ComparisonRequest) (ComparisonRe
 		return ComparisonResult{}, errors.New("candidate-supplied policy override is not permitted")
 	}
 	if req.Check.ID == "" || len(req.Check.Argv) == 0 || req.Check.TimeoutSeconds < 1 ||
-		strings.TrimSpace(req.ExpectedBaselineMarker) == "" || strings.TrimSpace(req.Runner.Identity()) == "" {
-		return ComparisonResult{}, errors.New("trusted check, expected baseline assertion marker and executor identity are required")
+		strings.TrimSpace(req.ExpectedBaselineMarker) == "" || strings.TrimSpace(req.Runner.Identity()) == "" ||
+		len(req.TrustedCheckFiles) == 0 {
+		return ComparisonResult{}, errors.New("trusted check, assertion marker, trusted check files and executor identity are required")
+	}
+	seenFiles := make(map[string]bool, len(req.TrustedCheckFiles))
+	for _, file := range req.TrustedCheckFiles {
+		if !validTrustedCheckPath(file.Path) || len(file.Content) == 0 || seenFiles[file.Path] {
+			return ComparisonResult{}, fmt.Errorf("invalid or duplicate trusted check file %q", file.Path)
+		}
+		seenFiles[file.Path] = true
 	}
 	checkJSON, err := json.Marshal(struct {
-		Check                  manifest.Check `json:"check"`
-		ExpectedBaselineMarker string         `json:"expected_baseline_marker"`
-	}{req.Check, req.ExpectedBaselineMarker})
+		Check                  manifest.Check     `json:"check"`
+		ExpectedBaselineMarker string             `json:"expected_baseline_marker"`
+		TrustedCheckFiles      []TrustedCheckFile `json:"trusted_check_files"`
+	}{req.Check, req.ExpectedBaselineMarker, req.TrustedCheckFiles})
 	if err != nil {
 		return ComparisonResult{}, err
 	}
@@ -118,6 +137,9 @@ func CompareRegression(ctx context.Context, req ComparisonRequest) (ComparisonRe
 	for _, path := range candidate.Paths {
 		if verifierProtected(path) {
 			return result, errors.New("candidate modifies trusted verification policy")
+		}
+		if seenFiles[path] {
+			return result, fmt.Errorf("candidate modifies trusted check file %q", path)
 		}
 	}
 	result.BaseTreeDigest, result.CandidateDigest = base.TreeDigest, candidate.TreeDigest
@@ -159,7 +181,7 @@ func CompareRegression(ctx context.Context, req ComparisonRequest) (ComparisonRe
 			result.Outcome = ComparisonRegressionReproduced
 		case result.Base.Outcome == "pass" && result.Candidate.Outcome == "pass":
 			result.Outcome = ComparisonPassPass
-		case result.Base.Outcome == "pass" && result.Candidate.Outcome == "failure":
+		case result.Base.Outcome == "pass" && result.Candidate.Outcome != "pass":
 			result.Outcome = ComparisonPassFail
 		default:
 			result.Outcome = ComparisonFailFail
@@ -174,11 +196,31 @@ func CompareRegression(ctx context.Context, req ComparisonRequest) (ComparisonRe
 func runComparisonSide(ctx context.Context, req ComparisonRequest, path string, timeout time.Duration) ComparisonExecution {
 	bounded, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	got := req.Runner.RunTree(bounded, path, append([]string(nil), req.Check.Argv...), timeout)
+	got := req.Runner.RunTree(bounded, path, append([]string(nil), req.Check.Argv...), cloneTrustedCheckFiles(req.TrustedCheckFiles), timeout)
 	if errors.Is(bounded.Err(), context.DeadlineExceeded) {
 		got.TimedOut = true
 	}
 	return got
+}
+
+func validTrustedCheckPath(path string) bool {
+	if path == "" || strings.HasPrefix(path, "/") || strings.Contains(path, "\\") || strings.ContainsRune(path, '\x00') {
+		return false
+	}
+	for _, part := range strings.Split(path, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneTrustedCheckFiles(files []TrustedCheckFile) []TrustedCheckFile {
+	out := make([]TrustedCheckFile, len(files))
+	for i, file := range files {
+		out[i] = TrustedCheckFile{Path: file.Path, Content: append([]byte(nil), file.Content...)}
+	}
+	return out
 }
 
 func comparisonSide(ex ComparisonExecution, marker string) ComparisonSide {
