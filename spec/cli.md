@@ -18,6 +18,7 @@ an explanation and must not imply that work was performed.
 | `altruforge projects remove <owner/repo>` | Implemented: remove a local selection without altering upstream |
 | `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Implemented and covered by process fixtures and a recorded Linux live handoff: preflights dependencies, selects/leases a permitted task, prepares a pinned workspace, runs Codex and isolated checks, then attempts idempotent Draft PR handoff |
 | `altruforge preview <owner/repo> [--json]` | Implemented: read-only policy, issue, open-PR-marker and coordinator snapshot; displays eligibility and capacity without ranking, claiming, creating a run, preparing a workspace or executing project code |
+| `altruforge check --base REV [--json]` | Implemented: independently verify the local tracked, staged and untracked change against policy read from the resolved base; run only checks declared by that base in the controlled executor; never contacts GitHub or a model and never authorizes publication |
 | `altruforge status [run-id] [--json]` | Implemented: read local durable run state and persisted Draft PR handoff metadata |
 | `altruforge resume <run-id> [--json]` | Implemented and covered by process recovery fixtures: revalidates the saved run and resumes only a paused run |
 | `altruforge stop <run-id> [--json]` | Implemented and covered by process termination fixtures: requests cancellation from a live owner and waits for its lock release; a paused publication remains resumable for ambiguous-effect reconciliation |
@@ -110,6 +111,37 @@ matching immutable pins. Review that pinned source and configure GitHub branch
 protection and Actions permissions separately before adding the workflow.
 Generation is exclusive: any target-file collision or write failure is an error,
 and files created earlier in that invocation are removed on failure.
+
+`check` resolves `REV` to a full commit object ID and reads the manifest and
+instruction files from that commit, never from the working tree or index. The
+candidate consists of tracked working-tree contents (including staged and
+unstaged changes), staged additions, and non-ignored untracked regular files.
+Tracked deletions are included. Ignored untracked files are excluded. A path
+that is out of reviewed scope, changes reviewed policy or verifier controls,
+cannot be read as a regular in-repository file, or cannot be represented safely
+is rejected before execution. The index and original checkout are not modified.
+
+The candidate is copied into a private immutable-by-verification workspace;
+the controlled executor runs only the exact check argv and limits from the
+base-pinned manifest. Checks never run through a host shell. If Docker isolation
+or required resource controls are unavailable, execution evidence is
+`unavailable` and the command fails closed. Candidate identity is checked
+before and after each check. A candidate mutation invalidates the report and
+does not modify the source checkout. Detected CI workflows and repository
+instructions are data and are not automatically executed.
+
+The JSON report uses `spec/schemas/local-check-report.schema.json`. Each check
+has exactly one state: `passed`, `failed`, or `unavailable`; an unavailable
+exit code is null and cannot satisfy a required check. A configured AF-03
+regression comparison is separate comparative evidence and cannot change the
+required-check verdict. A passing local check means only that the reported
+checks passed for the identified local candidate. It is not a trusted upstream
+attestation, maintainer approval, lease, or authorization to publish.
+
+Exit code 0 means every required configured check passed. Exit code 2 means
+invalid arguments, base, policy, or candidate scope. Exit code 4 means
+isolation or required evidence is unavailable. Exit code 5 means a configured
+required check failed or candidate integrity could not be maintained.
 
 | Code | Meaning |
 | --- | --- |

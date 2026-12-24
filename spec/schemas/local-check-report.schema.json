@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:altruforge:draft-0.1:local-check-report",
+  "title": "Altruforge local check report draft 0.1",
+  "type": "object",
+  "properties": {
+    "schema_version": { "const": "0.1" },
+    "status": { "enum": ["passed", "failed", "unavailable"] },
+    "base_sha": { "type": "string", "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$" },
+    "policy_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "candidate_id": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "candidate_tree_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "changed_paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+    "reproducible_command": { "type": "string", "minLength": 1 },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "required": { "type": "boolean" },
+          "status": { "enum": ["passed", "failed", "unavailable"] },
+          "exit_code": { "type": ["integer", "null"] },
+          "timed_out": { "type": "boolean" },
+          "detail": { "type": "string" }
+        },
+        "required": ["id", "required", "status", "exit_code", "timed_out", "detail"],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
+    "comparison": { "anyOf": [{ "type": "object" }, { "type": "null" }] },
+    "publication_authorized": { "const": false },
+    "summary": { "type": "string", "minLength": 1 }
+  },
+  "required": [
+    "schema_version", "status", "base_sha", "policy_digest", "candidate_id",
+    "candidate_tree_digest", "changed_paths", "reproducible_command", "checks",
+    "comparison", "publication_authorized", "summary"
+  ],
+  "additionalProperties": false
+}
