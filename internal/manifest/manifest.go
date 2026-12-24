@@ -102,6 +102,25 @@ type ContributorLimits struct {
 // Load reads the manifest and instructions exclusively from repoRoot at the given base.
 // repoRoot must already identify the checked-out pinned base; callers retain BaseCommit.
 func Load(r io.Reader, repoRoot, baseCommit string, contributor ContributorLimits) (*Effective, error) {
+	return load(r, baseCommit, contributor, func(path string) (string, error) {
+		return readPinned(repoRoot, path)
+	})
+}
+
+// LoadFiles validates a manifest and its already-fetched instruction files
+// without requiring a checkout or creating a temporary repository workspace.
+// Callers must bind files to baseCommit before calling this function.
+func LoadFiles(r io.Reader, baseCommit string, contributor ContributorLimits, files map[string]string) (*Effective, error) {
+	return load(r, baseCommit, contributor, func(path string) (string, error) {
+		content, ok := files[path]
+		if !ok {
+			return "", fmt.Errorf("instruction file %q was not provided at the pinned base", path)
+		}
+		return content, nil
+	})
+}
+
+func load(r io.Reader, baseCommit string, contributor ContributorLimits, readInstruction func(string) (string, error)) (*Effective, error) {
 	b, err := io.ReadAll(io.LimitReader(r, MaxManifestBytes+1))
 	if err != nil {
 		return nil, err
@@ -146,7 +165,7 @@ func Load(r io.Reader, repoRoot, baseCommit string, contributor ContributorLimit
 		return nil, errors.New("base commit must be a full 40- or 64-character hexadecimal object ID")
 	}
 	for _, p := range m.Instructions {
-		content, err := readPinned(repoRoot, p)
+		content, err := readInstruction(p)
 		if err != nil {
 			return nil, fmt.Errorf("instruction %q: %w", p, err)
 		}

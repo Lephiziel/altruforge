@@ -2,6 +2,7 @@ package manifest
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,29 @@ func TestLoadDisabledAndEffectivePolicy(t *testing.T) {
 	}
 	if e.Manifest.Limits.MaxDurationSeconds != 900 || e.Manifest.Limits.MaxAttempts != 1 {
 		t.Fatalf("limits not reduced: %+v", e.Manifest.Limits)
+	}
+}
+
+func TestLoadFilesMatchesPinnedCheckoutWithoutCreatingWorkspace(t *testing.T) {
+	raw := fixture(t)
+	fromCheckout, err := loadText(t, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, file := range fromCheckout.Manifest.Instructions {
+		content, readErr := os.ReadFile(filepath.Join("../..", filepath.FromSlash(file)))
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		files[file] = string(content)
+	}
+	fromFiles, err := LoadFiles(strings.NewReader(raw), strings.Repeat("0", 40), ContributorLimits{MaxDurationSeconds: 900, MaxAttempts: 1}, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fromFiles.PolicyDigest != fromCheckout.PolicyDigest {
+		t.Fatalf("digest mismatch: files=%s checkout=%s", fromFiles.PolicyDigest, fromCheckout.PolicyDigest)
 	}
 }
 

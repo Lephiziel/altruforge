@@ -9,6 +9,12 @@ execute project code. A later `run` performs discovery and filtering again,
 then ranks (when configured) and requests its own lease. Preview output is not
 an authorization or a promise of selection.
 
+Preview obtains the public repository base, manifest, and declared instruction
+files through read-only GitHub API calls. `manifest.LoadFiles` validates those
+pinned contents in memory; preview does not clone or create a temporary
+checkout. Disabled policy is displayed as disabled instead of being treated as
+an authorization to run.
+
 ## Eligibility
 
 A candidate must be an open GitHub issue with every configured required label, no configured excluded label, and an explicit `Acceptance Criteria` Markdown heading containing at least one non-empty, non-placeholder list item. Label matching is case-insensitive. Closed issues, issue-shaped PR records, tracked published tasks, tasks with an unresolved coordinator reservation, active leases according to the coordinator's server time, and tasks with an open PR carrying the stable Altruforge run/task markers are excluded.

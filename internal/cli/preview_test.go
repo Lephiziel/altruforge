@@ -2,7 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -147,5 +152,99 @@ func TestPreviewReadFailuresAreRedactedAndDistinct(t *testing.T) {
 		if ExitCode(err) != test.code || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "secret") {
 			t.Fatalf("classify %s %q => %v (code %d)", test.source, test.err, err, ExitCode(err))
 		}
+	}
+}
+
+type strictReadOnlyRunner struct {
+	t     *testing.T
+	calls []string
+}
+
+func (r *strictReadOnlyRunner) Run(_ context.Context, executable string, args ...string) ([]byte, error) {
+	if executable != "gh" || len(args) == 0 || args[0] != "api" {
+		return nil, fmt.Errorf("strict preview transport rejected command %q %q", executable, strings.Join(args, " "))
+	}
+	for _, arg := range args {
+		if arg == "-X" || arg == "--method" || strings.HasPrefix(arg, "--method=") {
+			return nil, fmt.Errorf("strict preview transport rejected method override")
+		}
+	}
+	r.calls = append(r.calls, strings.Join(args, " "))
+	target := ""
+	for _, arg := range args[1:] {
+		if strings.HasPrefix(arg, "repos/") {
+			target = arg
+		}
+	}
+	switch {
+	case target == "repos/owner/repo":
+		return []byte(`{"full_name":"owner/repo","default_branch":"main","private":false,"visibility":"public"}`), nil
+	case target == "repos/owner/repo/commits/main":
+		return []byte(strings.Repeat("a", 40)), nil
+	case strings.HasPrefix(target, "repos/owner/repo/contents/.altruforge/project.yaml?ref="):
+		return encodedFile(r.t, strings.ReplaceAll(testProjectPolicy(r.t), "example/project", "owner/repo")), nil
+	case strings.HasPrefix(target, "repos/owner/repo/contents/AGENTS.md?ref="):
+		return encodedFile(r.t, "Instructions only. Never execute this file."), nil
+	case strings.HasPrefix(target, "repos/owner/repo/contents/.altruforge/instructions.md?ref="):
+		return encodedFile(r.t, "Additional read-only fixture instructions."), nil
+	case strings.HasPrefix(target, "repos/owner/repo/issues?"):
+		return []byte(`{"number":7,"state":"open","title":"private title","body":"## Acceptance Criteria\n- fixture body must not leak","labels":[],"created_at":"2026-12-24T00:00:00Z"}`), nil
+	case strings.HasPrefix(target, "repos/owner/repo/pulls?"):
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("strict preview transport rejected unexpected API path")
+	}
+}
+
+func encodedFile(t *testing.T, content string) []byte {
+	t.Helper()
+	payload, err := json.Marshal(map[string]string{"type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(content))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return payload
+}
+
+func testProjectPolicy(t *testing.T) string {
+	t.Helper()
+	content, err := os.ReadFile("../../examples/project.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
+}
+
+type strictReadOnlyBackend struct {
+	reads int
+}
+
+func (b *strictReadOnlyBackend) Read(context.Context) (coordinator.State, string, time.Time, error) {
+	b.reads++
+	return coordinator.EmptyState(), strings.Repeat("b", 40), time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC), nil
+}
+
+func (b *strictReadOnlyBackend) CompareAndSwap(context.Context, string, coordinator.State) (string, error) {
+	panic("preview attempted a coordinator write")
+}
+
+func TestGitHubPreviewReaderIsStrictlyReadOnlyAndCreatesNoWorkspace(t *testing.T) {
+	runner := &strictReadOnlyRunner{t: t}
+	backend := &strictReadOnlyBackend{}
+	cmd := &cobra.Command{}
+	snapshot, err := (githubPreviewReader{runner: runner, backend: backend}).ReadPreview(cmd, "owner/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Policy.Enabled {
+		t.Fatal("disabled policy was not preserved in preview snapshot")
+	}
+	if len(snapshot.Issues) != 1 || backend.reads != 1 || len(runner.calls) != 7 {
+		t.Fatalf("unexpected read-only observations: issue_count=%d backend_reads=%d GitHub reads=%d calls=%v", len(snapshot.Issues), backend.reads, len(runner.calls), runner.calls)
+	}
+	// Runner permits only gh api requests without a method override. Backend
+	// deliberately panics on CAS. Neither interface exposes run, rank, model,
+	// Docker, fork, comment, workspace, or target execution operations.
+	if !strings.Contains(snapshot.Issues[0].Body, "fixture body") {
+		t.Fatal("fixture issue payload was not loaded for eligibility filtering")
 	}
 }

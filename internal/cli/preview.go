@@ -1,16 +1,25 @@
 package cli
 
 import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Lephiziel/altruforge/internal/coordinator"
+	forgegithub "github.com/Lephiziel/altruforge/internal/forge/github"
 	"github.com/Lephiziel/altruforge/internal/manifest"
 	"github.com/Lephiziel/altruforge/internal/task"
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 )
 
 type previewSnapshot struct {
@@ -27,14 +36,25 @@ type previewReader interface {
 	ReadPreview(*cobra.Command, string) (previewSnapshot, error)
 }
 
-type githubPreviewReader struct{}
+type previewBackend interface {
+	Read(context.Context) (coordinator.State, string, time.Time, error)
+}
 
-func (githubPreviewReader) ReadPreview(cmd *cobra.Command, repository string) (previewSnapshot, error) {
-	project, err := inspectRunProject(cmd.Context(), repository)
-	if err != nil {
-		return previewSnapshot{}, exitError{code: 4, err: errors.New("project policy or read permissions could not be validated")}
+type githubPreviewReader struct {
+	runner  task.CommandRunner
+	backend previewBackend
+}
+
+func (r githubPreviewReader) ReadPreview(cmd *cobra.Command, repository string) (previewSnapshot, error) {
+	runner := r.runner
+	if runner == nil {
+		runner = forgegithub.ExecRunner{}
 	}
-	source := task.GitHubSource{Repository: repository}
+	policy, base, err := readPreviewPolicy(cmd.Context(), runner, repository)
+	if err != nil {
+		return previewSnapshot{}, err
+	}
+	source := task.GitHubSource{Repository: repository, Runner: runner}
 	issues, err := source.ListIssues(cmd.Context())
 	if err != nil {
 		return previewSnapshot{}, classifyPreviewReadError("issues", err)
@@ -44,15 +64,107 @@ func (githubPreviewReader) ReadPreview(cmd *cobra.Command, repository string) (p
 		return previewSnapshot{}, classifyPreviewReadError("pull requests", err)
 	}
 	parts := strings.SplitN(repository, "/", 2)
-	backend := &coordinator.GitHubBackend{Owner: parts[0], Repository: parts[1]}
+	backend := r.backend
+	if backend == nil {
+		backend = &coordinator.GitHubBackend{Owner: parts[0], Repository: parts[1]}
+	}
 	state, revision, now, err := backend.Read(cmd.Context())
 	if err != nil {
 		return previewSnapshot{}, classifyPreviewReadError("coordinator", err)
 	}
 	return previewSnapshot{
-		Policy: project.Policy.Manifest, Base: project.Policy.BaseCommit, Revision: revision, Now: now.UTC(),
+		Policy: policy, Base: base, Revision: revision, Now: now.UTC(),
 		Issues: issues, PRTasks: prTasks, State: state,
 	}, nil
+}
+
+var previewCommitPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+func readPreviewPolicy(ctx context.Context, runner task.CommandRunner, repository string) (manifest.Manifest, string, error) {
+	run := func(args ...string) ([]byte, error) {
+		return runner.Run(ctx, "gh", args...)
+	}
+	repoData, err := run("api", "repos/"+repository)
+	if err != nil {
+		return manifest.Manifest{}, "", classifyPreviewReadError("project policy", err)
+	}
+	var repo struct {
+		FullName      string `json:"full_name"`
+		DefaultBranch string `json:"default_branch"`
+		Private       bool   `json:"private"`
+		Visibility    string `json:"visibility"`
+	}
+	if json.Unmarshal(repoData, &repo) != nil || repo.Private || repo.Visibility != "public" || !strings.EqualFold(repo.FullName, repository) || repo.DefaultBranch == "" {
+		return manifest.Manifest{}, "", exitError{code: 2, err: errors.New("GitHub repository identity or visibility is invalid")}
+	}
+	commitData, err := run("api", "repos/"+repository+"/commits/"+url.PathEscape(repo.DefaultBranch), "--jq", ".sha")
+	if err != nil {
+		return manifest.Manifest{}, "", classifyPreviewReadError("project policy", err)
+	}
+	base := strings.TrimSpace(string(commitData))
+	if !previewCommitPattern.MatchString(base) {
+		return manifest.Manifest{}, "", exitError{code: 5, err: errors.New("GitHub returned an invalid project base revision")}
+	}
+	manifestData, err := readPreviewFile(ctx, runner, repository, ".altruforge/project.yaml", base)
+	if err != nil {
+		return manifest.Manifest{}, "", err
+	}
+	var declared manifest.Manifest
+	if err = yaml.Unmarshal(manifestData, &declared); err != nil {
+		return manifest.Manifest{}, "", exitError{code: 2, err: errors.New("project policy is malformed")}
+	}
+	files := make(map[string]string, len(declared.Instructions))
+	for _, file := range declared.Instructions {
+		if !safePreviewPath(file) {
+			return manifest.Manifest{}, "", exitError{code: 2, err: errors.New("project policy contains an invalid instruction path")}
+		}
+		data, readErr := readPreviewFile(ctx, runner, repository, file, base)
+		if readErr != nil {
+			return manifest.Manifest{}, "", readErr
+		}
+		files[file] = string(data)
+	}
+	effective, err := manifest.LoadFiles(strings.NewReader(string(manifestData)), base, manifest.ContributorLimits{}, files)
+	if err != nil {
+		return manifest.Manifest{}, "", exitError{code: 2, err: errors.New("project policy is invalid")}
+	}
+	return effective.Manifest, base, nil
+}
+
+func readPreviewFile(ctx context.Context, runner task.CommandRunner, repository, file, base string) ([]byte, error) {
+	target := "repos/" + repository + "/contents/" + file + "?ref=" + url.QueryEscape(base)
+	output, err := runner.Run(ctx, "gh", "api", target)
+	if err != nil {
+		return nil, classifyPreviewReadError("project policy", err)
+	}
+	if len(output) > 16<<20 {
+		return nil, exitError{code: 5, err: errors.New("project policy response exceeded its safety limit")}
+	}
+	var response struct {
+		Type     string `json:"type"`
+		Encoding string `json:"encoding"`
+		Content  string `json:"content"`
+	}
+	if json.Unmarshal(output, &response) != nil || response.Type != "file" || response.Encoding != "base64" {
+		return nil, exitError{code: 2, err: errors.New("project policy file is missing or malformed")}
+	}
+	content, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(response.Content, "\n", ""))
+	if err != nil {
+		return nil, exitError{code: 2, err: errors.New("project policy file encoding is invalid")}
+	}
+	return content, nil
+}
+
+func safePreviewPath(file string) bool {
+	if file == "" || strings.HasPrefix(file, "/") || strings.ContainsAny(file, "\\:\x00\r\n") || path.Clean(file) != file {
+		return false
+	}
+	for _, segment := range strings.Split(file, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 func classifyPreviewReadError(source string, err error) error {
@@ -92,7 +204,8 @@ func newPreviewCommandWithReader(reader previewReader, jsonMode *bool) *cobra.Co
 		if snapshot.Policy.Tasks.Source != "github_issues" ||
 			snapshot.Policy.Tasks.Selection != "oldest_first" && snapshot.Policy.Tasks.Selection != "agent_ranked" ||
 			snapshot.Policy.Tasks.MaxActiveLeases < 1 || snapshot.Policy.Tasks.MaxOpenPullRequests < 1 ||
-			snapshot.Policy.Limits.MaxDurationSeconds < 60 || snapshot.Policy.Limits.MaxDurationSeconds > 86400 {
+			snapshot.Policy.Limits.MaxDurationSeconds < 60 || snapshot.Policy.Limits.MaxDurationSeconds > 86400 ||
+			hasControlCharacters(snapshot.Policy.Policy.AllowedPaths) {
 			return exitError{code: 2, err: errors.New("project task policy is invalid or unsupported")}
 		}
 		summary, err := task.FilterCandidates(repository, snapshot.Issues, snapshot.PRTasks, snapshot.State, snapshot.Now, snapshot.Policy)
@@ -144,6 +257,17 @@ func newPreviewCommandWithReader(reader previewReader, jsonMode *bool) *cobra.Co
 		return output(cmd, true, result, "")
 	}
 	return cmd
+}
+
+func hasControlCharacters(values []string) bool {
+	for _, value := range values {
+		for _, character := range value {
+			if unicode.IsControl(character) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func requiredCheckIDs(policy manifest.Manifest) []string {
