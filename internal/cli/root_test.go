@@ -488,40 +488,27 @@ func TestDoctorJSONReportsUnverifiedCapabilitiesAsNotReady(t *testing.T) {
 	}
 }
 
-func TestDoctorRejectsUnqualifiedCodexRelease(t *testing.T) {
-	dir := t.TempDir()
-	codexPath := filepath.Join(dir, "codex")
-	script := "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'codex-cli 0.178.0' ;;\n  login) exit 0 ;;\n  *) exit 1 ;;\nesac\n"
-	if err := os.WriteFile(codexPath, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir)
-	var out bytes.Buffer
-	err := Execute([]string{"doctor", "--json"}, &out, io.Discard)
-	if err == nil || ExitCode(err) != 4 {
-		t.Fatalf("doctor error=%v, exit=%d; want unsupported-release exit 4", err, ExitCode(err))
-	}
-	var got struct {
-		Details struct {
-			Checks []struct {
-				Name      string `json:"name"`
-				Available bool   `json:"available"`
-				Detail    string `json:"detail"`
-			} `json:"checks"`
-		} `json:"details"`
-	}
-	if decodeErr := json.Unmarshal(out.Bytes(), &got); decodeErr != nil {
-		t.Fatalf("doctor JSON: %v (%s)", decodeErr, out.String())
-	}
-	for _, check := range got.Details.Checks {
-		if check.Name == "codex_version" {
-			if check.Available || check.Detail != "found codex-cli 0.178.0; require 0.171.0" {
-				t.Fatalf("unexpected Codex version diagnostic: %+v", check)
+func TestCodexVersionDiagnosticUsesAdapterAllowlist(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		output      string
+		err         error
+		wantOK      bool
+		wantMessage string
+	}{
+		{name: "supported baseline", output: "codex-cli 0.171.0\n", wantOK: true, wantMessage: "compatible codex-cli 0.171.0"},
+		{name: "unqualified candidate", output: "codex-cli 0.178.0\n", wantMessage: "found codex-cli 0.178.0; require 0.171.0"},
+		{name: "unknown version", output: "codex-cli nightly\n", wantMessage: "found codex-cli nightly; require 0.171.0"},
+		{name: "malformed output", output: "unexpected version output\n", wantMessage: "incompatible version; require codex-cli 0.171.0"},
+		{name: "version command failed", err: errors.New("synthetic process failure"), wantMessage: "cannot determine Codex version"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gotOK, gotMessage := codexVersionDiagnostic([]byte(tc.output), tc.err)
+			if gotOK != tc.wantOK || gotMessage != tc.wantMessage {
+				t.Fatalf("codexVersionDiagnostic() = (%t, %q), want (%t, %q)", gotOK, gotMessage, tc.wantOK, tc.wantMessage)
 			}
-			return
-		}
+		})
 	}
-	t.Fatal("doctor omitted the Codex version diagnostic")
 }
 
 func TestGenericExecutionFailureUsesExitCodeFive(t *testing.T) {
