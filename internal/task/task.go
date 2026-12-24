@@ -187,12 +187,13 @@ func FilterCandidates(repository string, issues []Candidate, openPRTasks map[str
 				exclusion = "missing_acceptance_criteria"
 			} else {
 				taskID := issue.TaskID(repository)
+				_, reserved := state.Reservations[taskID]
 				switch {
 				case openPRTasks[taskID]:
 					exclusion = "open_pull_request"
 				case publishedTasks[taskID]:
 					exclusion = "published"
-				case state.Reservations[taskID].TaskID != "":
+				case reserved:
 					exclusion = "reserved"
 				case state.Leases[taskID].TaskID != "" && state.Leases[taskID].ExpiresAt.After(serverNow):
 					exclusion = "leased"
