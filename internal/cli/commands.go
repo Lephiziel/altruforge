@@ -67,18 +67,8 @@ func newDoctorCommand() *cobra.Command {
 		codexVersionOK, codexAuthOK := false, false
 		if codexErr == nil {
 			versionOut, versionErr := exec.CommandContext(ctx, codexPath, "--version").Output()
-			version := strings.Fields(string(versionOut))
-			versionOK := versionErr == nil && len(version) == 2 && version[0] == "codex-cli" && version[1] == codex.SupportedCLIVersion
+			versionOK, detail := codexVersionDiagnostic(versionOut, versionErr)
 			codexVersionOK = versionOK
-			detail := "incompatible version; require codex-cli " + codex.SupportedCLIVersion
-			if versionErr != nil {
-				detail = "cannot determine Codex version"
-			} else if len(version) == 2 {
-				detail = "found codex-cli " + version[1] + "; require " + codex.SupportedCLIVersion
-			}
-			if versionOK {
-				detail = "compatible codex-cli " + version[1]
-			}
 			checks = append(checks, check{Name: "codex_version", Available: versionOK, Detail: detail})
 			login := exec.CommandContext(ctx, codexPath, "login", "status")
 			login.Stdout, login.Stderr = io.Discard, io.Discard
@@ -178,6 +168,20 @@ func availablePath(path string, err error) string {
 	}
 	return path
 }
+func codexVersionDiagnostic(output []byte, err error) (bool, string) {
+	if err != nil {
+		return false, "cannot determine Codex version"
+	}
+	fields := strings.Fields(string(output))
+	if len(fields) != 2 || fields[0] != "codex-cli" {
+		return false, "incompatible version; require codex-cli " + codex.SupportedCLIVersion
+	}
+	if !codex.IsSupportedCLIVersion(fields[1]) {
+		return false, "found codex-cli " + fields[1] + "; require " + codex.SupportedCLIVersion
+	}
+	return true, "compatible codex-cli " + fields[1]
+}
+
 func statusDetail(err error, success, failure string) string {
 	if err == nil {
 		return success

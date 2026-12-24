@@ -22,6 +22,6 @@ Logout and project removal must not unexpectedly delete user-owned global provid
 
 ## Provider evidence
 
-Codex is the first adapter. Its documented app-server protocol provides account and session integration. The exact supported version and execution mode belong to MVP-01 evidence.
+Codex is the first adapter. Its documented app-server protocol provides account and session integration. The exact supported version and execution mode belong to MVP-01 evidence. The adapter currently supports only Codex CLI `0.171.0`. AF-09 tested `0.178.0` on Linux, but did not qualify it: workspace enforcement, cancellation, live quota behavior, and live redaction remain unknown for that release. See [AF-09 evidence](../evidence/AF-09-codex-cli-compatibility.md). No version range or automatic fallback is supported.
 
 Additional backends, including Claude, need their own supported-auth and platform evidence. The existence of an SDK does not imply permission to intermediate a subscriber's credentials.

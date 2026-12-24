@@ -589,6 +589,29 @@ func TestDoctorJSONReportsUnverifiedCapabilitiesAsNotReady(t *testing.T) {
 	}
 }
 
+func TestCodexVersionDiagnosticUsesAdapterAllowlist(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		output      string
+		err         error
+		wantOK      bool
+		wantMessage string
+	}{
+		{name: "supported baseline", output: "codex-cli 0.171.0\n", wantOK: true, wantMessage: "compatible codex-cli 0.171.0"},
+		{name: "unqualified candidate", output: "codex-cli 0.178.0\n", wantMessage: "found codex-cli 0.178.0; require 0.171.0"},
+		{name: "unknown version", output: "codex-cli nightly\n", wantMessage: "found codex-cli nightly; require 0.171.0"},
+		{name: "malformed output", output: "unexpected version output\n", wantMessage: "incompatible version; require codex-cli 0.171.0"},
+		{name: "version command failed", err: errors.New("synthetic process failure"), wantMessage: "cannot determine Codex version"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gotOK, gotMessage := codexVersionDiagnostic([]byte(tc.output), tc.err)
+			if gotOK != tc.wantOK || gotMessage != tc.wantMessage {
+				t.Fatalf("codexVersionDiagnostic() = (%t, %q), want (%t, %q)", gotOK, gotMessage, tc.wantOK, tc.wantMessage)
+			}
+		})
+	}
+}
+
 func TestGenericExecutionFailureUsesExitCodeFive(t *testing.T) {
 	if got := ExitCode(errors.New("verification failed")); got != 5 {
 		t.Fatalf("ExitCode = %d; want execution failure 5", got)
