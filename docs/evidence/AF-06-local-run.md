@@ -5,7 +5,7 @@
 - Task: AF-06 · issue [#90](https://github.com/Lephiziel/altruforge/issues/90)
 - Branch: `implementation/af-06`
 - Base: `593e950daa16b67008aa114145f80858cd9cccd3` (current `main` when the isolated branch was created)
-- Tested head: recorded in the focused AF-06 pull request
+- Tested implementation head: `2f62156` (the final PR may add only this evidence-record update)
 
 ## Resulting behavior
 
@@ -22,7 +22,7 @@ A passing local run ends at terminal `candidate_ready`. SQLite retains the run m
 
 ## Validation
 
-Environment: Linux amd64. No live Codex turn, GitHub operation, public submission, or release was performed.
+Environment: Linux amd64, `go1.27.5-X:nodwarf5`. No live Codex turn, GitHub operation, public submission, or release was performed.
 
 | Command or fixture | Observed result |
 | --- | --- |
