@@ -431,10 +431,32 @@ func TestWireCallCancellationUnblocksBlockedWrite(t *testing.T) {
 }
 
 func TestAgentRejectsUnsupportedVersionBeforeStarting(t *testing.T) {
-	started := false
-	a := &Agent{Checkpoints: &memoryCheckpoints{}, VersionCheck: func(context.Context, string) (string, error) { return "0.172.0", nil }, StartServer: func(context.Context, string, string) (client, func(), error) { started = true; return nil, nil, nil }}
-	if _, err := a.Run(context.Background(), testRequest(), nil); !errors.Is(err, ErrUnsupported) || started {
-		t.Fatalf("version gate failed: started=%t err=%v", started, err)
+	for _, version := range []string{"0.172.0", "0.178.0", "unknown", ""} {
+		t.Run(version, func(t *testing.T) {
+			started := false
+			a := &Agent{Checkpoints: &memoryCheckpoints{}, VersionCheck: func(context.Context, string) (string, error) { return version, nil }, StartServer: func(context.Context, string, string) (client, func(), error) { started = true; return nil, nil, nil }}
+			if _, err := a.Run(context.Background(), testRequest(), nil); !errors.Is(err, ErrUnsupported) || started {
+				t.Fatalf("version gate failed: started=%t err=%v", started, err)
+			}
+		})
+	}
+}
+
+func TestExactCodexCompatibilityAllowlist(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		want    bool
+	}{
+		{SupportedCLIVersion, true},
+		{"0.178.0", false},
+		{"0.171", false},
+		{"0.171.1", false},
+		{"unknown", false},
+		{"", false},
+	} {
+		if got := IsSupportedCLIVersion(tc.version); got != tc.want {
+			t.Errorf("IsSupportedCLIVersion(%q) = %t, want %t", tc.version, got, tc.want)
+		}
 	}
 }
 
@@ -442,7 +464,14 @@ func TestErrorClassificationDoesNotLeakProviderText(t *testing.T) {
 	for _, tc := range []struct {
 		message string
 		want    error
-	}{{"please login", ErrAuthentication}, {"quota exceeded", ErrQuota}, {"private payload", nil}} {
+	}{
+		{"please login", ErrAuthentication},
+		{"authentication required", ErrAuthentication},
+		{"quota exceeded", ErrQuota},
+		{"usage limit reached", ErrQuota},
+		{"private payload", nil},
+		{"rate window closed", nil},
+	} {
 		err := classifyError(&rpcError{Code: 401, Message: tc.message, Data: json.RawMessage(`{"secret":"never expose"}`)})
 		if tc.want != nil && !errors.Is(err, tc.want) {
 			t.Fatalf("%q: %v", tc.message, err)

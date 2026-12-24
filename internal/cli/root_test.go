@@ -488,6 +488,42 @@ func TestDoctorJSONReportsUnverifiedCapabilitiesAsNotReady(t *testing.T) {
 	}
 }
 
+func TestDoctorRejectsUnqualifiedCodexRelease(t *testing.T) {
+	dir := t.TempDir()
+	codexPath := filepath.Join(dir, "codex")
+	script := "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'codex-cli 0.178.0' ;;\n  login) exit 0 ;;\n  *) exit 1 ;;\nesac\n"
+	if err := os.WriteFile(codexPath, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	var out bytes.Buffer
+	err := Execute([]string{"doctor", "--json"}, &out, io.Discard)
+	if err == nil || ExitCode(err) != 4 {
+		t.Fatalf("doctor error=%v, exit=%d; want unsupported-release exit 4", err, ExitCode(err))
+	}
+	var got struct {
+		Details struct {
+			Checks []struct {
+				Name      string `json:"name"`
+				Available bool   `json:"available"`
+				Detail    string `json:"detail"`
+			} `json:"checks"`
+		} `json:"details"`
+	}
+	if decodeErr := json.Unmarshal(out.Bytes(), &got); decodeErr != nil {
+		t.Fatalf("doctor JSON: %v (%s)", decodeErr, out.String())
+	}
+	for _, check := range got.Details.Checks {
+		if check.Name == "codex_version" {
+			if check.Available || check.Detail != "found codex-cli 0.178.0; require 0.171.0" {
+				t.Fatalf("unexpected Codex version diagnostic: %+v", check)
+			}
+			return
+		}
+	}
+	t.Fatal("doctor omitted the Codex version diagnostic")
+}
+
 func TestGenericExecutionFailureUsesExitCodeFive(t *testing.T) {
 	if got := ExitCode(errors.New("verification failed")); got != 5 {
 		t.Fatalf("ExitCode = %d; want execution failure 5", got)

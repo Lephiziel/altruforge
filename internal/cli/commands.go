@@ -67,7 +67,7 @@ func newDoctorCommand() *cobra.Command {
 		if codexErr == nil {
 			versionOut, versionErr := exec.CommandContext(ctx, codexPath, "--version").Output()
 			version := strings.Fields(string(versionOut))
-			versionOK := versionErr == nil && len(version) == 2 && version[0] == "codex-cli" && version[1] == codex.SupportedCLIVersion
+			versionOK := versionErr == nil && len(version) == 2 && version[0] == "codex-cli" && codex.IsSupportedCLIVersion(version[1])
 			codexVersionOK = versionOK
 			detail := "incompatible version; require codex-cli " + codex.SupportedCLIVersion
 			if versionErr != nil {

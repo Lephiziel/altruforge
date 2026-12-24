@@ -14,6 +14,19 @@ import (
 
 const SupportedCLIVersion = "0.171.0"
 
+// Compatibility is intentionally an explicit release allowlist. A newer CLI
+// is unsupported until its required capability boundaries have evidence.
+var supportedCLIVersions = map[string]struct{}{
+	SupportedCLIVersion: {},
+}
+
+// IsSupportedCLIVersion reports whether the adapter has qualified this exact
+// Codex CLI release. It does not accept ranges or infer compatibility.
+func IsSupportedCLIVersion(version string) bool {
+	_, ok := supportedCLIVersions[version]
+	return ok
+}
+
 var (
 	ErrAuthentication = errors.New("Codex authentication failed")
 	ErrQuota          = errors.New("Codex usage quota exhausted")
@@ -83,7 +96,7 @@ func (a *Agent) VerifyProfile(ctx context.Context, workDir string) error {
 	if err != nil {
 		return fmt.Errorf("check Codex version: %w", err)
 	}
-	if version != SupportedCLIVersion {
+	if !IsSupportedCLIVersion(version) {
 		return fmt.Errorf("%w: got %q, require %q", ErrUnsupported, version, SupportedCLIVersion)
 	}
 	starter := a.StartServer
@@ -128,7 +141,7 @@ func (a *Agent) Run(ctx context.Context, req Request, emit func(Event)) (Session
 	if err != nil {
 		return Session{}, fmt.Errorf("check Codex version: %w", err)
 	}
-	if v != SupportedCLIVersion {
+	if !IsSupportedCLIVersion(v) {
 		return Session{}, fmt.Errorf("%w: got %q, require %q", ErrUnsupported, v, SupportedCLIVersion)
 	}
 	starter := a.StartServer

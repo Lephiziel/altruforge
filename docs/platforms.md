@@ -16,6 +16,8 @@ Full-lifecycle evidence currently covers the recorded Arch Linux x86_64 versions
 
 Minimum OS and provider versions are the intersection of the pinned Go toolchain, coding agent, executor, and authentication requirements. MVP-01 records that matrix; a generic list of OS names is not sufficient.
 
+The Codex adapter supports the exact release `0.171.0` only. Codex CLI `0.178.0` passed Linux app-server startup, JSON-RPC initialization, `thread/start`, login-status, and active profile recognition checks, but was not qualified because live workspace enforcement and cancellation were not observed; live quota and redaction behavior were also not tested. See the [redacted AF-09 capability matrix](evidence/AF-09-codex-cli-compatibility.md). `doctor` and run startup reject `0.178.0`; there is no version range, silent downgrade, or provider billing fallback.
+
 Resolve a container image to an immutable digest and platform before execution. Save both in the checkpoint/report. Resume cannot silently change the image. Native Codex agent sandboxing and Docker-based verification are separate boundaries; passing one does not prove the other.
 
 ## MVP-01 observed boundary status (historical)
