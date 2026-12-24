@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"archive/tar"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -14,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Lephiziel/altruforge/internal/executor"
 	"github.com/Lephiziel/altruforge/internal/manifest"
@@ -99,9 +99,13 @@ func newCheckCommand() *cobra.Command {
 }
 
 func runLocalCheck(ctx context.Context, revision string) (localCheckReport, error) {
-	root, err := os.Getwd()
+	workingDir, err := os.Getwd()
 	if err != nil {
 		return localCheckReport{}, err
+	}
+	root, err := resolveGitRoot(ctx, workingDir)
+	if err != nil {
+		return localCheckReport{}, exitError{code: 2, err: fmt.Errorf("resolve Git working tree: %w", err)}
 	}
 	base, err := gitOutput(ctx, root, "rev-parse", "--verify", "--end-of-options", revision+"^{commit}")
 	if err != nil {
@@ -188,7 +192,7 @@ func runLocalCheck(ctx context.Context, revision string) (localCheckReport, erro
 	if err != nil || sourceAfterCapture != sourceBefore {
 		return localCheckReport{}, errors.New("source checkout changed while candidate bytes were captured")
 	}
-	before, err := localTreeDigest(workspace.Path(), paths)
+	before, err := localTreeDigest(workspace.Path())
 	if err != nil {
 		return localCheckReport{}, err
 	}
@@ -202,45 +206,42 @@ func runLocalCheck(ctx context.Context, revision string) (localCheckReport, erro
 		Checks:              []localCheck{}, Comparison: nil, PublicationAuthorized: false,
 	}
 
+	totalBudget := time.Duration(policy.Manifest.Limits.MaxDurationSeconds) * time.Second
+	runCtx, cancel := context.WithTimeout(ctx, totalBudget)
+	defer cancel()
 	docker, lookErr := exec.LookPath("docker")
 	if lookErr != nil {
 		return unavailableReport(report, policy.Manifest.Checks, "Docker isolation is unavailable")
 	}
 	engine := executor.Executor{Docker: docker}
-	prepared, prepErr := engine.Prepare(ctx, policy.Manifest.Execution, func(context.Context, executor.Identity) error { return nil })
+	prepared, prepErr := engine.Prepare(runCtx, policy.Manifest.Execution, func(context.Context, executor.Identity) error { return nil })
 	if prepErr != nil {
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			report.Checks = executeLocalChecks(runCtx, policy.Manifest.Checks, nil)
+			report.Status = "failed"
+			report.Summary = "Total verification budget exceeded while preparing isolation; this is not authorization to publish."
+			return report, nil
+		}
 		return unavailableReport(report, policy.Manifest.Checks, "Docker isolation or required resource controls are unavailable")
 	}
-	for _, check := range policy.Manifest.Checks {
-		got, runErr := engine.Run(ctx, workspace, prepared, check.Argv, nil)
-		entry := localCheck{ID: check.ID, Required: check.Required, Status: "passed", Detail: "completed"}
-		if runErr != nil {
-			entry.Status = "unavailable"
-			entry.Detail = "controlled executor could not provide evidence"
-		} else {
-			exit := got.ExitCode
-			entry.ExitCode = &exit
-			entry.TimedOut = got.TimedOut
-			if got.ExitCode != 0 || got.TimedOut {
-				entry.Status, entry.Detail = "failed", "configured check did not pass"
-			}
-		}
-		report.Checks = append(report.Checks, entry)
-		after, hashErr := localTreeDigest(workspace.Path(), paths)
-		if hashErr != nil || after != before {
-			return localCheckReport{}, exitError{code: 5, err: errors.New("candidate changed during verification")}
-		}
-		sourceAfterCheck, sourceErr := sourceFingerprint(root, paths)
-		if sourceErr != nil || sourceAfterCheck != sourceBefore {
-			return localCheckReport{}, exitError{code: 5, err: errors.New("original checkout changed during verification")}
-		}
-		if check.Required && entry.Status != "passed" {
-			if entry.Status == "unavailable" {
+	report.Checks = executeLocalChecks(runCtx, policy.Manifest.Checks, func(checkCtx context.Context, check manifest.Check) (executor.Result, error) {
+		return engine.Run(checkCtx, workspace, prepared, check.Argv, nil)
+	})
+	for _, entry := range report.Checks {
+		if entry.Required && entry.Status != "passed" {
+			if entry.Status == "unavailable" && !entry.TimedOut {
 				report.Status = "unavailable"
 			} else {
 				report.Status = "failed"
 			}
 		}
+	}
+	if err = verifyCheckoutUnchanged(root, base, paths, sourceBefore); err != nil {
+		return localCheckReport{}, exitError{code: 5, err: err}
+	}
+	after, hashErr := localTreeDigest(workspace.Path())
+	if hashErr != nil || after != before {
+		return localCheckReport{}, exitError{code: 5, err: errors.New("candidate changed during verification")}
 	}
 	switch report.Status {
 	case "passed":
@@ -251,6 +252,97 @@ func runLocalCheck(ctx context.Context, revision string) (localCheckReport, erro
 		report.Summary = "Required local check evidence is unavailable; this is not authorization to publish."
 	}
 	return report, nil
+}
+
+func resolveGitRoot(ctx context.Context, workingDir string) (string, error) {
+	root, err := gitOutput(ctx, workingDir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return "", errors.New("Git returned an empty working-tree root")
+	}
+	return root, nil
+}
+
+func verifyCheckoutUnchanged(root, base string, expectedPaths []string, expectedFingerprint string) error {
+	integrityCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	currentPaths, err := localChangedPaths(integrityCtx, root, base)
+	if err != nil {
+		return fmt.Errorf("recheck original checkout paths: %w", err)
+	}
+	if !sameLocalPaths(expectedPaths, currentPaths) {
+		return errors.New("original checkout changed during verification")
+	}
+	currentFingerprint, err := sourceFingerprint(root, currentPaths)
+	if err != nil {
+		return fmt.Errorf("recheck original checkout contents: %w", err)
+	}
+	if currentFingerprint != expectedFingerprint {
+		return errors.New("original checkout changed during verification")
+	}
+	return nil
+}
+
+func executeLocalChecks(
+	ctx context.Context,
+	checks []manifest.Check,
+	run func(context.Context, manifest.Check) (executor.Result, error),
+) []localCheck {
+	results := make([]localCheck, 0, len(checks))
+	for _, check := range checks {
+		entry := localCheck{ID: check.ID, Required: check.Required, Status: "unavailable", Detail: "check was not run"}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			entry.Status, entry.TimedOut = "failed", true
+			entry.Detail = "total verification budget exceeded before check started"
+			results = append(results, entry)
+			continue
+		}
+		checkCtx, cancel := context.WithTimeout(ctx, time.Duration(check.TimeoutSeconds)*time.Second)
+		if run == nil {
+			cancel()
+			entry.Status, entry.TimedOut = "failed", true
+			entry.Detail = "total verification budget exceeded before check started"
+			results = append(results, entry)
+			continue
+		}
+		got, runErr := run(checkCtx, check)
+		timedOut := got.TimedOut || errors.Is(checkCtx.Err(), context.DeadlineExceeded)
+		cancel()
+		entry.ExitCode = nil
+		switch {
+		case timedOut:
+			entry.Status, entry.TimedOut = "failed", true
+			entry.Detail = "configured check exceeded its time budget"
+		case runErr != nil:
+			entry.Status = "unavailable"
+			entry.Detail = "controlled executor could not provide evidence"
+		default:
+			exitCode := got.ExitCode
+			entry.ExitCode = &exitCode
+			if exitCode != 0 {
+				entry.Status, entry.Detail = "failed", "configured check did not pass"
+			} else {
+				entry.Status, entry.Detail = "passed", "completed"
+			}
+		}
+		results = append(results, entry)
+	}
+	return results
+}
+
+func sameLocalPaths(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func unavailableReport(report localCheckReport, checks []manifest.Check, reason string) (localCheckReport, error) {
@@ -300,53 +392,59 @@ func localChangedPaths(ctx context.Context, root, base string) ([]string, error)
 }
 
 func materializeBase(ctx context.Context, root, base, target string) error {
-	command := exec.CommandContext(ctx, "git", "-C", root, "archive", "--format=tar", base)
-	output, err := command.Output()
+	listing, err := gitOutput(ctx, root, "ls-tree", "-rz", "--full-tree", base)
 	if err != nil {
-		return fmt.Errorf("archive base tree: %w", err)
+		return fmt.Errorf("list base tree: %w", err)
 	}
-	reader := tar.NewReader(bytes.NewReader(output))
-	for {
-		header, nextErr := reader.Next()
-		if errors.Is(nextErr, io.EOF) {
-			return nil
-		}
-		if nextErr != nil {
-			return nextErr
-		}
-		if header.Typeflag == tar.TypeXHeader || header.Typeflag == tar.TypeXGlobalHeader {
+	for _, entry := range strings.Split(listing, "\x00") {
+		if entry == "" {
 			continue
 		}
-		if header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeRegA && header.Typeflag != tar.TypeDir {
-			return errors.New("base tree contains unsupported file type")
+		metadata, path, ok := strings.Cut(entry, "\t")
+		if !ok {
+			return errors.New("base tree entry is malformed")
 		}
-		name := filepath.Clean(filepath.FromSlash(header.Name))
+		fields := strings.Fields(metadata)
+		if len(fields) != 3 || (fields[1] != "blob" && fields[1] != "commit") {
+			return fmt.Errorf("unsupported base tree entry %q", path)
+		}
+		if fields[1] != "blob" {
+			return fmt.Errorf("base tree contains unsupported git object at %q", path)
+		}
+		name := filepath.Clean(filepath.FromSlash(path))
 		if name == "." || filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
-			return errors.New("base archive contains unsafe path")
+			return errors.New("base tree contains unsafe path")
 		}
-		path := filepath.Join(target, name)
-		if header.Typeflag == tar.TypeDir {
-			if err = os.MkdirAll(path, 0700); err != nil {
+		content, blobErr := gitOutput(ctx, root, "cat-file", "blob", fields[2])
+		if blobErr != nil {
+			return fmt.Errorf("read base blob %q: %w", path, blobErr)
+		}
+		destination := filepath.Join(target, name)
+		if err = os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
+			return err
+		}
+		switch fields[0] {
+		case "100644", "100755":
+			mode := os.FileMode(0644)
+			if fields[0] == "100755" {
+				mode = 0755
+			}
+			if err = os.WriteFile(destination, []byte(content), mode); err != nil {
 				return err
 			}
-			continue
-		}
-		if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			return err
-		}
-		content, readErr := io.ReadAll(reader)
-		if readErr != nil {
-			return readErr
-		}
-		if err = os.WriteFile(path, content, os.FileMode(header.Mode)&0777); err != nil {
-			return err
+		case "120000":
+			if err = os.Symlink(content, destination); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("unsupported base file mode %q at %q", fields[0], path)
 		}
 	}
+	return nil
 }
 
-func localTreeDigest(root string, paths []string) (string, error) {
+func localTreeDigest(root string) (string, error) {
 	h := sha256.New()
-	_ = paths
 	var names []string
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -355,7 +453,7 @@ func localTreeDigest(root string, paths []string) (string, error) {
 		if entry.IsDir() {
 			return nil
 		}
-		if !entry.Type().IsRegular() {
+		if !entry.Type().IsRegular() && entry.Type()&os.ModeSymlink == 0 {
 			return fmt.Errorf("candidate contains unsupported file type: %s", path)
 		}
 		relative, relErr := filepath.Rel(root, path)
@@ -370,13 +468,24 @@ func localTreeDigest(root string, paths []string) (string, error) {
 	}
 	sort.Strings(names)
 	for _, path := range names {
-		data, readErr := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
-		if readErr != nil {
-			return "", readErr
-		}
-		info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(path)))
+		full := filepath.Join(root, filepath.FromSlash(path))
+		info, statErr := os.Lstat(full)
 		if statErr != nil {
 			return "", statErr
+		}
+		var data []byte
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, linkErr := os.Readlink(full)
+			if linkErr != nil {
+				return "", linkErr
+			}
+			data = []byte(target)
+		} else {
+			data, statErr = os.ReadFile(full)
+		}
+		readErr := statErr
+		if readErr != nil {
+			return "", readErr
 		}
 		_, _ = io.WriteString(h, fmt.Sprintf("%d\x00%s\x00%o\x00%d\x00", len(path), path, info.Mode().Perm(), len(data)))
 		_, _ = h.Write(data)

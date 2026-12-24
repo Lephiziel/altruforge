@@ -9,6 +9,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Lephiziel/altruforge/internal/executor"
+	"github.com/Lephiziel/altruforge/internal/manifest"
 )
 
 func TestReportedCheckErrorPreservesExitCodeWithoutSecondJSONError(t *testing.T) {
@@ -92,6 +96,135 @@ func TestLocalChangedPathsExcludesIgnoredUntracked(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Fatalf("ignored untracked paths included: %#v", got)
+	}
+}
+
+func TestMaterializeBaseUsesGitBlobsDespiteExportIgnore(t *testing.T) {
+	root := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+	}
+	run("init", "-q")
+	run("config", "user.name", "Fixture")
+	run("config", "user.email", "fixture@example.invalid")
+	if err := os.WriteFile(filepath.Join(root, ".gitattributes"), []byte("internal/regression_test.go export-ignore\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "internal"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	want := []byte("package internal\nfunc regressionAssertion() bool { return false }\n")
+	if err := os.WriteFile(filepath.Join(root, "internal", "regression_test.go"), want, 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-qm", "base")
+	base := mustGitOutput(t, root, "rev-parse", "HEAD")
+
+	target := t.TempDir()
+	if err := materializeBase(context.Background(), root, base, target); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(target, "internal", "regression_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("materialized blob = %q, want %q", got, want)
+	}
+}
+
+func TestResolveGitRootFromSubdirectory(t *testing.T) {
+	root := t.TempDir()
+	cmd := exec.Command("git", "-C", root, "init", "-q")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("initialize fixture repository: %v: %s", err, output)
+	}
+	subdir := filepath.Join(root, "src", "nested")
+	if err := os.MkdirAll(subdir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	got, err := resolveGitRoot(context.Background(), subdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != root {
+		t.Fatalf("resolved root = %q, want %q", got, root)
+	}
+}
+
+func TestExecuteLocalChecksAppliesPerCheckAndOverallDeadlines(t *testing.T) {
+	checks := []manifest.Check{
+		{ID: "slow", TimeoutSeconds: 1, Required: true},
+		{ID: "fast", TimeoutSeconds: 1, Required: true},
+	}
+	calls := 0
+	results := executeLocalChecks(context.Background(), checks, func(ctx context.Context, check manifest.Check) (executor.Result, error) {
+		calls++
+		if check.ID == "slow" {
+			<-ctx.Done()
+			return executor.Result{TimedOut: errors.Is(ctx.Err(), context.DeadlineExceeded)}, ctx.Err()
+		}
+		return executor.Result{ExitCode: 0}, nil
+	})
+	if calls != 2 || results[0].Status != "failed" || !results[0].TimedOut || results[1].Status != "passed" {
+		t.Fatalf("per-check timeout results = %#v; calls = %d", results, calls)
+	}
+
+	totalCtx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	calls = 0
+	results = executeLocalChecks(totalCtx, checks, func(ctx context.Context, _ manifest.Check) (executor.Result, error) {
+		calls++
+		<-ctx.Done()
+		return executor.Result{TimedOut: errors.Is(ctx.Err(), context.DeadlineExceeded)}, ctx.Err()
+	})
+	if calls != 1 || len(results) != 2 || !results[0].TimedOut || !results[1].TimedOut ||
+		results[0].Status != "failed" || results[1].Status != "failed" {
+		t.Fatalf("overall deadline results = %#v; calls = %d", results, calls)
+	}
+}
+
+func TestVerifyCheckoutUnchangedDetectsNewTrackedChange(t *testing.T) {
+	root := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+	}
+	run("init", "-q")
+	run("config", "user.name", "Fixture")
+	run("config", "user.email", "fixture@example.invalid")
+	for _, name := range []string{"changed.go", "other.go"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("package fixture\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("add", ".")
+	run("commit", "-qm", "base")
+	base := mustGitOutput(t, root, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(root, "changed.go"), []byte("package fixture\n// initial change\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	initialPaths, err := localChangedPaths(context.Background(), root, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialFingerprint, err := sourceFingerprint(root, initialPaths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "other.go"), []byte("package fixture\n// changed during check\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyCheckoutUnchanged(root, base, initialPaths, initialFingerprint); err == nil {
+		t.Fatal("expected newly modified tracked path to invalidate the checkout snapshot")
 	}
 }
 
