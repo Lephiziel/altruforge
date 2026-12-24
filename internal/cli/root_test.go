@@ -521,6 +521,15 @@ func TestRunPreflightFailsClosedWhenCodexIsMissing(t *testing.T) {
 	}
 }
 
+func TestLocalRunRequiresExplicitModelAuthorizationBeforePreflight(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	err := Execute([]string{"run-local", "/not/a/repository", "task-1", "--task", "fixture task", "--authorize-local"}, io.Discard, io.Discard)
+	if err == nil || ExitCode(err) != 4 || !strings.Contains(err.Error(), "--allow-model-use") {
+		t.Fatalf("local run error=%v exit=%d; want explicit model-use authorization", err, ExitCode(err))
+	}
+}
+
 func TestInvalidArgumentsUseContractExitCode(t *testing.T) {
 	err := Execute([]string{"projects", "add"}, io.Discard, io.Discard)
 	if err == nil || ExitCode(err) != 2 {

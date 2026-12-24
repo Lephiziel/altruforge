@@ -1,0 +1,25 @@
+{
+  "schema_version": "0.1",
+  "run_id": "run_0123456789abcdef0123456789abcdef",
+  "mode": "local",
+  "state": "candidate_ready",
+  "repository": "example/project",
+  "task_id": "local:AF-06",
+  "base_commit": "0123456789abcdef0123456789abcdef01234567",
+  "policy_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "effective_time_limit_seconds": 1800,
+  "effective_max_attempts": 1,
+  "executor_image": "registry.example/executor@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "candidate_id": "git:abcdef0123456789abcdef0123456789abcdef01",
+  "review_status": "independent_review_passed",
+  "verification": {
+    "passed": true,
+    "checks": [],
+    "review": {
+      "blocked": false,
+      "summary": "Controlled fixture review passed."
+    }
+  },
+  "diff_path": "/home/user/.config/altruforge/workspaces/run_0123456789abcdef0123456789abcdef/.altruforge-candidate.diff",
+  "publication_authorized": false
+}

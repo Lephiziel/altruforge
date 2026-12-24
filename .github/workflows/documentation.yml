@@ -40,5 +40,6 @@ jobs:
           check-jsonschema --check-metaschema spec/schemas/*.schema.json
           check-jsonschema --schemafile spec/schemas/project.schema.json examples/project.yaml .altruforge/project.yaml
           check-jsonschema --schemafile spec/schemas/run-report.schema.json examples/run-report*.json
+          check-jsonschema --schemafile spec/schemas/local-candidate.schema.json examples/local-candidate-report.json
           check-jsonschema --schemafile spec/schemas/event.schema.json examples/event.json
           check-jsonschema --schemafile spec/schemas/task-lease.schema.json examples/task-lease.json

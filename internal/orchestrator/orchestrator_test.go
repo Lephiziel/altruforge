@@ -130,6 +130,146 @@ func TestStartCompletesBoundedFlowAndPersistsHandoffCheckpoint(t *testing.T) {
 	}
 }
 
+func TestLocalRunQuotaPauseRestartAndCandidateReadyNeverClaimsOrPublishes(t *testing.T) {
+	ctx := context.Background()
+	const id = "run_1123456789abcdef0123456789abcdef"
+	dbPath := filepath.Join(t.TempDir(), "local-recovery.sqlite")
+	db, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.CreateLocalWithLimits(ctx, id, time.Minute, 2); err != nil {
+		t.Fatal(err)
+	}
+	selection := Selection{TaskID: "local:AF-06", Title: "Fixture task", Lease: json.RawMessage(`{"local":true}`), Scope: json.RawMessage(`{"acceptance_criteria":["fixture"]}`)}
+	o := &Orchestrator{
+		Journal:  db,
+		Selector: selectorFunc(func(context.Context, SelectionRequest) (Selection, error) { return selection, nil }),
+		Preparer: prepFunc(func(_ context.Context, selected Selection, _ json.RawMessage, persist func(Prepared) error) (Prepared, error) {
+			prepared := Prepared{Workspace: "/tmp/local-fixture", Base: strings.Repeat("a", 40), Policy: "sha256:" + strings.Repeat("b", 64), ExecutorID: "image@sha256:" + strings.Repeat("c", 64), Data: json.RawMessage(`{"local":true}`)}
+			return prepared, persist(prepared)
+		}),
+		Agent: agentFunc(func(context.Context, string, Selection, Prepared, time.Duration) (AgentResult, error) {
+			return AgentResult{}, testQuotaError{}
+		}),
+		Verifier: verifyFunc(func(context.Context, Prepared, time.Duration) (Verification, error) {
+			return Verification{Passed: true, Data: json.RawMessage(`{"candidate":"fixture"}`)}, nil
+		}),
+	}
+	cfg := Config{RunID: id, ProjectTime: time.Minute, UserTime: time.Minute, ProjectTries: 2, UserTries: 2, Local: true}
+	out, err := o.Start(ctx, cfg)
+	if !errors.Is(err, testQuotaError{}) || out.Run.State != store.Paused || out.Run.Mode != "local" {
+		t.Fatalf("quota outcome=%+v err=%v", out, err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	o.Journal = db
+	o.Validator = resumeFunc(func(context.Context, store.Run, Prepared) error { return nil })
+	o.Agent = agentFunc(func(context.Context, string, Selection, Prepared, time.Duration) (AgentResult, error) {
+		return AgentResult{Checkpoint: json.RawMessage(`{"fixture":"resumed"}`)}, nil
+	})
+	cfg.Resume, cfg.CrashGap = true, time.Second
+	out, err = o.Start(ctx, cfg)
+	if err != nil || out.Run.State != store.Verifying || out.Reason != "local_candidate_verified" {
+		t.Fatalf("recovered local candidate=%+v err=%v", out, err)
+	}
+	if out.Run.Attempts != 2 || out.Run.Mode != "local" {
+		t.Fatalf("recovered local run lost durable attempt/mode: %+v", out.Run)
+	}
+	events, err := db.Events(ctx, id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if strings.Contains(string(event.Data), `"state":"claiming"`) || strings.Contains(string(event.Data), `"state":"publishing"`) {
+			t.Fatalf("local run performed a claim/publication transition: %+v", event)
+		}
+	}
+}
+
+func TestLocalRunExpiryFailsClosedOnResume(t *testing.T) {
+	ctx := context.Background()
+	const id = "run_2123456789abcdef0123456789abcdef"
+	db, err := store.Open(filepath.Join(t.TempDir(), "local-expiry.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.CreateLocalWithLimits(ctx, id, time.Minute, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Transition(ctx, id, store.Paused, "fixture-pause", "run.state_changed", json.RawMessage(`{"reason":"fixture"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.RecordElapsed(ctx, id, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	o := &Orchestrator{
+		Journal: db,
+		Selector: selectorFunc(func(context.Context, SelectionRequest) (Selection, error) {
+			t.Fatal("expired local run selected work")
+			return Selection{}, nil
+		}),
+		Preparer: prepFunc(func(context.Context, Selection, json.RawMessage, func(Prepared) error) (Prepared, error) {
+			t.Fatal("expired local run prepared a workspace")
+			return Prepared{}, nil
+		}),
+		Agent: agentFunc(func(context.Context, string, Selection, Prepared, time.Duration) (AgentResult, error) {
+			t.Fatal("expired local run invoked the agent")
+			return AgentResult{}, nil
+		}),
+		Verifier: verifyFunc(func(context.Context, Prepared, time.Duration) (Verification, error) {
+			t.Fatal("expired local run invoked verification")
+			return Verification{}, nil
+		}),
+	}
+	out, err := o.Start(ctx, Config{
+		RunID: id, ProjectTime: time.Minute, UserTime: time.Minute,
+		ProjectTries: 1, UserTries: 1, Resume: true, Local: true, CrashGap: time.Second,
+	})
+	if err == nil || out.Run.State != store.Failed || out.Reason != "time_budget_exhausted" {
+		t.Fatalf("expired local run outcome=%+v err=%v", out, err)
+	}
+}
+
+func TestLocalRunStopPersistsCancellationWithoutVerification(t *testing.T) {
+	const id = "run_3123456789abcdef0123456789abcdef"
+	ctx, cancel := context.WithCancel(context.Background())
+	db, err := store.Open(filepath.Join(t.TempDir(), "local-stop.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	o := &Orchestrator{
+		Journal: db,
+		Selector: selectorFunc(func(context.Context, SelectionRequest) (Selection, error) {
+			return Selection{TaskID: "local:stop", Title: "Stop fixture", Lease: json.RawMessage(`{"local":true}`), Scope: json.RawMessage(`{"fixture":true}`)}, nil
+		}),
+		Preparer: prepFunc(func(_ context.Context, _ Selection, _ json.RawMessage, persist func(Prepared) error) (Prepared, error) {
+			prepared := Prepared{Workspace: "/tmp/local-stop", Base: strings.Repeat("a", 40), Policy: "sha256:" + strings.Repeat("b", 64), ExecutorID: "image@sha256:" + strings.Repeat("c", 64), Data: json.RawMessage(`{}`)}
+			return prepared, persist(prepared)
+		}),
+		Agent: agentFunc(func(context.Context, string, Selection, Prepared, time.Duration) (AgentResult, error) {
+			cancel()
+			return AgentResult{}, context.Canceled
+		}),
+		Verifier: verifyFunc(func(context.Context, Prepared, time.Duration) (Verification, error) {
+			t.Fatal("stopped local run invoked verification")
+			return Verification{}, nil
+		}),
+	}
+	out, err := o.Start(ctx, Config{RunID: id, ProjectTime: time.Minute, UserTime: time.Minute, ProjectTries: 1, UserTries: 1, Local: true})
+	if !errors.Is(err, context.Canceled) || out.Run.State != store.Cancelled || out.Run.Mode != "local" {
+		t.Fatalf("stop outcome=%+v err=%v", out, err)
+	}
+}
+
 func TestPassingLocalReviewStopsAtPublicationHandoff(t *testing.T) {
 	ctx := context.Background()
 	const id = "run_3123456789abcdef0123456789abcdef"

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -360,6 +361,75 @@ func TestMigrationAndCorruptionFailures(t *testing.T) {
 			t.Fatal("expected incomplete schema rejection")
 		}
 	})
+}
+
+func TestMigrationThreePreservesExistingRunsAsGitHubMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-v2.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	statements := []string{
+		`CREATE TABLE runs (id TEXT PRIMARY KEY, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0), max_attempts INTEGER NOT NULL CHECK(max_attempts > 0), elapsed_ns INTEGER NOT NULL DEFAULT 0 CHECK(elapsed_ns >= 0), requested_limit_ns INTEGER NOT NULL CHECK(requested_limit_ns > 0), checkpoint_json BLOB NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`CREATE TABLE events (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, sequence INTEGER NOT NULL CHECK(sequence > 0), event_id TEXT NOT NULL, timestamp TEXT NOT NULL, type TEXT NOT NULL, data_json BLOB NOT NULL, PRIMARY KEY(run_id, sequence), UNIQUE(run_id, event_id))`,
+		`CREATE TABLE side_effects (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, effect_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('intent','observed','complete')), payload_json BLOB NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(run_id, effect_id))`,
+		`CREATE TABLE event_operations (run_id TEXT NOT NULL, event_id TEXT NOT NULL, operation TEXT NOT NULL, fingerprint BLOB NOT NULL, PRIMARY KEY(run_id,event_id), FOREIGN KEY(run_id,event_id) REFERENCES events(run_id,event_id) ON DELETE CASCADE)`,
+	}
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := "run_0123456789abcdef0123456789abcdef"
+	if _, err := db.Exec(`INSERT INTO runs(id,state,max_attempts,requested_limit_ns,checkpoint_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`,
+		id, Created, 2, int64(time.Minute), []byte(`{"legacy":true}`), stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`PRAGMA user_version=2`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	run, err := s.Get(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Mode != "github" || string(run.Checkpoint) != `{"legacy":true}` {
+		t.Fatalf("migration changed existing run identity: %+v", run)
+	}
+}
+
+func TestLocalRunModeAndCandidateReadyAreDurable(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t, filepath.Join(t.TempDir(), "local.sqlite"))
+	id := NewID()
+	run, err := s.CreateLocalWithLimits(ctx, id, time.Minute, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Mode != "local" {
+		t.Fatalf("mode = %q, want local", run.Mode)
+	}
+	for i, state := range []State{Preflighting, Selecting, Preparing, Implementing, Verifying, Paused, CandidateReady} {
+		run, err = s.Transition(ctx, id, state, fmt.Sprintf("local-state-%d", i), "run.state_changed", json.RawMessage(`{"state":"local"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if run.State != CandidateReady {
+		t.Fatalf("state = %s, want candidate_ready", run.State)
+	}
+	if _, err := s.Transition(ctx, id, Publishing, "local-publish", "run.state_changed", json.RawMessage(`{"state":"publishing"}`)); err == nil {
+		t.Fatal("local candidate must not transition to publication")
+	}
 }
 
 func TestEventSequenceAndElapsedAccumulation(t *testing.T) {

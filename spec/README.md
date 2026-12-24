@@ -9,7 +9,7 @@ The [distributed design](../docs/design/distributed-development.md) describes fu
 | Contract | Definition | Machine-readable fixture |
 | --- | --- | --- |
 | Project | [Manifest](project-manifest.md) | [Schema](schemas/project.schema.json), [example](../examples/project.yaml) |
-| Run | [Lifecycle](run-lifecycle.md) | [Report schema](schemas/run-report.schema.json), [example](../examples/run-report.json) |
+| Run | [Lifecycle](run-lifecycle.md) | [GitHub report schema](schemas/run-report.schema.json), [local candidate schema](schemas/local-candidate.schema.json), [examples](../examples/) |
 | Events | [Events and reports](events-and-reports.md) | [Event schema](schemas/event.schema.json), [example](../examples/event.json) |
 | Task ownership | [Coordination](coordination.md) | [Lease schema](schemas/task-lease.schema.json), [example](../examples/task-lease.json) |
 | CLI | [Command and exit contract](cli.md) | Implemented and tested by MVP-13 |

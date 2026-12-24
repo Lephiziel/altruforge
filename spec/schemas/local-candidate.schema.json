@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:altruforge:draft-0.1:local-candidate",
+  "title": "Altruforge local candidate report draft 0.1",
+  "type": "object",
+  "properties": {
+    "schema_version": { "const": "0.1" },
+    "run_id": { "type": "string", "pattern": "^run_[0-9a-f]{32}$" },
+    "mode": { "const": "local" },
+    "state": { "const": "candidate_ready" },
+    "repository": { "type": "string", "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$" },
+    "task_id": { "type": "string", "minLength": 1 },
+    "base_commit": { "type": "string", "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$" },
+    "policy_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "effective_time_limit_seconds": { "type": "integer", "minimum": 1 },
+    "effective_max_attempts": { "type": "integer", "minimum": 1 },
+    "executor_image": { "type": "string", "minLength": 1 },
+    "candidate_id": { "type": "string", "pattern": "^git:(?:[0-9a-f]{40}|[0-9a-f]{64})$" },
+    "review_status": { "const": "independent_review_passed" },
+    "verification": { "type": "object" },
+    "diff_path": { "type": "string", "minLength": 1 },
+    "publication_authorized": { "const": false }
+  },
+  "required": [
+    "schema_version",
+    "run_id",
+    "mode",
+    "state",
+    "repository",
+    "task_id",
+    "base_commit",
+    "policy_digest",
+    "effective_time_limit_seconds",
+    "effective_max_attempts",
+    "executor_image",
+    "candidate_id",
+    "review_status",
+    "verification",
+    "diff_path",
+    "publication_authorized"
+  ],
+  "additionalProperties": false
+}

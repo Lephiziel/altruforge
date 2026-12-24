@@ -33,6 +33,7 @@ Add evidence records when a task actually runs. A document describing a scenario
 | [MVP-15 maintainer acceptance](MVP-15-maintainer-acceptance.md) | Bounded Linux pilot accepted. Comparative quality, historical setup and review times, and later regressions remain unknown. |
 | [MVP-16 onboarding and release candidate](MVP-16-onboarding-release-candidate.md) | The first worker stopped on a network restriction. Both required checks then passed with the approved exact host. Self-hosting and private reporting are enabled. RC4 remains a local candidate. |
 | [MVP-16 handoff](MVP-16-handoff.md) | Completion PR evidence, settings readbacks, acceptance matrix, real executor result, release evidence mapping, and exact maintainer network decision |
+| [AF-06 local candidate run](AF-06-local-run.md) | Fixture-backed local mode, persistence migration, recovery boundaries and unverified live provider route |
 | [MVP-15 Linux evidence map](MVP-15-linux-mapping.md) | Six-slot results and lifecycle/auth evidence mapped; PR #8 accepted unmerged; exceptions and unknown observations are recorded in the maintainer decision |
 | [MVP-15 Linux pilot plan](MVP-15-linux-pilot-plan.md) | Six-slot series preserved at `628.039895896 / 1,800` seconds, without retries; PR #8 accepted unmerged; no strict paired comparison |
 | [Windows no-work request 08](windows/no-work-request-20261221-08.md) | Frozen guarded request and live identity preflight; native run not yet observed |

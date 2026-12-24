@@ -15,7 +15,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 var runIDPattern = regexp.MustCompile(`^run_[0-9a-f]{32}$`)
 
@@ -31,6 +31,7 @@ const (
 	Verifying      State = "verifying"
 	Publishing     State = "publishing"
 	AwaitingReview State = "awaiting_review"
+	CandidateReady State = "candidate_ready"
 	Paused         State = "paused"
 	NoWork         State = "no_work"
 	Blocked        State = "blocked"
@@ -40,6 +41,7 @@ const (
 
 type Run struct {
 	ID             string
+	Mode           string
 	State          State
 	Attempts       int
 	MaxAttempts    int
@@ -116,17 +118,32 @@ func (s *Store) migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `PRAGMA user_version = 2`); err != nil {
 			return fmt.Errorf("apply run store migration 2: %w", err)
 		}
-		return tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		return s.migrate(ctx)
+	}
+	if version == 2 {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE runs ADD COLUMN mode TEXT NOT NULL DEFAULT 'github' CHECK(mode IN ('github','local'))`); err != nil {
+			return fmt.Errorf("apply run store migration 3: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `PRAGMA user_version = 3`); err != nil {
+			return fmt.Errorf("apply run store migration 3: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit run store migration 3: %w", err)
+		}
+		return nil
 	}
 	if version != 0 {
 		return fmt.Errorf("no migration path from run store schema version %d", version)
 	}
 	statements := []string{
-		`CREATE TABLE runs (id TEXT PRIMARY KEY, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0), max_attempts INTEGER NOT NULL CHECK(max_attempts > 0), elapsed_ns INTEGER NOT NULL DEFAULT 0 CHECK(elapsed_ns >= 0), requested_limit_ns INTEGER NOT NULL CHECK(requested_limit_ns > 0), checkpoint_json BLOB NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`CREATE TABLE runs (id TEXT PRIMARY KEY, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0), max_attempts INTEGER NOT NULL CHECK(max_attempts > 0), elapsed_ns INTEGER NOT NULL DEFAULT 0 CHECK(elapsed_ns >= 0), requested_limit_ns INTEGER NOT NULL CHECK(requested_limit_ns > 0), checkpoint_json BLOB NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'github' CHECK(mode IN ('github','local')))`,
 		`CREATE TABLE events (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, sequence INTEGER NOT NULL CHECK(sequence > 0), event_id TEXT NOT NULL, timestamp TEXT NOT NULL, type TEXT NOT NULL, data_json BLOB NOT NULL, PRIMARY KEY(run_id, sequence), UNIQUE(run_id, event_id))`,
 		`CREATE TABLE side_effects (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, effect_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('intent','observed','complete')), payload_json BLOB NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(run_id, effect_id))`,
 		`CREATE TABLE event_operations (run_id TEXT NOT NULL, event_id TEXT NOT NULL, operation TEXT NOT NULL, fingerprint BLOB NOT NULL, PRIMARY KEY(run_id,event_id), FOREIGN KEY(run_id,event_id) REFERENCES events(run_id,event_id) ON DELETE CASCADE)`,
-		`PRAGMA user_version = 2`,
+		`PRAGMA user_version = 3`,
 	}
 	for _, q := range statements {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
@@ -166,6 +183,16 @@ func (s *Store) Create(ctx context.Context, id string, limit time.Duration) (Run
 // CreateWithLimits stores already-resolved effective limits; callers combine project and
 // contributor constraints before calling it. Create uses the MVP default of two attempts.
 func (s *Store) CreateWithLimits(ctx context.Context, id string, limit time.Duration, maxAttempts int) (Run, error) {
+	return s.createWithLimitsMode(ctx, id, limit, maxAttempts, "github")
+}
+
+// CreateLocalWithLimits creates a local candidate run. Local mode is persisted
+// separately from legacy GitHub runs and has no publication transition.
+func (s *Store) CreateLocalWithLimits(ctx context.Context, id string, limit time.Duration, maxAttempts int) (Run, error) {
+	return s.createWithLimitsMode(ctx, id, limit, maxAttempts, "local")
+}
+
+func (s *Store) createWithLimitsMode(ctx context.Context, id string, limit time.Duration, maxAttempts int, mode string) (Run, error) {
 	if !runIDPattern.MatchString(id) {
 		return Run{}, errors.New("invalid run ID")
 	}
@@ -181,7 +208,7 @@ func (s *Store) CreateWithLimits(ctx context.Context, id string, limit time.Dura
 		return Run{}, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,state,max_attempts,requested_limit_ns,created_at,updated_at) VALUES(?,?,?,?,?,?)`, id, Created, maxAttempts, int64(limit), stamp(now), stamp(now)); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,state,max_attempts,requested_limit_ns,created_at,updated_at,mode) VALUES(?,?,?,?,?,?,?)`, id, Created, maxAttempts, int64(limit), stamp(now), stamp(now), mode); err != nil {
 		return Run{}, fmt.Errorf("create run: %w", err)
 	}
 	if err = appendEvent(ctx, tx, id, "run.created", "run.state_changed", json.RawMessage(`{"state":"created"}`), now); err != nil {
@@ -198,7 +225,7 @@ func (s *Store) Get(ctx context.Context, id string) (Run, error) {
 	var checkpoint []byte
 	var created, updated string
 	var elapsed, limit int64
-	err := s.db.QueryRowContext(ctx, `SELECT id,state,attempts,max_attempts,elapsed_ns,requested_limit_ns,checkpoint_json,created_at,updated_at FROM runs WHERE id=?`, id).Scan(&r.ID, &r.State, &r.Attempts, &r.MaxAttempts, &elapsed, &limit, &checkpoint, &created, &updated)
+	err := s.db.QueryRowContext(ctx, `SELECT id,state,attempts,max_attempts,elapsed_ns,requested_limit_ns,checkpoint_json,created_at,updated_at,mode FROM runs WHERE id=?`, id).Scan(&r.ID, &r.State, &r.Attempts, &r.MaxAttempts, &elapsed, &limit, &checkpoint, &created, &updated, &r.Mode)
 	if err != nil {
 		return Run{}, err
 	}
@@ -212,7 +239,7 @@ func (s *Store) Get(ctx context.Context, id string) (Run, error) {
 
 // List returns durable runs in most-recently-updated order.
 func (s *Store) List(ctx context.Context) ([]Run, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,state,attempts,max_attempts,elapsed_ns,requested_limit_ns,checkpoint_json,created_at,updated_at FROM runs ORDER BY updated_at DESC,id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,state,attempts,max_attempts,elapsed_ns,requested_limit_ns,checkpoint_json,created_at,updated_at,mode FROM runs ORDER BY updated_at DESC,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +250,7 @@ func (s *Store) List(ctx context.Context) ([]Run, error) {
 		var elapsed, limit int64
 		var checkpoint []byte
 		var created, updated string
-		if err := rows.Scan(&r.ID, &r.State, &r.Attempts, &r.MaxAttempts, &elapsed, &limit, &checkpoint, &created, &updated); err != nil {
+		if err := rows.Scan(&r.ID, &r.State, &r.Attempts, &r.MaxAttempts, &elapsed, &limit, &checkpoint, &created, &updated, &r.Mode); err != nil {
 			return nil, err
 		}
 		r.Elapsed, r.RequestedLimit = time.Duration(elapsed), time.Duration(limit)
@@ -273,6 +300,12 @@ func (s *Store) Transition(ctx context.Context, id string, to State, eventID, ev
 	r, err := getTx(ctx, tx, id)
 	if err != nil {
 		return Run{}, err
+	}
+	if to == CandidateReady && r.Mode != "local" {
+		return Run{}, errors.New("candidate_ready is reserved for local runs")
+	}
+	if r.Mode == "local" && (to == Publishing || to == AwaitingReview) {
+		return Run{}, errors.New("local runs have no publication transition")
 	}
 	if !canTransition(r.State, to) {
 		return Run{}, fmt.Errorf("invalid run transition %s -> %s", r.State, to)
@@ -549,7 +582,7 @@ func getTx(ctx context.Context, tx *sql.Tx, id string) (Run, error) {
 	var elapsed, limit int64
 	var b []byte
 	var c, u string
-	err := tx.QueryRowContext(ctx, `SELECT id,state,attempts,max_attempts,elapsed_ns,requested_limit_ns,checkpoint_json,created_at,updated_at FROM runs WHERE id=?`, id).Scan(&r.ID, &r.State, &r.Attempts, &r.MaxAttempts, &elapsed, &limit, &b, &c, &u)
+	err := tx.QueryRowContext(ctx, `SELECT id,state,attempts,max_attempts,elapsed_ns,requested_limit_ns,checkpoint_json,created_at,updated_at,mode FROM runs WHERE id=?`, id).Scan(&r.ID, &r.State, &r.Attempts, &r.MaxAttempts, &elapsed, &limit, &b, &c, &u, &r.Mode)
 	if err != nil {
 		return Run{}, err
 	}
@@ -561,7 +594,7 @@ func getTx(ctx context.Context, tx *sql.Tx, id string) (Run, error) {
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 func validState(s State) bool {
 	switch s {
-	case Created, Preflighting, Selecting, Claiming, Preparing, Implementing, Verifying, Publishing, AwaitingReview, Paused, NoWork, Blocked, Failed, Cancelled:
+	case Created, Preflighting, Selecting, Claiming, Preparing, Implementing, Verifying, Publishing, AwaitingReview, CandidateReady, Paused, NoWork, Blocked, Failed, Cancelled:
 		return true
 	}
 	return false
@@ -578,14 +611,14 @@ func canTransition(from, to State) bool {
 	if from == to {
 		return true
 	}
-	if from == AwaitingReview || from == NoWork || from == Blocked || from == Failed || from == Cancelled {
+	if from == AwaitingReview || from == CandidateReady || from == NoWork || from == Blocked || from == Failed || from == Cancelled {
 		return false
 	}
 	if to == Blocked || to == Failed || to == Cancelled || to == Paused {
 		return true
 	}
 	if from == Paused {
-		return to == Preflighting || to == Publishing
+		return to == Preflighting || to == Publishing || to == CandidateReady
 	}
 	switch from {
 	case Created:
@@ -593,7 +626,7 @@ func canTransition(from, to State) bool {
 	case Preflighting:
 		return to == Selecting
 	case Selecting:
-		return to == Claiming || to == NoWork
+		return to == Claiming || to == NoWork || to == Preparing
 	case Claiming:
 		return to == Preparing || to == Selecting
 	case Preparing:
@@ -601,7 +634,7 @@ func canTransition(from, to State) bool {
 	case Implementing:
 		return to == Verifying
 	case Verifying:
-		return to == Implementing || to == Publishing
+		return to == Implementing || to == Publishing || to == CandidateReady
 	case Publishing:
 		return to == AwaitingReview
 	}
@@ -622,6 +655,12 @@ func safeValue(value any) bool {
 	case map[string]any:
 		for key, child := range v {
 			normalized := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(key, "-", "_"), " ", "_"))
+			if normalized == "publication_authorized" {
+				authorized, ok := child.(bool)
+				if ok && !authorized {
+					continue
+				}
+			}
 			for _, sensitive := range []string{"credential", "authorization", "password", "secret", "token", "session", "cookie", "api_key"} {
 				if strings.Contains(normalized, sensitive) {
 					return false

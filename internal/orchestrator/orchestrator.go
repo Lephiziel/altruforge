@@ -102,6 +102,7 @@ type Config struct {
 	UserTries    int
 	Progress     func(ProgressEvent)
 	Resume       bool
+	Local        bool
 	// CrashGap is a conservative allowance for the interval lost on process
 	// death. It is charged on explicit resume because monotonic time cannot be
 	// reconstructed portably across processes.
@@ -169,12 +170,29 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		if cfg.Resume {
 			return Outcome{}, fmt.Errorf("load run for resume: %w", err)
 		}
-		run, err = o.Journal.CreateWithLimits(ctx, cfg.RunID, limit, attempts)
+		if cfg.Local {
+			localJournal, ok := o.Journal.(interface {
+				CreateLocalWithLimits(context.Context, string, time.Duration, int) (store.Run, error)
+			})
+			if !ok {
+				return Outcome{}, errors.New("journal does not support local runs")
+			}
+			run, err = localJournal.CreateLocalWithLimits(ctx, cfg.RunID, limit, attempts)
+		} else {
+			run, err = o.Journal.CreateWithLimits(ctx, cfg.RunID, limit, attempts)
+		}
 		if err != nil {
 			return Outcome{}, fmt.Errorf("create bounded run: %w", err)
 		}
-	} else if !cfg.Resume {
+	} else if !cfg.Resume && !(cfg.Local && run.Mode == "local" && run.State == store.Created) {
 		return Outcome{}, errors.New("run already exists; resume must be explicit")
+	}
+	wantMode := "github"
+	if cfg.Local {
+		wantMode = "local"
+	}
+	if run.Mode != wantMode && !(run.Mode == "" && !cfg.Local) {
+		return Outcome{}, fmt.Errorf("%w: run mode differs", ErrStaleResume)
 	}
 	if run.RequestedLimit != limit || run.MaxAttempts != attempts {
 		return Outcome{}, fmt.Errorf("%w: effective limits differ", ErrStaleResume)
@@ -204,6 +222,14 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 	var checkpoint json.RawMessage
 	resumePhase := checkpointPhase(run.Checkpoint)
 	resumeSelecting := cfg.Resume && resumePhase == "selection"
+	if cfg.Resume && cfg.Local && resumePhase == "implementation" {
+		var saved struct {
+			PreparedData json.RawMessage `json:"prepared_data"`
+		}
+		if json.Unmarshal(run.Checkpoint, &saved) == nil && len(saved.PreparedData) == 0 {
+			resumeSelecting = true
+		}
+	}
 	resumeVerification := cfg.Resume && resumePhase == "verification"
 	if cfg.Resume {
 		reportProgress(cfg, ProgressEvent{Stage: "run.recovery.started"})
@@ -297,9 +323,11 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		if err != nil {
 			return Outcome{}, err
 		}
-		run, err = o.move(ctx, run.ID, store.Claiming, "run.revalidate_lease", "run.state_changed", `{"state":"claiming","resume":true}`)
-		if err != nil {
-			return Outcome{}, err
+		if !cfg.Local {
+			run, err = o.move(ctx, run.ID, store.Claiming, "run.revalidate_lease", "run.state_changed", `{"state":"claiming","resume":true}`)
+			if err != nil {
+				return Outcome{}, err
+			}
 		}
 		run, err = o.move(ctx, run.ID, store.Preparing, "run.restore_preparation", "run.state_changed", `{"state":"preparing","resume":true}`)
 		if err != nil {
@@ -390,7 +418,7 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		if err != nil {
 			return Outcome{}, err
 		}
-		if run.State == store.Claiming {
+		if run.State == store.Claiming || (cfg.Local && run.State == store.Selecting) {
 			run, err = o.move(ctx, run.ID, store.Preparing, "run.preparing", "run.state_changed", `{"state":"preparing"}`)
 			if err != nil {
 				return Outcome{}, err
@@ -471,6 +499,19 @@ func (o *Orchestrator) Start(ctx context.Context, cfg Config) (out Outcome, retE
 		return outcome, stopErr
 	}
 	reportProgress(cfg, ProgressEvent{Stage: "verification.passed", TaskID: selected.TaskID, Title: selected.Title})
+	if cfg.Local {
+		if err = stopInterval(); err != nil {
+			return Outcome{}, fmt.Errorf("persist elapsed local run time: %w", err)
+		}
+		run, err = o.Journal.Get(ctx, run.ID)
+		if err != nil {
+			return Outcome{}, err
+		}
+		return Outcome{
+			Run: run, Selection: selected, Verification: verification, Prepared: prepared,
+			Reason: "local_candidate_verified",
+		}, nil
+	}
 	// MVP-12 owns publication. Keep the durable run resumable at this handoff
 	// boundary rather than claiming a PR or leaving active work running.
 	if err = stopInterval(); err != nil {

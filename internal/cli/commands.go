@@ -764,6 +764,25 @@ func newResumeCommand() *cobra.Command {
 	}
 	return cmd
 }
+
+func newLocalResumeCommand() *cobra.Command {
+	var authorized, allowModel, jsonMode bool
+	cmd := &cobra.Command{
+		Use:   "resume-local <run-id> <repository-path>",
+		Short: "Revalidate and explicitly resume a paused local candidate run",
+		Args:  cobra.ExactArgs(2),
+	}
+	cmd.Flags().BoolVar(&authorized, "authorize-local", false, "Confirm authorization to continue the selected local run")
+	cmd.Flags().BoolVar(&allowModel, "allow-model-use", false, "Explicitly allow the configured Codex account to be used")
+	cmd.Flags().BoolVar(&jsonMode, "json", false, "Write structured candidate metadata")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if !authorized || !allowModel {
+			return exitError{code: 4, err: errors.New("resume-local requires --authorize-local and --allow-model-use")}
+		}
+		return resumeLocalCandidate(cmd, args[0], args[1], jsonMode)
+	}
+	return cmd
+}
 func newStatusCommand() *cobra.Command {
 	var jsonMode bool
 	cmd := &cobra.Command{Use: "status [run-id]", Short: "Read persisted run state and result", Args: cobra.MaximumNArgs(1)}
@@ -791,10 +810,13 @@ func newStatusCommand() *cobra.Command {
 				"run_id": run.ID, "state": run.State, "attempts": run.Attempts,
 				"max_attempts": run.MaxAttempts, "elapsed_seconds": run.Elapsed.Seconds(),
 				"limit_seconds": run.RequestedLimit.Seconds(), "created_at": run.CreatedAt,
-				"updated_at": run.UpdatedAt,
+				"updated_at": run.UpdatedAt, "mode": run.Mode,
 			})
 			if publication := publishedStatus(run.Checkpoint); publication != nil {
 				items[len(items)-1]["pull_request"] = publication
+			}
+			if candidate := localCandidateStatus(run.Checkpoint); candidate != nil {
+				items[len(items)-1]["local_candidate"] = candidate
 			}
 		}
 		if jsonMode {
@@ -813,10 +835,30 @@ func newStatusCommand() *cobra.Command {
 					return err
 				}
 			}
+			if candidate := localCandidateStatus(run.Checkpoint); candidate != nil {
+				if candidate["invalidated"] == true {
+					if _, err = fmt.Fprintf(cmd.OutOrStdout(), "Local candidate: %s (invalidated; publication authorized: no)\nDiff: %s\n", candidate["candidate_id"], candidate["diff_path"]); err != nil {
+						return err
+					}
+					continue
+				}
+				if _, err = fmt.Fprintf(cmd.OutOrStdout(), "Local candidate: %s (review: %s, publication authorized: no)\nDiff: %s\n", candidate["candidate_id"], candidate["review_status"], candidate["diff_path"]); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	}
 	return cmd
+}
+func localCandidateStatus(checkpoint json.RawMessage) map[string]any {
+	var data struct {
+		Candidate map[string]any `json:"local_candidate"`
+	}
+	if json.Unmarshal(checkpoint, &data) != nil || data.Candidate == nil {
+		return nil
+	}
+	return data.Candidate
 }
 func publishedStatus(checkpoint json.RawMessage) map[string]string {
 	var data struct {

@@ -79,6 +79,18 @@ From the source checkout, check your prerequisites.
 
 See the [CLI contract](spec/cli.md), [trust model](docs/security/threat-model.md) and this repository's [self-host policy](.altruforge/README.md).
 
+## Prepare a local candidate
+
+The separate local path requires an explicit task description and both local-run and model-use confirmations. It starts from the repository's pinned `HEAD`, leaves the source checkout untouched, and stops with an inspectable diff and local verification/review evidence. It does not claim a GitHub task, create a fork, push or publish.
+
+```sh
+./dist/altruforge run-local /path/to/repository TASK-ID \
+  --task "Describe the selected task and its acceptance criteria" \
+  --authorize-local --allow-model-use
+```
+
+Use `status RUN-ID` to inspect a saved candidate and `resume-local RUN-ID /path/to/repository --authorize-local --allow-model-use` to recover a paused local run. These local fixture-backed paths are not live-provider or release-route evidence; see the [CLI contract](spec/cli.md).
+
 ## Where we're going
 
 Our [primary measure](docs/product/evaluation.md) is **accepted changes per active human hour**. We count the time people spend preparing, supervising, reviewing and repairing changes. More PRs alone do not count as progress.

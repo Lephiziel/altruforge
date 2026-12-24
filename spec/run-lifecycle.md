@@ -13,13 +13,14 @@
 | `verifying` | Required checks, scope, and review are evaluated |
 | `publishing` | A verified immutable result is being handed off |
 | `awaiting_review` | A Draft PR exists; the active run has ended |
+| `candidate_ready` | A local run produced a pinned, independently reviewed candidate and inspectable diff; no publication is authorized |
 | `paused` | An explicit recoverable checkpoint exists; no autonomous work continues |
 | `no_work` | No eligible task was found; the active run has ended |
 | `blocked` | A required capability, permission, policy condition, or prerequisite is absent |
 | `failed` | The run cannot complete within its policy/budget |
 | `cancelled` | The contributor stopped the run and its work has terminated |
 
-The happy path follows the table from `created` to `awaiting_review`. Selection can end in `no_work`. A lease conflict returns to selection within budget. Verification may return to implementation only while an attempt remains.
+The public GitHub path follows the table from `created` to `awaiting_review`. A local path moves from `created` through `preflighting`, `selecting`, `preparing`, `implementing`, and `verifying` to `candidate_ready`; it does not claim, publish, or enter `awaiting_review`. Selection can end in `no_work` on the public path. A lease conflict returns to selection within budget. Verification may return to implementation only while an attempt remains.
 
 Blocking or failure is possible from any active state. Cancellation must terminate the complete job. `paused` requires explicit resume; it is not an automatic retry loop.
 
@@ -35,6 +36,6 @@ Never start a second task to hide failure of the first. Release/expire the lease
 
 ## Handoff semantics
 
-`awaiting_review` means a Draft PR was handed off, not that it was merged or that upstream CI passed. Upstream status may be pending. The MVP does not automatically respond to review comments or merge the PR.
+`awaiting_review` means a Draft PR was handed off, not that it was merged or that upstream CI passed. Upstream status may be pending. `candidate_ready` means only that a local result and its recorded evidence are available for inspection; it is not an upstream attestation, contributor approval, or publication right. The MVP does not automatically respond to review comments or merge the PR.
 
 Every other terminal or paused outcome explains why work stopped and whether a PR exists.
