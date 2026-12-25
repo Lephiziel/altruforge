@@ -108,20 +108,19 @@ func PrepareLocal(ctx context.Context, req LocalRequest) (LocalResult, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return LocalResult{}, fmt.Errorf("inspect local workspace destination: %w", err)
 	}
-	if err = os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
-		return LocalResult{}, fmt.Errorf("create local workspace parent: %w", err)
-	}
 	realSource, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return LocalResult{}, fmt.Errorf("resolve source repository path: %w", err)
 	}
-	realParent, err := filepath.EvalSymlinks(filepath.Dir(destination))
+	realDestination, err := resolveProspectivePath(filepath.Dir(destination), filepath.Base(destination))
 	if err != nil {
-		return LocalResult{}, fmt.Errorf("resolve local workspace parent: %w", err)
+		return LocalResult{}, fmt.Errorf("resolve local workspace destination: %w", err)
 	}
-	realDestination := filepath.Join(realParent, filepath.Base(destination))
 	if withinPath(realSource, realDestination) {
 		return LocalResult{}, errors.New("disposable workspace must be outside the source checkout")
+	}
+	if err = os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+		return LocalResult{}, fmt.Errorf("create local workspace parent: %w", err)
 	}
 	if err = runGit(ctx, "", "clone", "--config", "core.autocrlf=false", "--config", "core.eol=lf", "--no-hardlinks", "--no-checkout", "--", root, destination); err != nil {
 		_ = os.RemoveAll(destination)
@@ -141,6 +140,40 @@ func PrepareLocal(ctx context.Context, req LocalRequest) (LocalResult, error) {
 	}
 	cleanup = false
 	return LocalResult{Path: destination, Repository: identity, BaseCommit: base, TaskID: req.TaskID}, nil
+}
+
+// resolveProspectivePath resolves existing symlink components while preserving
+// the not-yet-created suffix, so containment can be checked before mkdir.
+func resolveProspectivePath(parent, leaf string) (string, error) {
+	abs, err := filepath.Abs(parent)
+	if err != nil {
+		return "", err
+	}
+	current := abs
+	var missing []string
+	for {
+		_, statErr := os.Lstat(current)
+		if statErr == nil {
+			break
+		}
+		if !errors.Is(statErr, os.ErrNotExist) {
+			return "", statErr
+		}
+		missing = append(missing, filepath.Base(current))
+		next := filepath.Dir(current)
+		if next == current {
+			return "", errors.New("no existing ancestor for workspace destination")
+		}
+		current = next
+	}
+	resolved, err := filepath.EvalSymlinks(current)
+	if err != nil {
+		return "", err
+	}
+	for i := len(missing) - 1; i >= 0; i-- {
+		resolved = filepath.Join(resolved, missing[i])
+	}
+	return filepath.Join(resolved, leaf), nil
 }
 
 func withinPath(root, candidate string) bool {

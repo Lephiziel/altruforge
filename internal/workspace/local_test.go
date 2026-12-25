@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -106,6 +107,32 @@ func TestPrepareLocalRejectsWorkspaceInsideSourceCheckout(t *testing.T) {
 	}
 }
 
+func TestPrepareLocalRejectedNestedDestinationCreatesNoParents(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "repo")
+	gitTest(t, source, "init", "-b", "main")
+	gitTest(t, source, "config", "user.name", "Fixture")
+	gitTest(t, source, "config", "user.email", "fixture@example.invalid")
+	if err := os.WriteFile(filepath.Join(source, "tracked.txt"), []byte("base\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitTest(t, source, "add", ".")
+	gitTest(t, source, "commit", "-m", "base")
+	gitTest(t, source, "remote", "add", "origin", "https://github.com/example/repo.git")
+
+	parent := filepath.Join(source, "new-parent", "nested")
+	destination := filepath.Join(parent, "worker")
+	_, err := PrepareLocal(context.Background(), LocalRequest{
+		Repository: source, TaskID: "task-1", Destination: destination, Authorized: true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "outside the source checkout") {
+		t.Fatalf("nested destination error = %v", err)
+	}
+	if _, err = os.Lstat(filepath.Join(source, "new-parent")); !os.IsNotExist(err) {
+		t.Fatalf("rejected destination created source parent directories: %v", err)
+	}
+}
+
 func TestPrepareLocalDoesNotLaunchGitHubCLI(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "repo")
@@ -127,20 +154,34 @@ func TestPrepareLocalDoesNotLaunchGitHubCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {
+	gitName := "git" + filepath.Ext(gitPath)
+	if err = copyFixtureExecutable(gitPath, filepath.Join(bin, gitName)); err != nil {
 		t.Fatal(err)
 	}
-	gh := filepath.Join(bin, "gh")
-	if err = os.WriteFile(gh, []byte("#!/bin/sh\nexit 99\n"), 0o700); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS == "windows" {
+		if err = copyFixtureExecutable(gitPath, filepath.Join(bin, "gh.exe")); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if err = os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nexit 99\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	t.Setenv("PATH", bin)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	_, err = PrepareLocal(context.Background(), LocalRequest{
 		Repository: source, TaskID: "task-1", Destination: filepath.Join(root, "workspace"), Authorized: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func copyFixtureExecutable(source, destination string) error {
+	data, err := os.ReadFile(source)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(destination, data, 0o700)
 }
 
 func gitTest(t *testing.T, dir string, args ...string) string {

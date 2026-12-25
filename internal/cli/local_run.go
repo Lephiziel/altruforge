@@ -21,6 +21,7 @@ import (
 	"github.com/Lephiziel/altruforge/internal/workspace"
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 )
 
 var localRunIDPattern = regexp.MustCompile(`^run_[0-9a-f]{32}$`)
@@ -280,7 +281,7 @@ func resumeLocalCandidate(cmd *cobra.Command, runID, repoPath string, jsonMode b
 		_ = invalidateLocalRun(ctx, db, runID, "reviewed_policy_unavailable")
 		return exitError{code: 4, err: errors.New("pinned local project manifest is unavailable")}
 	}
-	policy, err := manifest.Load(strings.NewReader(string(manifestBytes)), repoPath, current.BaseCommit, manifest.ContributorLimits{
+	policy, err := loadLocalPinnedPolicy(ctx, repoPath, current.BaseCommit, manifestBytes, manifest.ContributorLimits{
 		MaxDurationSeconds: int(run.RequestedLimit / time.Second), MaxAttempts: run.MaxAttempts,
 	})
 	if err != nil {
@@ -300,14 +301,11 @@ func resumeLocalCandidate(cmd *cobra.Command, runID, repoPath string, jsonMode b
 		return exitError{code: 4, err: fmt.Errorf("Docker executor preflight: %w", err)}
 	}
 	agent := &codex.Agent{Binary: "codex", Checkpoints: codex.StoreCheckpointWriter{Store: db}}
-	workspacePath := saved.Workspace
-	if workspacePath == "" {
-		configDir, configErr := userConfigDir()
-		if configErr != nil {
-			return configErr
-		}
-		workspacePath = filepath.Join(configDir, "altruforge", "workspaces", runID)
+	configDir, err := userConfigDir()
+	if err != nil {
+		return err
 	}
+	workspacePath := localResumeWorkspacePath(saved.Workspace, configDir, runID)
 	if err = validateLocalWorkspaceSnapshot(ctx, workspacePath, selectionInput.BaseCommit); err != nil {
 		_ = invalidateLocalRun(ctx, db, runID, "local_workspace_snapshot_changed")
 		return exitError{code: 2, err: err}
@@ -333,12 +331,7 @@ func resumeLocalCandidate(cmd *cobra.Command, runID, repoPath string, jsonMode b
 		}
 		return exitError{code: runtimeExitCode(outcome.Run, runErr), err: runErr, details: map[string]any{"run_id": runID, "state": outcome.Run.State}}
 	}
-	diffPath, err := writeLocalCandidateDiff(ctx, saved.Workspace, outcome.Prepared.Base, outcome.Verification)
-	if err != nil {
-		_ = invalidateLocalRun(ctx, db, runID, "verified_candidate_identity_changed")
-		return exitError{code: 5, err: fmt.Errorf("inspect resumed candidate diff: %w", err)}
-	}
-	return outputLocalCandidate(cmd, db, outcome, current.Repository, selectionInput.TaskID, diffPath, jsonMode)
+	return finishResumedLocalCandidate(cmd, db, outcome, workspacePath, current.Repository, selectionInput.TaskID, jsonMode)
 }
 
 func validateLocalWorkspaceSnapshot(ctx context.Context, path, base string) error {
@@ -354,6 +347,29 @@ func validateLocalWorkspaceSnapshot(ctx context.Context, path, base string) erro
 		return errors.New("saved local workspace no longer descends from the pinned base")
 	}
 	return nil
+}
+
+func localResumeWorkspacePath(savedWorkspace, configDir, runID string) string {
+	if savedWorkspace != "" {
+		return savedWorkspace
+	}
+	return filepath.Join(configDir, "altruforge", "workspaces", runID)
+}
+
+func loadLocalPinnedPolicy(ctx context.Context, repoPath, base string, manifestBytes []byte, limits manifest.ContributorLimits) (*manifest.Effective, error) {
+	var decoded manifest.Manifest
+	if err := yaml.Unmarshal(manifestBytes, &decoded); err != nil {
+		return nil, fmt.Errorf("decode pinned local project manifest: %w", err)
+	}
+	files := make(map[string]string, len(decoded.Instructions))
+	for _, path := range decoded.Instructions {
+		content, err := exec.CommandContext(ctx, "git", "-C", repoPath, "show", base+":"+path).Output()
+		if err != nil {
+			return nil, fmt.Errorf("read pinned instruction %q: %w", path, err)
+		}
+		files[path] = string(content)
+	}
+	return manifest.LoadFiles(strings.NewReader(string(manifestBytes)), base, limits, files)
 }
 
 func writeLocalCandidateDiff(ctx context.Context, workspacePath, base string, verification orchestrator.Verification) (string, error) {
@@ -374,6 +390,15 @@ func writeLocalCandidateDiff(ctx context.Context, workspacePath, base string, ve
 		return "", err
 	}
 	return path, nil
+}
+
+func finishResumedLocalCandidate(cmd *cobra.Command, db *store.Store, outcome orchestrator.Outcome, workspacePath, repository, taskID string, jsonMode bool) error {
+	diffPath, err := writeLocalCandidateDiff(cmd.Context(), workspacePath, outcome.Prepared.Base, outcome.Verification)
+	if err != nil {
+		_ = invalidateLocalRun(cmd.Context(), db, outcome.Run.ID, "verified_candidate_identity_changed")
+		return exitError{code: 5, err: fmt.Errorf("inspect resumed candidate diff: %w", err)}
+	}
+	return outputLocalCandidate(cmd, db, outcome, repository, taskID, diffPath, jsonMode)
 }
 
 func localRecoveryIdentityMatches(current workspace.LocalResult, savedRepository, savedBase, currentPolicy, savedPolicy string) bool {
@@ -568,7 +593,7 @@ func runLocalCandidate(cmd *cobra.Command, repoPath, taskID, title, body string,
 	if err != nil {
 		return exitError{code: 4, err: errors.New("local pinned base has no project manifest")}
 	}
-	policy, err := manifest.Load(strings.NewReader(string(manifestBytes)), repoPath, identity.BaseCommit, manifest.ContributorLimits{
+	policy, err := loadLocalPinnedPolicy(ctx, repoPath, identity.BaseCommit, manifestBytes, manifest.ContributorLimits{
 		MaxDurationSeconds: int(requested / time.Second), MaxAttempts: attempts,
 	})
 	if err != nil {
