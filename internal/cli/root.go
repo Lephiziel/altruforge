@@ -38,6 +38,7 @@ func ExecuteContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	})
 	root.AddCommand(newDoctorCommand(), newInitCommand(), newValidateCommand(), newCheckCommand(),
 		newAuthCommand(), newProjectsCommand(), newRunCommand(), newLocalRunCommand(), newLocalResumeCommand(), newPreviewCommand(), newStatusCommand(),
+		newReviewPublicationCommand(), newSubmitPublicationCommand(), newCancelPublicationCommand(),
 		newResumeCommand(), newStopCommand(), newCoordinatorCommand())
 	for _, command := range root.Commands() {
 		wrapJSONErrors(command)

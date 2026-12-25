@@ -147,11 +147,23 @@ func fixture(t *testing.T, state store.State) (Publisher, *testJournal, *testAut
 		ResultSHA: testResult, ResultTreeDigest: testTree, Checks: []Check{{ID: "tests", Required: true, ExitCode: &exit, Passed: true}},
 		Title: "Fix issue", Scope: `{"task_id":"github:owner/repo#42","issue_number":42,"acceptance_criteria":["Parser handles the pilot input.","Preserve the exact result."],"candidate_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","body":"private issue body","labels":["internal"],"selection_reason":"ranked first"}`, Summary: "Implemented parser fix",
 	}
+	consent, err := ConsentFor(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var checkpoint map[string]json.RawMessage
+	if err = json.Unmarshal(cp, &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	consentRaw, _ := json.Marshal(consent)
+	checkpoint["publication_consent"] = consentRaw
+	cp, _ = json.Marshal(checkpoint)
+	j.run.Checkpoint = cp
 	return Publisher{Journal: j, Authority: a, Forge: f}, j, a, f, e
 }
 
 func TestPublishLostResponseReconcilesWithoutCreatingDuplicate(t *testing.T) {
-	p, j, a, f, e := fixture(t, store.Paused)
+	p, j, a, f, e := fixture(t, store.AwaitingConsent)
 	f.loseResponse = true
 	if _, err := p.Publish(context.Background(), e); err == nil || !strings.Contains(err.Error(), "ambiguous") {
 		t.Fatalf("first publish error = %v", err)
@@ -181,9 +193,87 @@ func TestPublishLostResponseReconcilesWithoutCreatingDuplicate(t *testing.T) {
 	}
 }
 
+func TestPublishRequiresMatchingPersistedConsent(t *testing.T) {
+	p, j, a, forge, e := fixture(t, store.AwaitingConsent)
+	e.ResultSHA = strings.Repeat("3", 40)
+	if _, err := p.Publish(context.Background(), e); err == nil || !strings.Contains(err.Error(), "checkpoint") {
+		t.Fatalf("changed candidate approval was accepted: %v", err)
+	}
+	var checkpoint map[string]json.RawMessage
+	if err := json.Unmarshal(j.run.Checkpoint, &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	delete(checkpoint, "publication_consent")
+	j.run.Checkpoint, _ = json.Marshal(checkpoint)
+	e.ResultSHA = testResult
+	if _, err := p.Publish(context.Background(), e); err == nil || !strings.Contains(err.Error(), "consent") {
+		t.Fatalf("missing explicit consent was accepted: %v", err)
+	}
+	if a.authorize != 0 || forge.pushes != 0 || forge.creates != 0 {
+		t.Fatalf("rejected consent caused external effects: authorize=%d pushes=%d creates=%d", a.authorize, forge.pushes, forge.creates)
+	}
+}
+
+func TestConsentDigestBindsActorBaseResultPolicyAndTarget(t *testing.T) {
+	_, _, _, _, evidence := fixture(t, store.AwaitingConsent)
+	original, err := ConsentFor(evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]func(*Evidence){
+		"actor":  func(e *Evidence) { e.ActorID++ },
+		"base":   func(e *Evidence) { e.BaseSHA = strings.Repeat("3", 40) },
+		"result": func(e *Evidence) { e.ResultSHA = strings.Repeat("3", 40) },
+		"policy": func(e *Evidence) { e.PolicyDigest = "sha256:" + strings.Repeat("d", 64) },
+		"target": func(e *Evidence) { e.Fork = "contributor/other-repo" },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			changed := evidence
+			mutate(&changed)
+			consent, consentErr := ConsentFor(changed)
+			if consentErr != nil {
+				t.Fatal(consentErr)
+			}
+			if consent.Digest == original.Digest {
+				t.Fatal("changed approval identity kept the same digest")
+			}
+		})
+	}
+}
+
+func TestPublishExpiredLeaseCannotWriteAndKeepsIntent(t *testing.T) {
+	p, journal, authority, forge, e := fixture(t, store.AwaitingConsent)
+	authority.err = errors.New("lease expired")
+	if _, err := p.Publish(context.Background(), e); err == nil || !strings.Contains(err.Error(), "not currently authorized") {
+		t.Fatalf("expired lease publication error = %v", err)
+	}
+	if forge.pushes != 0 || forge.creates != 0 || journal.effects["draft-pr-"+testRun] != "intent" {
+		t.Fatalf("expired lease result: pushes=%d creates=%d effects=%v", forge.pushes, forge.creates, journal.effects)
+	}
+}
+
+func TestPublishRejectsMissingIndependentReview(t *testing.T) {
+	p, journal, authority, forge, evidence := fixture(t, store.AwaitingConsent)
+	var checkpoint map[string]any
+	if err := json.Unmarshal(journal.run.Checkpoint, &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	verification := checkpoint["verification_result"].(map[string]any)
+	data := verification["data"].(map[string]any)
+	data["review"] = map[string]any{"blocked": false, "summary": ""}
+	journal.run.Checkpoint, _ = json.Marshal(checkpoint)
+	if _, err := p.Publish(context.Background(), evidence); err == nil || !strings.Contains(err.Error(), "review evidence") {
+		t.Fatalf("publication without independent review was accepted: %v", err)
+	}
+	if authority.authorize != 0 || forge.pushes != 0 || forge.creates != 0 {
+		t.Fatalf("missing-review candidate caused external effects: authority=%d pushes=%d creates=%d", authority.authorize, forge.pushes, forge.creates)
+	}
+}
+
 func TestPublishLostResponseRecoveryCanCompleteAfterStartupPause(t *testing.T) {
 	ctx := context.Background()
-	_, seed, _, forge, e := fixture(t, store.Paused)
+	_, seed, _, forge, e := fixture(t, store.AwaitingConsent)
 	durable, err := store.Open(filepath.Join(t.TempDir(), "runs.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +284,7 @@ func TestPublishLostResponseRecoveryCanCompleteAfterStartupPause(t *testing.T) {
 	}
 	states := []store.State{
 		store.Preflighting, store.Selecting, store.Claiming, store.Preparing,
-		store.Implementing, store.Verifying, store.Paused,
+		store.Implementing, store.Verifying, store.AwaitingConsent,
 	}
 	for i, state := range states {
 		if _, err = durable.Transition(ctx, e.RunID, state, fmt.Sprintf("seed-%d", i),
@@ -227,7 +317,7 @@ func TestPublishLostResponseRecoveryCanCompleteAfterStartupPause(t *testing.T) {
 }
 
 func TestPublishLostResponseDoesNotRecreatePRClosedBeforeRetry(t *testing.T) {
-	publisher, journal, _, forge, e := fixture(t, store.Paused)
+	publisher, journal, _, forge, e := fixture(t, store.AwaitingConsent)
 	forge.loseResponse = true
 	if _, err := publisher.Publish(context.Background(), e); err == nil {
 		t.Fatal("first create should have an ambiguous response")
@@ -249,7 +339,7 @@ func TestPublishLostResponseDoesNotRecreatePRClosedBeforeRetry(t *testing.T) {
 }
 
 func TestPublishRejectsStaleAuthorityBeforeAnyGitHubWrite(t *testing.T) {
-	p, _, a, f, e := fixture(t, store.Paused)
+	p, _, a, f, e := fixture(t, store.AwaitingConsent)
 	a.err = errors.New("lease generation 3 is stale")
 	if _, err := p.Publish(context.Background(), e); err == nil {
 		t.Fatal("stale lease was accepted")
@@ -260,7 +350,7 @@ func TestPublishRejectsStaleAuthorityBeforeAnyGitHubWrite(t *testing.T) {
 }
 
 func TestPublishRejectsChangedVerificationMetadata(t *testing.T) {
-	p, _, _, f, e := fixture(t, store.Paused)
+	p, _, _, f, e := fixture(t, store.AwaitingConsent)
 	e.ResultSHA = strings.Repeat("3", 40)
 	if _, err := p.Publish(context.Background(), e); err == nil {
 		t.Fatal("changed result SHA was accepted")
@@ -271,7 +361,7 @@ func TestPublishRejectsChangedVerificationMetadata(t *testing.T) {
 }
 
 func TestDraftDescriptionRendersObservedExitCodeValue(t *testing.T) {
-	_, _, _, _, e := fixture(t, store.Paused)
+	_, _, _, _, e := fixture(t, store.AwaitingConsent)
 	body, err := RenderDescription(e)
 	if err != nil {
 		t.Fatal(err)
@@ -288,7 +378,7 @@ func TestDraftDescriptionRendersObservedExitCodeValue(t *testing.T) {
 }
 
 func TestDraftDescriptionExpectedMarkdown(t *testing.T) {
-	_, _, _, _, e := fixture(t, store.Paused)
+	_, _, _, _, e := fixture(t, store.AwaitingConsent)
 	body, err := RenderDescription(e)
 	if err != nil {
 		t.Fatal(err)
@@ -331,7 +421,7 @@ Issue snapshot digest: ` + "`sha256:" + strings.Repeat("c", 64) + "`" + `
 }
 
 func TestPublishSendsRenderedDescriptionToFakeForge(t *testing.T) {
-	p, _, _, forge, e := fixture(t, store.Paused)
+	p, _, _, forge, e := fixture(t, store.AwaitingConsent)
 	want, err := RenderDescription(e)
 	if err != nil {
 		t.Fatal(err)
@@ -345,7 +435,7 @@ func TestPublishSendsRenderedDescriptionToFakeForge(t *testing.T) {
 }
 
 func TestDraftDescriptionEscapesUntrustedCriteriaAndBoundsOmissions(t *testing.T) {
-	_, _, _, _, e := fixture(t, store.Paused)
+	_, _, _, _, e := fixture(t, store.AwaitingConsent)
 	var scope map[string]any
 	if err := json.Unmarshal([]byte(e.Scope), &scope); err != nil {
 		t.Fatal(err)
@@ -380,7 +470,7 @@ func TestDraftDescriptionEscapesUntrustedCriteriaAndBoundsOmissions(t *testing.T
 }
 
 func TestDraftDescriptionBoundsOversizedCompleteEvidence(t *testing.T) {
-	_, _, _, _, e := fixture(t, store.Paused)
+	_, _, _, _, e := fixture(t, store.AwaitingConsent)
 	e.Summary = strings.Repeat("summary 🧪 ", 10000)
 	e.Checks = make([]Check, 100)
 	for i := range e.Checks {
@@ -404,7 +494,7 @@ func TestDraftDescriptionBoundsOversizedCompleteEvidence(t *testing.T) {
 }
 
 func TestDraftDescriptionPreservesDistinctLongCheckIDs(t *testing.T) {
-	_, _, _, _, e := fixture(t, store.Paused)
+	_, _, _, _, e := fixture(t, store.AwaitingConsent)
 	prefix := strings.Repeat("a", 24)
 	first, second := prefix+"-first-long-check", prefix+"-second-long-check"
 	e.Checks = []Check{
@@ -424,7 +514,7 @@ func TestDraftDescriptionPreservesDistinctLongCheckIDs(t *testing.T) {
 }
 
 func TestCompletedPublicationRejectsDifferentTask(t *testing.T) {
-	_, j, _, _, e := fixture(t, store.Paused)
+	_, j, _, _, e := fixture(t, store.AwaitingConsent)
 	checkpoint := map[string]any{
 		"task_id": testTask,
 		"publication": map[string]any{
@@ -444,7 +534,7 @@ func TestCompletedPublicationRejectsDifferentTask(t *testing.T) {
 }
 
 func TestValidateAcceptsRenamedForkOwnedByActor(t *testing.T) {
-	_, _, _, _, e := fixture(t, store.Paused)
+	_, _, _, _, e := fixture(t, store.AwaitingConsent)
 	e.Fork = "contributor/renamed-repo"
 	if err := validate(e); err != nil {
 		t.Fatalf("valid contributor-owned renamed fork rejected: %v", err)
@@ -452,7 +542,7 @@ func TestValidateAcceptsRenamedForkOwnedByActor(t *testing.T) {
 }
 
 func TestConcurrentPublishSerializesSameRun(t *testing.T) {
-	p, j, _, f, e := fixture(t, store.Paused)
+	p, j, _, f, e := fixture(t, store.AwaitingConsent)
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
 	for range 2 {

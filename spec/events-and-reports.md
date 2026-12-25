@@ -16,7 +16,7 @@ A report identifies the run, outcome, repository, task when selected, immutable 
 
 `usage.available: false` means measurement is unavailable. Do not infer remaining subscription allowance or fabricate token/cost values.
 
-`awaiting_review` requires a Draft PR and successful local required checks. Upstream CI can still be pending. Other outcomes must not imply a successful handoff.
+`awaiting_consent` requires durable passing verification and independent-review evidence, but MUST NOT contain a PR or imply publication consent. `awaiting_review` requires a Draft PR and successful local required checks. Upstream CI can still be pending. Other outcomes must not imply a successful handoff.
 
 ## Integrity
 

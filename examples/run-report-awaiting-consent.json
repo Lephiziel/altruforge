@@ -1,0 +1,43 @@
+{
+  "schema_version": "0.1",
+  "run_id": "run_00000000000000000000000000000000",
+  "status": "awaiting_consent",
+  "repository": "example/project",
+  "task_id": "github:example/project#42",
+  "started_at": "2026-11-13T17:00:00Z",
+  "finished_at": "2026-11-13T17:05:00Z",
+  "base_sha": "1111111111111111111111111111111111111111",
+  "result_sha": "2222222222222222222222222222222222222222",
+  "result_tree_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "attempts": 1,
+  "elapsed_seconds": 300,
+  "lease_generation": 1,
+  "execution": {
+    "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "platform": "linux/amd64"
+  },
+  "checks": [
+    {
+      "id": "tests",
+      "required": true,
+      "exit_code": 0,
+      "timed_out": false,
+      "passed": true
+    }
+  ],
+  "review": {
+    "status": "passed",
+    "summary": "Illustrative fixture, not recorded execution evidence."
+  },
+  "pull_request": null,
+  "usage": {
+    "available": false,
+    "total_tokens": null,
+    "source": null
+  },
+  "summary": "Illustrative verified candidate waiting for explicit contributor consent.",
+  "limitations": [
+    "This is a synthetic contract fixture, not runtime evidence."
+  ]
+}

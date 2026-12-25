@@ -22,21 +22,22 @@ var runIDPattern = regexp.MustCompile(`^run_[0-9a-f]{32}$`)
 type State string
 
 const (
-	Created        State = "created"
-	Preflighting   State = "preflighting"
-	Selecting      State = "selecting"
-	Claiming       State = "claiming"
-	Preparing      State = "preparing"
-	Implementing   State = "implementing"
-	Verifying      State = "verifying"
-	Publishing     State = "publishing"
-	AwaitingReview State = "awaiting_review"
-	CandidateReady State = "candidate_ready"
-	Paused         State = "paused"
-	NoWork         State = "no_work"
-	Blocked        State = "blocked"
-	Failed         State = "failed"
-	Cancelled      State = "cancelled"
+	Created         State = "created"
+	Preflighting    State = "preflighting"
+	Selecting       State = "selecting"
+	Claiming        State = "claiming"
+	Preparing       State = "preparing"
+	Implementing    State = "implementing"
+	Verifying       State = "verifying"
+	Publishing      State = "publishing"
+	AwaitingConsent State = "awaiting_consent"
+	AwaitingReview  State = "awaiting_review"
+	CandidateReady  State = "candidate_ready"
+	Paused          State = "paused"
+	NoWork          State = "no_work"
+	Blocked         State = "blocked"
+	Failed          State = "failed"
+	Cancelled       State = "cancelled"
 )
 
 type Run struct {
@@ -594,7 +595,7 @@ func getTx(ctx context.Context, tx *sql.Tx, id string) (Run, error) {
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 func validState(s State) bool {
 	switch s {
-	case Created, Preflighting, Selecting, Claiming, Preparing, Implementing, Verifying, Publishing, AwaitingReview, CandidateReady, Paused, NoWork, Blocked, Failed, Cancelled:
+	case Created, Preflighting, Selecting, Claiming, Preparing, Implementing, Verifying, Publishing, AwaitingConsent, AwaitingReview, CandidateReady, Paused, NoWork, Blocked, Failed, Cancelled:
 		return true
 	}
 	return false
@@ -614,11 +615,14 @@ func canTransition(from, to State) bool {
 	if from == AwaitingReview || from == CandidateReady || from == NoWork || from == Blocked || from == Failed || from == Cancelled {
 		return false
 	}
+	if from == AwaitingConsent {
+		return to == Publishing || to == Cancelled || to == Blocked
+	}
 	if to == Blocked || to == Failed || to == Cancelled || to == Paused {
 		return true
 	}
 	if from == Paused {
-		return to == Preflighting || to == Publishing || to == CandidateReady
+		return to == Preflighting || to == Publishing || to == AwaitingConsent || to == CandidateReady
 	}
 	switch from {
 	case Created:
@@ -634,7 +638,7 @@ func canTransition(from, to State) bool {
 	case Implementing:
 		return to == Verifying
 	case Verifying:
-		return to == Implementing || to == Publishing || to == CandidateReady
+		return to == Implementing || to == Publishing || to == AwaitingConsent || to == CandidateReady
 	case Publishing:
 		return to == AwaitingReview
 	}

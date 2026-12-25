@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -31,6 +32,12 @@ const (
 // TestMain turns the test executable into a child-process entry point and
 // harmless gh/codex status stubs for the process-level CLI acceptance case.
 func TestMain(m *testing.M) {
+	if marker := os.Getenv("ALTRUFORGE_TEST_PROMISOR_HELPER_MARKER"); marker != "" {
+		if err := os.WriteFile(marker, []byte("promisor helper was executed"), 0600); err != nil {
+			os.Exit(125)
+		}
+		os.Exit(77)
+	}
 	name := strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe")
 	if name == "gh" || name == "codex" || name == "docker" || name == "git" {
 		os.Exit(runAcceptanceStub())
@@ -1336,6 +1343,80 @@ func runAcceptanceCLIWithEnv(t *testing.T, executable, config, path string, args
 	}
 	t.Fatalf("start CLI child process: %v", err)
 	return result
+}
+
+func TestProcessCancelWaitingPublicationMakesNoRemoteRequest(t *testing.T) {
+	config := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(config, "altruforge"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(filepath.Join(config, "altruforge", "runs.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	ids := []string{store.NewID(), store.NewID()}
+	for _, id := range ids {
+		if _, err = db.CreateWithLimits(ctx, id, time.Minute, 1); err != nil {
+			t.Fatal(err)
+		}
+		for i, state := range []store.State{
+			store.Preflighting, store.Selecting, store.Claiming, store.Preparing,
+			store.Implementing, store.Verifying, store.AwaitingConsent,
+		} {
+			data, _ := json.Marshal(map[string]string{"state": string(state)})
+			if _, err = db.Transition(ctx, id, state, fmt.Sprintf("waiting-%s-%d", id, i),
+				"run.state_changed", data); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if count, err := db.RecoverInterrupted(ctx, "recovery-while-waiting"); err != nil || count != 0 {
+		t.Fatalf("crash recovery changed waiting candidates: count=%d err=%v", count, err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := t.TempDir()
+	restarted := runAcceptanceCLIWithEnv(t, executable, config, path,
+		[]string{"status", ids[0], "--json"}, map[string]string{})
+	if restarted.code != 0 || !strings.Contains(restarted.stdout, `"state":"awaiting_consent"`) {
+		t.Fatalf("waiting state was not durable across CLI process restart: code=%d stdout=%q stderr=%q", restarted.code, restarted.stdout, restarted.stderr)
+	}
+	for _, args := range [][]string{
+		{"cancel-publication", ids[0], "--json"},
+		{"stop", ids[1], "--json"},
+	} {
+		result := runAcceptanceCLIWithEnv(t, executable, config, path, args, map[string]string{})
+		if result.code != 0 {
+			t.Fatalf("waiting cancellation subprocess args=%v code=%d stdout=%q stderr=%q", args, result.code, result.stdout, result.stderr)
+		}
+	}
+	db, err = store.Open(filepath.Join(config, "altruforge", "runs.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, id := range ids {
+		run, getErr := db.Get(ctx, id)
+		if getErr != nil {
+			t.Fatal(getErr)
+		}
+		effects, effectErr := db.SideEffects(ctx, id)
+		if effectErr != nil {
+			t.Fatal(effectErr)
+		}
+		if run.State != store.Cancelled || len(effects) != 0 {
+			t.Fatalf("cancelled wait state=%s side effects=%+v", run.State, effects)
+		}
+	}
+	if count, err := db.RecoverInterrupted(ctx, "recovery-after-wait"); err != nil || count != 0 {
+		t.Fatalf("recovery changed waiting/cancelled runs: count=%d err=%v", count, err)
+	}
 }
 
 func createAcceptanceRepository(t *testing.T, path, repository, gitBin string) string {
