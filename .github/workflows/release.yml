@@ -20,7 +20,7 @@ jobs:
       - name: Test release command without a Git checkout or network publication
         run: bash scripts/test-release-publish.sh
       - name: Upload the tested publisher for the checkout-free publish job
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-publisher
           path: scripts/release-publish.sh
@@ -102,7 +102,7 @@ jobs:
             -target-arch "$TARGET_ARCH" \
             -smoke="$SMOKE"
       - name: Upload target package artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: altruforge-${{ matrix.target }}
           path: dist/altruforge_*
