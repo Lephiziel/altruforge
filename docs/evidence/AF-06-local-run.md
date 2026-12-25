@@ -5,7 +5,7 @@
 - Task: AF-06 · issue [#90](https://github.com/Lephiziel/altruforge/issues/90)
 - Branch: `implementation/af-06`
 - Base: `593e950daa16b67008aa114145f80858cd9cccd3` (current `main` when the isolated branch was created)
-- Tested implementation head: `2f62156` (the final PR may add only this evidence-record update)
+- Tested implementation head: `be99833` (the final PR head adds only this evidence-record update)
 
 ## Resulting behavior
 
@@ -28,6 +28,10 @@ Environment: Linux amd64, `go1.27.5-X:nodwarf5`. No live Codex turn, GitHub oper
 | --- | --- |
 | `python3 scripts/plan.py ready`; `python3 scripts/plan.py brief AF-06` | Passed on the isolated current-main worktree; AF-04/#101, AF-05/#100, and AF-09/#102 were verified merged |
 | `go test ./internal/workspace ./internal/orchestrator ./internal/cli ./internal/store -count=1` | Passed |
+| Dirty-source pinned-instructions fixture | Passed: policy digest and loaded `AGENTS.md` content remain tied to the base commit |
+| Resume without a prepared-workspace checkpoint | Passed: recovery resolves the workspace, writes the verified candidate diff, and persists `candidate_ready` |
+| Nested rejected destination (`source/new-parent/nested/worker`) | Passed: containment is rejected before creating any source directory |
+| No-GitHub CLI fixture | Uses platform-native executable naming and preserves the host PATH; passed on the local host |
 | `go test ./... -count=1` | Passed |
 | `go vet ./...` | Passed |
 | `python3 scripts/plan.py check` | Passed; 28 cards and dependency graph validated |
