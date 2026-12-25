@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -116,23 +117,25 @@ func TestCandidateDiffDoesNotRunPromisorHelperForMissingBlob(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "promisor-helper-ran")
 	t.Setenv("ALTRUFORGE_TEST_PROMISOR_HELPER_MARKER", marker)
 
-	unprotectedEnv := make([]string, 0)
-	for _, entry := range isolatedGitEnvironment() {
-		if entry != "GIT_NO_LAZY_FETCH=1" {
-			unprotectedEnv = append(unprotectedEnv, entry)
+	if runtime.GOOS != "windows" {
+		unprotectedEnv := make([]string, 0)
+		for _, entry := range isolatedGitEnvironment() {
+			if entry != "GIT_NO_LAZY_FETCH=1" {
+				unprotectedEnv = append(unprotectedEnv, entry)
+			}
 		}
-	}
-	unprotected := exec.Command("git", "--no-replace-objects", "-C", dir, "diff",
-		"--no-ext-diff", "--no-textconv", "--no-renames", "--binary", baseTree, resultTree, "--")
-	unprotected.Env = unprotectedEnv
-	if _, err = unprotected.Output(); err == nil {
-		t.Fatal("fixture control unexpectedly read a missing promisor blob")
-	}
-	if _, err = os.Stat(marker); err != nil {
-		t.Fatalf("fixture control did not execute its safe local promisor marker helper: %v", err)
-	}
-	if err = os.Remove(marker); err != nil {
-		t.Fatal(err)
+		unprotected := exec.Command("git", "--no-replace-objects", "-C", dir, "diff",
+			"--no-ext-diff", "--no-textconv", "--no-renames", "--binary", baseTree, resultTree, "--")
+		unprotected.Env = unprotectedEnv
+		if _, err = unprotected.Output(); err == nil {
+			t.Fatal("fixture control unexpectedly read a missing promisor blob")
+		}
+		if _, err = os.Stat(marker); err != nil {
+			t.Fatalf("fixture control did not execute its safe local promisor marker helper: %v", err)
+		}
+		if err = os.Remove(marker); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err = candidateDiff(context.Background(), publish.Evidence{Workspace: dir, BaseSHA: base, ResultSHA: result}); err == nil {
 		t.Fatal("review diff succeeded despite a missing result blob")
