@@ -1,6 +1,8 @@
 # ADR 0008 Bind contributor publication consent to an immutable result
 
-**Accepted for AF-07 implementation** · 2026-12-25
+**Accepted for AF-07** · 2026-12-25
+
+Implementation and controlled regression evidence were accepted in [PR #107](https://github.com/Lephiziel/altruforge/pull/107), merged as `db23edb910d8d5d49aff401b22f19f7148f6d64d`. This decision does not authorize a live provider run, publication experiment or release.
 
 ## Context
 
