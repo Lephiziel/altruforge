@@ -61,6 +61,11 @@ func (p ExecGitPusher) runner() GitCommandRunner {
 }
 
 func (p ExecGitPusher) Push(ctx context.Context, workspace, forkURL, resultSHA, branch string) error {
+	if branch == "" || strings.HasPrefix(branch, "-") ||
+		strings.ContainsAny(branch, " ~^:?*[\\\x00\r\n") || strings.Contains(branch, "..") ||
+		strings.HasSuffix(branch, "/") || strings.HasSuffix(branch, ".") || strings.HasSuffix(branch, ".lock") {
+		return errors.New("publication branch is outside the permitted branch namespace")
+	}
 	root, err := os.MkdirTemp("", "altruforge-publish-")
 	if err != nil {
 		return errors.New("cannot establish isolated Git publication directory")
@@ -93,10 +98,11 @@ func (p ExecGitPusher) Push(ctx context.Context, workspace, forkURL, resultSHA, 
 	_, err = runner.Run(ctx, env,
 		"-c", "core.hooksPath="+filepath.Join(root, "empty-hooks"),
 		"-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
-		"-C", repository, "push", "--porcelain", "--no-verify", "--",
+		"-C", repository, "push", "--porcelain", "--no-verify",
+		"--force-with-lease=refs/heads/"+branch+":", "--",
 		forkURL, resultSHA+":refs/heads/"+branch)
 	if err != nil {
-		return fmt.Errorf("push immutable result to contributor fork (retry reconciles before writing): %w", err)
+		return fmt.Errorf("push immutable result to explicit publication target (retry reconciles before writing): %w", err)
 	}
 	return nil
 }

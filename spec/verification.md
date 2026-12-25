@@ -30,7 +30,20 @@ Publication follows only a passing local verification and independent review. Th
 
 The PR is a draft. Its description includes the task, resulting behavior, observed checks, scope, limitations, base/result references, policy digest, and stable run ID. It must disclose AI assistance without claiming provider endorsement.
 
-For review-mode projects, verification ends at `awaiting_consent`. Before consent the CLI MUST display the exact diff from the immutable base to result, upstream repository and base ref, contributor fork target, effective limits, check results, warnings, and AI-assistance disclosure. The approval digest MUST bind the authenticated actor, task and lease generation, base, immutable result, policy, and target. Submission MUST revalidate the candidate and live authority; a changed base or policy, failed/missing independent review, stale lease, or digest mismatch MUST reject submission. Cancelling while waiting MUST NOT call the forge publisher.
+Projects may explicitly select `publication.target: owner` for a narrowly
+scoped same-repository route. It is valid only for a public repository whose
+numeric owner identity matches the authenticated individual GitHub account and
+whose effective permissions grant push. Owner mode requires review mode and
+AF-07 consent. Before any remote write, the trusted publisher MUST re-resolve
+identity, repository, branch prefix, and effective permission; reject ambiguous
+or insufficient authority, default/protected targets, and branch collisions;
+and push only the verified immutable result to a new branch with create-only
+ref semantics. Missing or ambiguous protection metadata MUST fail closed. Credentials MUST
+remain in the trusted publisher boundary and MUST NOT be exposed to a worker.
+Owner mode MUST NOT silently fall back to fork publication. Omitted
+`publication.target` retains the contributor-owned fork route.
+
+For review-mode projects, verification ends at `awaiting_consent`. Before consent the CLI MUST display the exact diff from the immutable base to result, upstream repository and base ref, selected publication target (contributor fork or same-repository owner branch), effective limits, check results, warnings, and AI-assistance disclosure. The approval digest MUST bind the authenticated actor, task and lease generation, base, immutable result, policy, and target. Submission MUST revalidate the candidate and live authority; a changed base or policy, failed/missing independent review, stale lease, or digest mismatch MUST reject submission. Cancelling while waiting MUST NOT call the forge publisher.
 
 The review diff MUST come from the pinned base and result tree objects, not a mutable index or worktree. The Git invocation MUST disable replacement refs, external diff drivers, textconv, and lazy fetching (`GIT_NO_LAZY_FETCH=1`), and MUST isolate system/global and inherited `GIT_*` configuration so repository/user configuration cannot execute a host command or substitute reviewed content. A missing source object MUST fail review without invoking a configured promisor transport/helper.
 

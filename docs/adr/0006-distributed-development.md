@@ -6,7 +6,7 @@
 
 The [Linux MVP](../product/mvp.md) can take one eligible issue through a contributor fork to a Draft PR. The [controlled pilot](../evidence/MVP-15-maintainer-acceptance.md) demonstrated a handoff. Comparative quality, human review effort and repeat demand remain open questions.
 
-An owner working alone needs a useful first action before recruiting contributors. A project with many workers needs a way to control the arrival of changes, test their interaction and recover when a worker disappears. The current [workspace](../../internal/workspace/prepare.go) requires a contributor fork, the [runtime lock](../../internal/cli/runtime_lock.go) serializes a local configuration and the [coordinator](../../internal/coordinator/engine.go) reserves a PR slot at claim time. These are deliberate safeguards in the current release line.
+An owner working alone needs a useful first action before recruiting contributors. A project with many workers needs a way to control the arrival of changes, test their interaction and recover when a worker disappears. At the time of this decision, the [workspace](../../internal/workspace/prepare.go) required a contributor fork, the [runtime lock](../../internal/cli/runtime_lock.go) serialized a local configuration and the [coordinator](../../internal/coordinator/engine.go) reserved a PR slot at claim time. These are deliberate safeguards in the current release line.
 
 ## Decision
 

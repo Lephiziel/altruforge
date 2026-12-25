@@ -61,6 +61,56 @@ func TestAuthenticatedUserReturnsOnlyPublicIdentity(t *testing.T) {
 	}
 }
 
+func TestOwnerTargetRequiresNumericOwnerAndPushPermission(t *testing.T) {
+	tests := []struct {
+		name string
+		repo string
+		want bool
+	}{
+		{"owner with push", `{"full_name":"owner/repo","clone_url":"https://github.com/owner/repo.git","default_branch":"main","visibility":"public","owner":{"login":"owner","id":123},"permissions":{"push":true}}`, true},
+		{"wrong numeric owner", `{"full_name":"owner/repo","clone_url":"https://github.com/owner/repo.git","default_branch":"main","visibility":"public","owner":{"login":"owner","id":456},"permissions":{"push":true}}`, false},
+		{"no push access", `{"full_name":"owner/repo","clone_url":"https://github.com/owner/repo.git","default_branch":"main","visibility":"public","owner":{"login":"owner","id":123},"permissions":{"push":false}}`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeRunner{results: [][]byte{[]byte("ok"), []byte(`{"login":"owner","id":123}`), []byte(tt.repo)}}
+			_, _, _, err := (Client{Runner: f}).OwnerTarget(context.Background(), "owner/repo", "altruforge/")
+			if (err == nil) != tt.want {
+				t.Fatalf("OwnerTarget error = %v, want success %t", err, tt.want)
+			}
+			if len(f.calls) != 3 {
+				t.Fatalf("authorization did not resolve user, repository and permission: %#v", f.calls)
+			}
+		})
+	}
+}
+
+func TestOwnerBranchAvailabilityFailsClosedForAmbiguousAndProtectedTargets(t *testing.T) {
+	tests := []struct {
+		name    string
+		results [][]byte
+		errs    []error
+		want    bool
+	}{
+		{"new unprotected branch", [][]byte{[]byte("HTTP/2 404 Not Found\n\n"), []byte(`[]`), []byte(`{"data":{"repository":{"branchProtectionRules":{"nodes":[]}}}}`)}, nil, true},
+		{"existing branch", [][]byte{[]byte("HTTP/2 200 OK\n\n"), []byte(`[]`)}, nil, false},
+		{"active matching ruleset", [][]byte{[]byte("HTTP/2 404 Not Found\n\n"), []byte(`[{"enforcement":"active","target":"branch","conditions":{"ref_name":{"include":["refs/heads/altruforge/*"],"exclude":[]}}}]`)}, nil, false},
+		{"all-branch ruleset", [][]byte{[]byte("HTTP/2 404 Not Found\n\n"), []byte(`[{"enforcement":"active","target":"branch","conditions":{"ref_name":{"include":["~ALL"],"exclude":[]}}}]`)}, nil, false},
+		{"classic branch protection", [][]byte{[]byte("HTTP/2 404 Not Found\n\n"), []byte(`[]`), []byte(`{"data":{"repository":{"branchProtectionRules":{"nodes":[{"pattern":"altruforge/*"}]}}}}`)}, nil, false},
+		{"ambiguous ref lookup", [][]byte{[]byte("HTTP/2 403 Forbidden\n\n")}, []error{errors.New("denied")}, false},
+		{"ruleset lookup failure", [][]byte{[]byte("HTTP/2 404 Not Found\n\n")}, []error{nil, errors.New("denied")}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeRunner{results: tt.results, errs: tt.errs}
+			available, err := (Client{Runner: f}).OwnerBranchAvailable(context.Background(), "owner/repo", "altruforge/run_abc")
+			if (err == nil && available) != tt.want || (err != nil && tt.want) {
+				t.Fatalf("available=%t err=%v, want available=%t", available, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestPublicRepositoryRejectsPrivateTarget(t *testing.T) {
 	f := &fakeRunner{results: [][]byte{[]byte(`{"full_name":"team/private","visibility":"private","clone_url":"https://github.com/team/private.git","default_branch":"main"}`)}}
 	_, err := (Client{Runner: f}).PublicRepository(context.Background(), "team/private")

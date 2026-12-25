@@ -8,7 +8,35 @@ The GitHub session is owned by the contributor/GitHub CLI, not Altruforge. `gh a
 
 GitHub access is limited by behavior to public repositories. A selected repository must have a valid `.altruforge/project.yaml` in its trusted default-branch base with `enabled: true` and a matching `project.repository`. Altruforge checks this before fork creation or contribution branch setup. Private targets are rejected. Authenticated API requests are delegated to `gh api` so the credential remains inside GitHub CLI; Altruforge must not call `gh auth token` or set an API bearer header from the user's session. Fork creation is performed through `gh repo fork` under the contributor's account; upstream collaborator access is not requested. Existing contributor forks are reused and reported, never overwritten.
 
-The workspace is cloned with explicit argument arrays, resolves and records the default branch's immutable Git commit, and creates a local branch at exactly that commit. The contributor fork is added as a separate remote. Repository paths are handled as filesystem arguments (including spaces and Unicode); no shell command strings are used. GitHub CLI credentials remain in the CLI's existing OS-managed credential store and Git may use the user's configured credential helper when later pushing; neither is copied into the workspace.
+The workspace is cloned with explicit argument arrays, resolves and records the default branch's immutable Git commit, and creates a local branch at exactly that commit. Fork mode adds the contributor fork as a separate remote; owner mode adds the same-repository publication remote without creating or requiring a fork. Repository paths are handled as filesystem arguments (including spaces and Unicode); no shell command strings are used. GitHub CLI credentials remain in the CLI's existing OS-managed credential store and Git may use the user's configured credential helper when later pushing; neither is copied into the workspace.
+
+## Same-repository owner route (AF-08)
+
+`publication.target: owner` is an explicit opt-in for a public repository owned
+by the authenticated individual account. It is not collaborator delegation:
+the numeric GitHub user ID returned by `gh api user` must equal the numeric
+repository owner ID, the login must agree, and GitHub's effective repository
+permissions must include push. Organization-owned repositories, ambiguous
+identity, missing permissions, private repositories, and a changed identity
+fail closed. The trusted project policy supplies the permitted `branch_prefix`;
+the default branch is never a publication target.
+
+Owner mode requires review publication (AF-07). The worker receives no GitHub
+credentials and cannot publish. After the immutable result passes verification,
+independent review, current-lease validation, and explicit consent, the trusted
+publisher re-resolves owner identity and push permission, rejects an existing
+branch, and rejects branches covered by active repository rulesets or classic
+branch-protection patterns. If GitHub cannot return definitive protection
+metadata, publication fails closed. The publisher uses a create-only ref lease
+so a branch that appears between preflight and push cannot be updated. It
+pushes only the immutable result commit to a new branch under the configured
+prefix, then creates or reconciles a Draft PR. There
+is no automatic fallback to a contributor fork. The existing fork route remains
+the default and retains its ownership and parent-repository checks.
+
+The route is limited to controlled fixtures until a separately authorized
+disposable owner target has been approved and exercised. The local fixture
+contract does not establish live GitHub support.
 
 Altruforge's owned preflight and contribution clones persist
 `core.autocrlf=false` and `core.eol=lf` in their own local Git configuration

@@ -19,8 +19,6 @@ type GitHubForge struct {
 	Pusher GitPusher
 }
 
-func branchFor(e Evidence) string { return "altruforge/" + e.RunID }
-
 func (g GitHubForge) runner() forgegithub.Runner {
 	if g.Runner != nil {
 		return g.Runner
@@ -32,7 +30,7 @@ func (g GitHubForge) runner() forgegithub.Runner {
 // duplicates or conflicting marker/commit/base metadata.
 func (g GitHubForge) Find(ctx context.Context, e Evidence) (PullRequest, bool, error) {
 	query := ".[] | {number,url:.html_url,state,merged:.merged,draft,body,head:{sha:.head.sha,ref:.head.ref,repo:.head.repo.full_name},base:{ref:.base.ref,repo:.base.repo.full_name}}"
-	forkOwner := strings.SplitN(e.Fork, "/", 2)[0]
+	forkOwner := strings.SplitN(publicationRepository(e), "/", 2)[0]
 	out, err := g.runner().Run(ctx, "gh", "api", "--paginate", "--jq", query,
 		"repos/"+e.Repository+"/pulls?state=all&per_page=100&head="+forkOwner+":"+branchFor(e))
 	if err != nil {
@@ -79,7 +77,7 @@ func (g GitHubForge) Find(ctx context.Context, e Evidence) (PullRequest, bool, e
 			return PullRequest{}, false, errors.New("matching PR has an unknown lifecycle state")
 		}
 		if item.Head.SHA != e.ResultSHA || item.Head.Ref != branchFor(e) ||
-			!strings.EqualFold(item.Head.Repo, e.Fork) || !strings.EqualFold(item.Base.Repo, e.Repository) || item.Base.Ref != e.BaseRef {
+			!strings.EqualFold(item.Head.Repo, publicationRepository(e)) || !strings.EqualFold(item.Base.Repo, e.Repository) || item.Base.Ref != e.BaseRef {
 			return PullRequest{}, false, errors.New("matching PR has conflicting fork, base, draft, or immutable head metadata")
 		}
 		if item.State == "open" && !item.Draft {
@@ -101,26 +99,50 @@ func (g GitHubForge) PushResult(ctx context.Context, e Evidence, branch string) 
 	if branch != branchFor(e) {
 		return errors.New("publication branch does not match stable run identity")
 	}
-	if !repoPattern.MatchString(e.Fork) || !shaPattern.MatchString(e.ResultSHA) {
+	target := publicationRepository(e)
+	if !repoPattern.MatchString(target) || !shaPattern.MatchString(e.ResultSHA) {
 		return errors.New("publication fork or immutable result identity is invalid")
+	}
+	if e.Target == "owner" {
+		if err := g.verifyOwnerIdentity(ctx, e); err != nil {
+			return err
+		}
+		// A ref lookup is safe only after identity and effective push access have
+		// been resolved. Existing refs are never updated or adopted.
+		ref := strings.TrimPrefix(branch, "refs/heads/")
+		available, err := (forgegithub.Client{Runner: g.runner()}).OwnerBranchAvailable(ctx, e.Repository, ref)
+		if err != nil {
+			return fmt.Errorf("cannot safely determine owner branch availability: %w", err)
+		}
+		if !available {
+			return errors.New("owner publication branch already exists")
+		}
+		if strings.EqualFold(ref, e.BaseRef) {
+			return errors.New("owner publication cannot target the default branch")
+		}
 	}
 	pusher := g.Pusher
 	if pusher == nil {
 		pusher = ExecGitPusher{}
 	}
-	return pusher.Push(ctx, e.Workspace, "https://github.com/"+e.Fork+".git", e.ResultSHA, branch)
+	return pusher.Push(ctx, e.Workspace, "https://github.com/"+target+".git", e.ResultSHA, branch)
 }
 
 func (g GitHubForge) CreateDraft(ctx context.Context, e Evidence, branch, body string) (PullRequest, error) {
 	if branch != branchFor(e) {
 		return PullRequest{}, errors.New("publication branch does not match stable run identity")
 	}
+	if e.Target == "owner" {
+		if err := g.verifyOwnerIdentity(ctx, e); err != nil {
+			return PullRequest{}, err
+		}
+	}
 	var title string
 	title = strings.TrimSpace(e.Title)
 	if title == "" {
 		title = "Altruforge: " + e.TaskID
 	}
-	forkOwner := strings.SplitN(e.Fork, "/", 2)[0]
+	forkOwner := strings.SplitN(publicationRepository(e), "/", 2)[0]
 	out, err := g.runner().Run(ctx, "gh", "pr", "create", "--repo", e.Repository,
 		"--head", forkOwner+":"+branch, "--base", e.BaseRef, "--draft", "--title", title, "--body", body)
 	if err != nil {
@@ -140,4 +162,16 @@ func (g GitHubForge) CreateDraft(ctx context.Context, e Evidence, branch, body s
 	}
 	pr.Number = number
 	return pr, nil
+}
+
+func (g GitHubForge) verifyOwnerIdentity(ctx context.Context, e Evidence) error {
+	repo, login, id, err := (forgegithub.Client{Runner: g.runner()}).OwnerTarget(ctx, e.Repository, e.BranchPrefix)
+	if err != nil {
+		return fmt.Errorf("owner publication authorization failed: %w", err)
+	}
+	if id != e.ActorID || id != e.TargetOwnerID || !strings.EqualFold(login, e.ActorLogin) ||
+		!strings.EqualFold(repo.FullName, e.Repository) {
+		return errors.New("owner publication identity changed after consent")
+	}
+	return nil
 }

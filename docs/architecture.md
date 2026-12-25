@@ -2,7 +2,7 @@
 
 This page describes the implemented one-task route. [ADR 0006](adr/0006-distributed-development.md) sets the next direction. See the [distributed design](design/distributed-development.md) for proposed capacity, approval and integration behavior.
 
-Today a [local lock](../internal/cli/runtime_lock.go) serializes runs per configuration, the [workspace](../internal/workspace/prepare.go) checks the contributor fork and the [coordinator](../internal/coordinator/engine.go) reserves a PR slot at claim time. These boundaries remain in force until the corresponding migrations are reviewed.
+Today a [local lock](../internal/cli/runtime_lock.go) serializes runs per configuration, the [workspace](../internal/workspace/prepare.go) validates either the contributor-owned fork route or the explicit public same-repository owner route, and the [coordinator](../internal/coordinator/engine.go) reserves a PR slot at claim time. Owner mode is limited to the numeric repository owner with push permission, explicit AF-07 consent, a protected-branch preflight, and publisher-only credentials.
 
 ## Shape
 
@@ -16,7 +16,7 @@ The reference runtime is one Go CLI with a modular core and adapters at external
 | Agent | Start, observe, interrupt, and resume supported agent work |
 | Executor | Prepare and terminate the controlled execution environment |
 | Verifier | Execute required checks and produce structured evidence |
-| Forge | Read GitHub state, manage forks, and publish an idempotent Draft PR |
+| Forge | Read GitHub state, validate the selected fork or owner target, and publish an idempotent Draft PR |
 | Store | Persist transitions, checkpoints, events, and side-effect identifiers |
 
 The [live Linux handoff](evidence/MVP-13-live-linux.md) exercised the CLI, trusted GitHub lease backend, verification and Draft PR publication together.

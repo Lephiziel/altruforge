@@ -1,4 +1,5 @@
-// Package workspace prepares pinned public GitHub contribution workspaces.
+// Package workspace prepares pinned public GitHub contribution workspaces for
+// the contributor-owned fork and explicit owner publication routes.
 package workspace
 
 import (
@@ -30,10 +31,16 @@ type OptIn struct {
 	Project struct {
 		Repository string `yaml:"repository"`
 	} `yaml:"project"`
+	Publication struct {
+		Target       string `yaml:"target"`
+		BranchPrefix string `yaml:"branch_prefix"`
+	} `yaml:"publication"`
 }
 
 type Result struct {
 	Path, BaseCommit, Branch, Fork string
+	Target                         string
+	OwnerAccountID                 int64
 	ExistingFork                   bool
 }
 
@@ -112,12 +119,30 @@ func (p Preparer) Inspect(ctx context.Context, slug string, limits manifest.Cont
 	if !strings.EqualFold(effective.Manifest.Project.Repository, repo.FullName) {
 		return TrustedProject{}, errors.New("trusted policy repository identity mismatch")
 	}
+	if effective.Manifest.Publication.Target == "owner" {
+		ownerRepo, ownerLogin, ownerID, ownerErr := p.GitHub.OwnerTarget(
+			ctx, repo.FullName, effective.Manifest.Publication.BranchPrefix)
+		if ownerErr != nil {
+			return TrustedProject{}, ownerErr
+		}
+		if !strings.EqualFold(ownerLogin, account) || ownerID < 1 {
+			return TrustedProject{}, errors.New("active GitHub account changed during owner authorization")
+		}
+		repo = ownerRepo
+	}
 	return TrustedProject{Repository: repo, Account: account, Effective: effective}, nil
 }
 
 // Prepare reads only a public repository, validates its base-revision opt-in,
 // pins that base, and configures a contributor-owned fork as the push remote.
 func (p Preparer) Prepare(ctx context.Context, slug, path, branch string) (Result, error) {
+	return p.PrepareTarget(ctx, slug, path, branch, "", "", "")
+}
+
+// PrepareTarget binds workspace setup to the already inspected immutable
+// project policy. A moving default branch must not switch publication routes
+// or trigger a fork side effect before the caller notices a stale base.
+func (p Preparer) PrepareTarget(ctx context.Context, slug, path, branch, expectedTarget, expectedPrefix, expectedBase string) (Result, error) {
 	if !validBranch(branch) {
 		return Result{}, errors.New("branch name is invalid")
 	}
@@ -175,6 +200,9 @@ func (p Preparer) Prepare(ctx context.Context, slug, path, branch string) (Resul
 	if len(commit) != 40 {
 		return Result{}, errors.New("Git returned an invalid base commit")
 	}
+	if expectedBase != "" && commit != expectedBase {
+		return Result{}, errors.New("trusted repository base changed before publication target setup")
+	}
 	manifestPath := ".altruforge/project.yaml"
 	entry, err := p.Git.Run(ctx, "git", "-C", abs, "ls-tree", "-z", commit, "--", manifestPath)
 	if err != nil || !regularBlob(entry, manifestPath) {
@@ -195,21 +223,59 @@ func (p Preparer) Prepare(ctx context.Context, slug, path, branch string) (Resul
 	if !opt.Enabled || !strings.EqualFold(opt.Project.Repository, repo.FullName) {
 		return Result{}, errors.New("project has not opted in for this repository")
 	}
-	fork, forkErr := p.GitHub.Fork(ctx, repo, account)
+	target := opt.Publication.Target
+	if target == "" {
+		target = "fork"
+	}
+	prefix := opt.Publication.BranchPrefix
+	if expectedBase != "" {
+		expectedRoute := expectedTarget
+		if expectedRoute == "" {
+			expectedRoute = "fork"
+		}
+		if target != expectedRoute || prefix != expectedPrefix {
+			return Result{}, errors.New("publication route or branch prefix changed from trusted project policy")
+		}
+		target = expectedRoute
+	}
+	var ownerID int64
+	var fork gh.Repository
+	if target == "owner" {
+		var ownerLogin string
+		fork, ownerLogin, ownerID, err = p.GitHub.OwnerTarget(ctx, repo.FullName, opt.Publication.BranchPrefix)
+		if err != nil {
+			return Result{}, err
+		}
+		if !strings.EqualFold(ownerLogin, account) {
+			return Result{}, errors.New("active GitHub account changed during owner authorization")
+		}
+		target = "owner"
+	} else {
+		fork, err = p.GitHub.Fork(ctx, repo, account)
+	}
+	forkErr := err
 	existingFork := isExistingFork(forkErr)
 	if forkErr != nil && !existingFork {
 		return Result{}, forkErr
 	}
-	if !fork.Fork || !strings.EqualFold(fork.Owner.Login, account) || !strings.EqualFold(fork.Parent.FullName, repo.FullName) {
+	if target == "fork" && (!fork.Fork || !strings.EqualFold(fork.Owner.Login, account) || !strings.EqualFold(fork.Parent.FullName, repo.FullName)) {
 		return Result{}, errors.New("GitHub fork is not owned by the active contributor")
+	}
+	if target == "owner" && (!strings.EqualFold(fork.FullName, repo.FullName) ||
+		fork.Owner.ID != ownerID || ownerID < 1 || !fork.Permissions.Push) {
+		return Result{}, errors.New("GitHub owner target identity or effective push permission changed")
 	}
 	forkURL, err := url.Parse(fork.CloneURL)
 	clonePath := strings.TrimSuffix(strings.TrimPrefix(forkURLPath(forkURL), "/"), ".git")
 	if err != nil || forkURL.Scheme != "https" || !strings.EqualFold(forkURL.Host, "github.com") || fork.FullName == "" || !strings.EqualFold(clonePath, fork.FullName) {
 		return Result{}, errors.New("GitHub returned an unsupported fork identity")
 	}
-	if _, err := p.Git.Run(ctx, "git", "-C", abs, "remote", "add", "contributor", fork.CloneURL); err != nil {
-		return Result{}, errors.New("cannot configure contributor fork remote")
+	remote := "contributor"
+	if target == "owner" {
+		remote = "owner-publication"
+	}
+	if _, err := p.Git.Run(ctx, "git", "-C", abs, "remote", "add", remote, fork.CloneURL); err != nil {
+		return Result{}, errors.New("cannot configure authorized publication remote")
 	}
 	if _, err := p.Git.Run(ctx, "git", "-C", abs, "checkout", "--detach", commit); err != nil {
 		return Result{}, errors.New("cannot pin workspace to trusted base")
@@ -218,7 +284,7 @@ func (p Preparer) Prepare(ctx context.Context, slug, path, branch string) (Resul
 		return Result{}, errors.New("cannot create contribution branch")
 	}
 	cleanup = false
-	return Result{Path: abs, BaseCommit: commit, Branch: branch, Fork: fork.FullName, ExistingFork: existingFork}, nil
+	return Result{Path: abs, BaseCommit: commit, Branch: branch, Fork: fork.FullName, Target: target, OwnerAccountID: ownerID, ExistingFork: existingFork}, nil
 }
 
 func regularBlob(entry []byte, path string) bool {

@@ -25,6 +25,28 @@ type commandFixture struct {
 	err   error
 }
 
+type sequenceRunner struct {
+	calls []commandCall
+	out   [][]byte
+	err   []error
+}
+
+func (f *sequenceRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
+	i := len(f.calls)
+	f.calls = append(f.calls, commandCall{name: name, args: append([]string(nil), args...)})
+	if i < len(f.err) && f.err[i] != nil {
+		return f.outAt(i), f.err[i]
+	}
+	return f.outAt(i), nil
+}
+
+func (f *sequenceRunner) outAt(i int) []byte {
+	if i < len(f.out) {
+		return f.out[i]
+	}
+	return nil
+}
+
 func (f *commandFixture) Run(_ context.Context, name string, args ...string) ([]byte, error) {
 	f.calls = append(f.calls, commandCall{name: name, args: append([]string(nil), args...)})
 	return f.out, f.err
@@ -47,6 +69,56 @@ func TestGitHubForgeDelegatesImmutablePushToExplicitForkURL(t *testing.T) {
 	}
 	if pusher.call != (pushCall{e.Workspace, "https://github.com/" + e.Fork + ".git", e.ResultSHA, "altruforge/" + e.RunID}) {
 		t.Fatalf("push parameters were not bound to the immutable commit and validated fork: %+v", pusher.call)
+	}
+}
+
+func TestGitHubForgeOwnerPushResolvesIdentityPermissionAndNewBranchBeforeWrite(t *testing.T) {
+	pusher := &pusherFixture{}
+	runner := &sequenceRunner{out: [][]byte{
+		[]byte("ok"),
+		[]byte(`{"login":"owner","id":123}`),
+		[]byte(`{"full_name":"owner/repo","clone_url":"https://github.com/owner/repo.git","default_branch":"main","visibility":"public","owner":{"login":"owner","id":123},"permissions":{"push":true}}`),
+		[]byte("HTTP/2 404 Not Found\n\n"),
+		[]byte(`[]`),
+		[]byte(`{"data":{"repository":{"branchProtectionRules":{"nodes":[]}}}}`),
+	}}
+	forge := GitHubForge{Runner: runner, Pusher: pusher}
+	_, _, _, _, e := fixture(t, store.Paused)
+	e.Target = "owner"
+	e.TargetOwnerID = 123
+	e.BranchPrefix = "altruforge/"
+	e.ActorLogin = "owner"
+	e.Fork = "owner/repo"
+	branch := branchFor(e)
+	if err := forge.PushResult(context.Background(), e, branch); err != nil {
+		t.Fatal(err)
+	}
+	if pusher.call.url != "https://github.com/owner/repo.git" || pusher.call.sha != e.ResultSHA || pusher.call.branch != branch {
+		t.Fatalf("owner push did not use the authorized repository and immutable result: %+v", pusher.call)
+	}
+	if len(runner.calls) != 6 || strings.Join(runner.calls[4].args, " ") != "api repos/owner/repo/rulesets?per_page=100" ||
+		runner.calls[5].args[1] != "graphql" {
+		t.Fatalf("owner preflight did not resolve rulesets before push: %#v", runner.calls)
+	}
+}
+
+func TestGitHubForgeOwnerPushRejectsCollisionBeforePusher(t *testing.T) {
+	pusher := &pusherFixture{}
+	runner := &sequenceRunner{out: [][]byte{
+		[]byte("ok"),
+		[]byte(`{"login":"owner","id":123}`),
+		[]byte(`{"full_name":"owner/repo","clone_url":"https://github.com/owner/repo.git","default_branch":"main","visibility":"public","owner":{"login":"owner","id":123},"permissions":{"push":true}}`),
+		[]byte("HTTP/2 200 OK\n\n"),
+	}}
+	forge := GitHubForge{Runner: runner, Pusher: pusher}
+	_, _, _, _, e := fixture(t, store.Paused)
+	e.Target, e.TargetOwnerID, e.BranchPrefix = "owner", 123, "altruforge/"
+	e.ActorLogin, e.Fork = "owner", "owner/repo"
+	if err := forge.PushResult(context.Background(), e, branchFor(e)); err == nil {
+		t.Fatal("existing owner branch was accepted")
+	}
+	if pusher.call != (pushCall{}) {
+		t.Fatalf("collision was detected after push: %+v", pusher.call)
 	}
 }
 
@@ -108,12 +180,12 @@ func TestExecGitPusherDoesNotUseWorkerGitRoutingOrCredentialConfig(t *testing.T)
 		t.Fatalf("workspace credential helper executed or sentinel stat failed: %v", err)
 	}
 	joined := strings.Join(runner.pushArgs, " ")
-	for _, expected := range []string{"https://contributor/renamed-repo.git", sha + ":refs/heads/altruforge/run_"} {
+	for _, expected := range []string{"https://contributor/renamed-repo.git", sha + ":refs/heads/altruforge/run_", "--force-with-lease=refs/heads/altruforge/run_"} {
 		if !strings.Contains(joined, expected) {
 			t.Fatalf("isolated push omitted explicit destination/result %q: %s", expected, joined)
 		}
 	}
-	if strings.Contains(joined, "contributor "+sha) || !slicesContains(runner.pushEnv, "GIT_CONFIG_NOSYSTEM=1") {
+	if strings.Contains(joined, "contributor "+sha) || strings.Contains(joined, "--force ") || !slicesContains(runner.pushEnv, "GIT_CONFIG_NOSYSTEM=1") {
 		t.Fatalf("isolated push inherited a remote alias or system config: args=%q env=%v", joined, runner.pushEnv)
 	}
 	if strings.Contains(string(runner.repoConfig), "attacker.invalid") || strings.Contains(string(runner.repoConfig), "touch "+sentinel) {
@@ -121,6 +193,39 @@ func TestExecGitPusherDoesNotUseWorkerGitRoutingOrCredentialConfig(t *testing.T)
 	}
 	if home := os.Getenv("HOME"); home != "" && !slicesContains(runner.pushEnv, "HOME="+home) {
 		t.Fatal("isolated Git environment hid the user's supported GitHub CLI credential store")
+	}
+}
+
+func TestExecGitPusherCreateOnlyLeaseRejectsBranchCollision(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	remote := filepath.Join(root, "target.git")
+	mustRunGit(t, "init", "-b", "main", workspace)
+	mustRunGit(t, "init", "--bare", remote)
+	mustRunGit(t, "-C", workspace, "config", "user.name", "Fixture")
+	mustRunGit(t, "-C", workspace, "config", "user.email", "fixture@example.invalid")
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("first\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mustRunGit(t, "-C", workspace, "add", "README.md")
+	mustRunGit(t, "-C", workspace, "commit", "-m", "first")
+	first := strings.TrimSpace(string(mustRunGit(t, "-C", workspace, "rev-parse", "HEAD")))
+	branch := "altruforge/run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	pusher := ExecGitPusher{}
+	if err := pusher.Push(context.Background(), workspace, remote, first, branch); err != nil {
+		t.Fatalf("create-only initial push failed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("second\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mustRunGit(t, "-C", workspace, "commit", "-am", "second")
+	second := strings.TrimSpace(string(mustRunGit(t, "-C", workspace, "rev-parse", "HEAD")))
+	if err := pusher.Push(context.Background(), workspace, remote, second, branch); err == nil {
+		t.Fatal("create-only push updated an existing publication branch")
+	}
+	actual := strings.TrimSpace(string(mustRunGit(t, "--git-dir", remote, "rev-parse", "refs/heads/"+branch)))
+	if actual != first {
+		t.Fatalf("existing branch changed after rejected collision: got %s want %s", actual, first)
 	}
 }
 

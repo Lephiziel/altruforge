@@ -51,6 +51,35 @@ func (f existingForkForge) Run(ctx context.Context, name string, args ...string)
 	return f.forgeFixture.Run(ctx, name, args...)
 }
 
+type ownerForgeFixture struct{ identityMismatch, noPush bool }
+
+func (f ownerForgeFixture) Run(_ context.Context, name string, args ...string) ([]byte, error) {
+	joined := strings.Join(args, " ")
+	switch joined {
+	case "auth status --hostname github.com":
+		return []byte("ok"), nil
+	case "api user --jq .login":
+		return []byte("owner"), nil
+	case "api user --jq {login: .login, id: .id}":
+		return []byte(`{"login":"owner","id":123}`), nil
+	case "api repos/org/source":
+		id := int64(123)
+		if f.identityMismatch {
+			id = 456
+		}
+		push := !f.noPush
+		data, _ := json.Marshal(map[string]any{
+			"full_name": "org/source", "visibility": "public",
+			"clone_url": "https://github.com/org/source.git", "default_branch": "main",
+			"owner":       map[string]any{"login": "owner", "id": id},
+			"permissions": map[string]bool{"push": push},
+		})
+		return data, nil
+	default:
+		return nil, fmt.Errorf("unexpected gh call: %s", joined)
+	}
+}
+
 type localGit struct{ source string }
 
 func (g localGit) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
@@ -159,6 +188,59 @@ func TestPrepareClonesPinsOptedInBaseAndHandlesUnicodePath(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join(path, "README.md"))
 	if err != nil || string(content) != "pinned instruction\n" {
 		t.Fatalf("later owned-workspace checkout changed pinned instruction bytes: %q, %v", content, err)
+	}
+}
+
+func TestPrepareOwnerRouteUsesSameRepoWithoutForkMutation(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "owner source")
+	if err := os.MkdirAll(filepath.Join(source, ".altruforge"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "enabled: true\nproject:\n  repository: org/source\npublication:\n  target: owner\n  branch_prefix: altruforge/\n"
+	if err := os.WriteFile(filepath.Join(source, ".altruforge", "project.yaml"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, source, "init", "-b", "main")
+	git(t, source, "add", ".")
+	git(t, source, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "base")
+	client := gh.Client{Runner: ownerForgeFixture{}}
+	result, err := (Preparer{Git: localGit{source}, GitHub: client}).Prepare(
+		context.Background(), "org/source", filepath.Join(root, "work space"), "altruforge/run_abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Target != "owner" || result.Fork != "org/source" || result.OwnerAccountID != 123 {
+		t.Fatalf("owner route was not pinned to resolved repository/account: %+v", result)
+	}
+	if got := strings.TrimSpace(git(t, result.Path, "remote", "get-url", "owner-publication")); got != "https://github.com/org/source.git" {
+		t.Fatalf("owner remote = %q", got)
+	}
+	if _, err := gitOutput(context.Background(), result.Path, "remote", "get-url", "contributor"); err == nil {
+		t.Fatal("owner mode silently configured a contributor fork")
+	}
+}
+
+func TestPrepareTargetRejectsPolicyRouteChangeBeforeRemoteMutation(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "owner source")
+	if err := os.MkdirAll(filepath.Join(source, ".altruforge"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "enabled: true\nproject:\n  repository: org/source\npublication:\n  target: owner\n  branch_prefix: altruforge/\n"
+	if err := os.WriteFile(filepath.Join(source, ".altruforge", "project.yaml"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, source, "init", "-b", "main")
+	git(t, source, "add", ".")
+	git(t, source, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "base")
+	commit := strings.TrimSpace(git(t, source, "rev-parse", "HEAD"))
+	client := gh.Client{Runner: ownerForgeFixture{}}
+	_, err := (Preparer{Git: localGit{source}, GitHub: client}).PrepareTarget(
+		context.Background(), "org/source", filepath.Join(root, "workspace"), "altruforge/run_abc",
+		"fork", "altruforge/", commit)
+	if err == nil || !strings.Contains(err.Error(), "route or branch prefix changed") {
+		t.Fatalf("changed publication route was allowed to reach remote setup: %v", err)
 	}
 }
 

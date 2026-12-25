@@ -86,6 +86,7 @@ type Publication struct {
 	AutoMerge    bool   `yaml:"auto_merge" json:"auto_merge"`
 	BranchPrefix string `yaml:"branch_prefix" json:"branch_prefix"`
 	Mode         string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	Target       string `yaml:"target,omitempty" json:"target,omitempty"`
 }
 
 // Effective is immutable-by-convention validated policy and its pinned sources.
@@ -479,13 +480,33 @@ func validate(m *Manifest) error {
 	if !between(m.Limits.MaxDurationSeconds, 1, 86400) || !between(m.Limits.MaxAttempts, 1, 10) {
 		return errors.New("invalid project limits")
 	}
-	if !m.Publication.Draft || m.Publication.AutoMerge || strings.TrimSpace(m.Publication.BranchPrefix) == "" || strings.ContainsAny(m.Publication.BranchPrefix, " ~^:?*[\\") {
+	if !m.Publication.Draft || m.Publication.AutoMerge || !validPublicationBranchPrefix(m.Publication.BranchPrefix) {
 		return errors.New("invalid publication configuration")
 	}
 	if m.Publication.Mode != "" && m.Publication.Mode != "review" && m.Publication.Mode != "legacy_auto" {
 		return errors.New("publication.mode must be review or legacy_auto")
 	}
+	if m.Publication.Target != "" && m.Publication.Target != "fork" && m.Publication.Target != "owner" {
+		return errors.New("publication.target must be fork or owner")
+	}
+	if m.Publication.Target == "owner" && m.Publication.Mode == "legacy_auto" {
+		return errors.New("owner publication requires review mode and explicit contributor consent")
+	}
 	return nil
+}
+func validPublicationBranchPrefix(prefix string) bool {
+	if !strings.HasSuffix(prefix, "/") || len(prefix) < 2 ||
+		strings.HasPrefix(prefix, "/") || strings.ContainsAny(prefix, " ~^:?*[\\\x00\r\n") ||
+		strings.Contains(prefix, "..") || strings.Contains(prefix, "@{") {
+		return false
+	}
+	for _, segment := range strings.Split(strings.TrimSuffix(prefix, "/"), "/") {
+		if segment == "" || segment == "." || segment == ".." ||
+			strings.HasPrefix(segment, ".") || strings.HasSuffix(segment, ".") || strings.HasSuffix(segment, ".lock") {
+			return false
+		}
+	}
+	return true
 }
 func validateHost(h string) error {
 	if h == "" || strings.ContainsAny(h, " /\\\t\n") {
