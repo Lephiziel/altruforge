@@ -128,6 +128,10 @@ func TestOwnerBranchAvailabilityFailsClosedForAmbiguousAndProtectedTargets(t *te
 			[]byte("HTTP/2 404 Not Found\n\n{}"), []byte(`[]`),
 			[]byte(`{"data":{"repository":{"branchProtectionRules":{"nodes":[{"pattern":"altruforge/[a-z]*"}]}}}}`),
 		}, nil, false},
+		{"classic double-star matches zero intermediate directories", [][]byte{
+			[]byte("HTTP/2 404 Not Found\n\n{}"), []byte(`[]`),
+			[]byte(`{"data":{"repository":{"branchProtectionRules":{"nodes":[{"pattern":"altruforge/**/run_*"}]}}}}`),
+		}, nil, false},
 		{"ambiguous ref lookup", [][]byte{[]byte("HTTP/2 403 Forbidden\n\n{}")}, []error{errors.New("denied")}, false},
 		{"ruleset detail failure", [][]byte{
 			[]byte("HTTP/2 404 Not Found\n\n{}"), []byte(`[{"id":10,"target":"branch","enforcement":"active"}]`),
@@ -144,6 +148,19 @@ func TestOwnerBranchAvailabilityFailsClosedForAmbiguousAndProtectedTargets(t *te
 	}
 }
 
+func TestOwnerBranchProtectionRulesetExclusionUsesPathnameSemantics(t *testing.T) {
+	f := &fakeRunner{results: [][]byte{
+		[]byte("HTTP/2 404 Not Found\n\n{}"),
+		[]byte(`[{"id":13,"target":"branch","enforcement":"active"}]`),
+		[]byte(`{"id":13,"target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["~ALL"],"exclude":["refs/heads/altruforge/*"]}}}`),
+	}}
+	available, err := (Client{Runner: f}).OwnerBranchAvailable(
+		context.Background(), "owner/repo", "altruforge/nested/run_abc")
+	if available || err == nil {
+		t.Fatalf("nested branch was incorrectly excluded from ~ALL: available=%t err=%v", available, err)
+	}
+}
+
 func TestGitHubBranchPatternSupportsGitHubCharacterClassesAndRejectsMalformedPatterns(t *testing.T) {
 	for _, tc := range []struct {
 		pattern string
@@ -154,6 +171,10 @@ func TestGitHubBranchPatternSupportsGitHubCharacterClassesAndRejectsMalformedPat
 		{"altruforge/[a-z]*", "altruforge/run_abc", true, false},
 		{"altruforge/[!0-9]*", "altruforge/run_abc", true, false},
 		{"altruforge/[0-9]*", "altruforge/run_abc", false, false},
+		{"altruforge/*", "altruforge/nested/run_abc", false, false},
+		{"altruforge/*", "altruforge/run_abc", true, false},
+		{"altruforge/**/run_*", "altruforge/run_abc", true, false},
+		{"altruforge/**/run_*", "altruforge/nested/run_abc", true, false},
 		{"features/é*", "features/éclair", true, false},
 		{"altruforge/[abc", "altruforge/run_abc", false, true},
 	} {

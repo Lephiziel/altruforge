@@ -379,15 +379,30 @@ func githubBranchPattern(pattern, ref string) (bool, error) {
 		return false, errors.New("unsupported GitHub branch-pattern keyword")
 	}
 	var expression strings.Builder
-	expression.WriteString("(?s)^")
+	expression.WriteString("^")
 	for i := 0; i < len(pattern); {
 		r, size := utf8.DecodeRuneInString(pattern[i:])
 		i += size
 		switch r {
 		case '*':
-			expression.WriteString(".*")
+			if i < len(pattern) && pattern[i] == '*' {
+				for i < len(pattern) && pattern[i] == '*' {
+					i++
+				}
+				if i < len(pattern) && pattern[i] == '/' {
+					// Under FNM_PATHNAME, **/ matches zero or more complete
+					// path components, including the empty component.
+					expression.WriteString("(?:.*/)?")
+					i++
+				} else {
+					expression.WriteString(".*")
+				}
+			} else {
+				// FNM_PATHNAME keeps a single-star match within one component.
+				expression.WriteString("[^/]*")
+			}
 		case '?':
-			expression.WriteByte('.')
+			expression.WriteString("[^/]")
 		case '[':
 			relativeEnd := strings.IndexByte(pattern[i:], ']')
 			if relativeEnd < 0 {
@@ -398,10 +413,19 @@ func githubBranchPattern(pattern, ref string) (bool, error) {
 			if class == "" || strings.ContainsAny(class, "[\\") {
 				return false, errors.New("unsupported character class")
 			}
+			if strings.ContainsRune(class, '/') {
+				// Slash is never matched by a FNM_PATHNAME character class.
+				// Reject classes containing it rather than risk widening them.
+				return false, errors.New("slash in a branch-pattern character class is unsupported")
+			}
 			expression.WriteByte('[')
 			if class[0] == '!' {
 				expression.WriteByte('^')
+				expression.WriteByte('/')
 				class = class[1:]
+			}
+			if class == "" {
+				return false, errors.New("empty negated character class")
 			}
 			expression.WriteString(class)
 			expression.WriteByte(']')
