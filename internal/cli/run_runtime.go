@@ -556,6 +556,9 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 		if err != nil {
 			return exitError{code: 2, err: fmt.Errorf("run %q was not found", resumeID)}
 		}
+		if previous.Mode == "local" {
+			return exitError{code: 2, err: errors.New("local runs require resume-local <run-id> <repository-path> --authorize-local --allow-model-use")}
+		}
 		requested, attempts = previous.RequestedLimit, previous.MaxAttempts
 		var saved struct {
 			Data           preparedRuntimeData `json:"prepared_data"`
