@@ -43,6 +43,11 @@ remain in the trusted publisher boundary and MUST NOT be exposed to a worker.
 Owner mode MUST NOT silently fall back to fork publication. Omitted
 `publication.target` retains the contributor-owned fork route.
 
+On retry, a pre-existing publication branch MAY be reconciled only when its
+current ref points to the same immutable verified result SHA. A different head
+MUST be rejected without a write. This makes a crash after a successful branch
+push but before Draft PR creation recoverable for both owner and fork routes.
+
 For review-mode projects, verification ends at `awaiting_consent`. Before consent the CLI MUST display the exact diff from the immutable base to result, upstream repository and base ref, selected publication target (contributor fork or same-repository owner branch), effective limits, check results, warnings, and AI-assistance disclosure. The approval digest MUST bind the authenticated actor, task and lease generation, base, immutable result, policy, and target. Submission MUST revalidate the candidate and live authority; a changed base or policy, failed/missing independent review, stale lease, or digest mismatch MUST reject submission. Cancelling while waiting MUST NOT call the forge publisher.
 
 The review diff MUST come from the pinned base and result tree objects, not a mutable index or worktree. The Git invocation MUST disable replacement refs, external diff drivers, textconv, and lazy fetching (`GIT_NO_LAZY_FETCH=1`), and MUST isolate system/global and inherited `GIT_*` configuration so repository/user configuration cannot execute a host command or substitute reviewed content. A missing source object MUST fail review without invoking a configured promisor transport/helper.

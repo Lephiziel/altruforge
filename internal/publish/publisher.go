@@ -434,7 +434,8 @@ func validate(e Evidence) error {
 		(e.Target != "owner" && !strings.EqualFold(forkParts[0], e.ActorLogin)) {
 		return errors.New("publication fork is not owned by the active contributor")
 	}
-	if e.Target == "owner" && !strings.EqualFold(strings.SplitN(e.Repository, "/", 2)[0], e.ActorLogin) {
+	if e.Target == "owner" && (!strings.EqualFold(strings.SplitN(e.Repository, "/", 2)[0], e.ActorLogin) ||
+		!strings.EqualFold(e.Fork, e.Repository)) {
 		return errors.New("owner publication actor does not own the configured repository")
 	}
 	if e.Target == "owner" && (e.TargetOwnerID < 1 || e.TargetOwnerID != e.ActorID) {

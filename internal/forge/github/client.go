@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Runner is the narrow process boundary used by the adapter and its tests.
@@ -171,72 +172,135 @@ func validBranchPrefix(prefix string) bool {
 	return true
 }
 
-// OwnerBranchAvailable reports a definitive GitHub 404 as an unused ref.
-// Other failures, including 403, are ambiguous and fail closed.
+type branchRefConditions struct {
+	RefName *struct {
+		Include []string `json:"include"`
+		Exclude []string `json:"exclude"`
+	} `json:"ref_name"`
+}
+
+// OwnerBranchAvailable reports whether a branch is both absent and outside all
+// active protection rules. Ruleset list responses are summaries; conditions
+// are always read from each active branch ruleset's detail response.
 func (c Client) OwnerBranchAvailable(ctx context.Context, slug, branch string) (bool, error) {
+	exists, _, err := c.OwnerBranchState(ctx, slug, branch)
+	if err != nil {
+		return false, err
+	}
+	if exists {
+		return false, errors.New("owner publication branch already exists")
+	}
+	return true, nil
+}
+
+// OwnerBranchState returns an exact branch head, when present, after checking
+// active protection metadata. A caller can safely reconcile only a ref whose
+// head equals its durable immutable result.
+func (c Client) OwnerBranchState(ctx context.Context, slug, branch string) (bool, string, error) {
+	exists, head, err := c.BranchRef(ctx, slug, branch)
+	if err != nil {
+		return false, "", err
+	}
+	protected, err := c.ownerBranchProtected(ctx, slug, branch)
+	if err != nil {
+		return false, "", err
+	}
+	if protected {
+		return false, "", errors.New("owner publication branch matches a protected branch rule")
+	}
+	return exists, head, nil
+}
+
+// BranchRef returns the current immutable head for an exact public GitHub ref.
+// Only a definitive 404 means absent; access and transport failures are errors.
+func (c Client) BranchRef(ctx context.Context, slug, branch string) (bool, string, error) {
 	if !validSlug(slug) || !validGitRef(branch) {
-		return false, errors.New("owner publication branch identity is invalid")
+		return false, "", errors.New("owner publication branch identity is invalid")
 	}
 	out, err := c.runner().Run(ctx, "gh", "api", "--include",
 		"repos/"+slug+"/git/ref/heads/"+url.PathEscape(branch))
 	status := responseStatus(out)
+	var exists bool
+	var head string
 	switch status {
 	case 200:
-		return false, errors.New("owner publication branch already exists")
+		var ref struct {
+			Object struct {
+				SHA string `json:"sha"`
+			} `json:"object"`
+		}
+		if json.Unmarshal(responseBody(out), &ref) != nil || !shaPatternGitHub.MatchString(ref.Object.SHA) {
+			return false, "", errors.New("GitHub returned an invalid owner branch ref")
+		}
+		exists, head = true, ref.Object.SHA
 	case 404:
-		// A ruleset can protect a branch name before its ref exists. The API
-		// request is read-only and must succeed before the publisher pushes.
 	default:
+		if err != nil {
+			return false, "", classify(err, false)
+		}
+		return false, "", errors.New("GitHub did not provide a definitive owner branch lookup status")
+	}
+	return exists, head, nil
+}
+
+var shaPatternGitHub = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+func (c Client) ownerBranchProtected(ctx context.Context, slug, branch string) (bool, error) {
+	for page := 1; page <= 10; page++ {
+		out, err := c.runner().Run(ctx, "gh", "api",
+			fmt.Sprintf("repos/%s/rulesets?per_page=100&page=%d", slug, page))
 		if err != nil {
 			return false, classify(err, false)
 		}
-		return false, errors.New("GitHub did not provide a definitive owner branch lookup status")
-	}
-	out, err = c.runner().Run(ctx, "gh", "api", "repos/"+slug+"/rulesets?per_page=100")
-	if err != nil {
-		return false, classify(err, false)
-	}
-	var rulesets []struct {
-		Enforcement string `json:"enforcement"`
-		Target      string `json:"target"`
-		Conditions  struct {
-			RefName struct {
-				Include []string `json:"include"`
-				Exclude []string `json:"exclude"`
-			} `json:"ref_name"`
-		} `json:"conditions"`
-	}
-	if json.Unmarshal(out, &rulesets) != nil {
-		return false, errors.New("GitHub returned invalid branch ruleset data")
-	}
-	ref := "refs/heads/" + branch
-	for _, ruleset := range rulesets {
-		if ruleset.Enforcement != "active" || ruleset.Target != "branch" {
-			continue
+		var summaries []struct {
+			ID          int64  `json:"id"`
+			Target      string `json:"target"`
+			Enforcement string `json:"enforcement"`
 		}
-		include := ruleset.Conditions.RefName.Include
-		matches := len(include) == 0
-		for _, pattern := range include {
-			if pattern == "~DEFAULT_BRANCH" {
+		if json.Unmarshal(out, &summaries) != nil {
+			return false, errors.New("GitHub returned invalid branch ruleset list data")
+		}
+		for _, summary := range summaries {
+			if summary.Target != "branch" || summary.Enforcement != "active" {
 				continue
 			}
-			if githubBranchPattern(pattern, ref) {
-				matches = true
+			if summary.ID < 1 {
+				return false, errors.New("GitHub returned an active branch ruleset without an identity")
+			}
+			detailOut, detailErr := c.runner().Run(ctx, "gh", "api",
+				fmt.Sprintf("repos/%s/rulesets/%d", slug, summary.ID))
+			if detailErr != nil {
+				return false, classify(detailErr, false)
+			}
+			var detail struct {
+				ID          int64                `json:"id"`
+				Target      string               `json:"target"`
+				Enforcement string               `json:"enforcement"`
+				Conditions  *branchRefConditions `json:"conditions"`
+			}
+			if json.Unmarshal(detailOut, &detail) != nil || detail.ID != summary.ID ||
+				detail.Target != "branch" || detail.Enforcement != "active" {
+				return false, errors.New("GitHub returned inconsistent branch ruleset details")
+			}
+			matched, matchErr := rulesetMatches(detail.Conditions, "refs/heads/"+branch)
+			if matchErr != nil {
+				return false, errors.New("GitHub returned unsupported active branch ruleset conditions")
+			}
+			if matched {
+				return true, nil
 			}
 		}
-		for _, pattern := range ruleset.Conditions.RefName.Exclude {
-			if githubBranchPattern(pattern, ref) {
-				matches = false
-				break
-			}
+		if len(summaries) < 100 {
+			break
 		}
-		if matches {
-			return false, errors.New("owner publication branch is covered by an active protection ruleset")
+		if page == 10 {
+			return false, errors.New("GitHub branch ruleset pagination exceeded the safety limit")
 		}
 	}
+
 	parts := strings.SplitN(slug, "/", 2)
 	query := "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){branchProtectionRules(first:100){nodes{pattern} pageInfo{hasNextPage}}}}"
-	out, err = c.runner().Run(ctx, "gh", "api", "graphql", "-f", "query="+query,
+	out, err := c.runner().Run(ctx, "gh", "api", "graphql", "-f", "query="+query,
 		"-F", "owner="+parts[0], "-F", "name="+parts[1])
 	if err != nil {
 		return false, classify(err, false)
@@ -262,25 +326,98 @@ func (c Client) OwnerBranchAvailable(ctx context.Context, slug, branch string) (
 		return false, errors.New("GitHub did not provide definitive classic branch-protection data")
 	}
 	for _, protection := range protections.Data.Repository.BranchProtectionRules.Nodes {
-		if githubBranchPattern(protection.Pattern, branch) {
-			return false, errors.New("owner publication branch matches a classic protection rule")
+		matched, matchErr := githubBranchPattern(protection.Pattern, branch)
+		if matchErr != nil {
+			return false, errors.New("GitHub returned unsupported classic branch-protection syntax")
+		}
+		if matched {
+			return true, nil
 		}
 	}
-	return true, nil
+	return false, nil
 }
 
-func githubBranchPattern(pattern, ref string) bool {
+func rulesetMatches(conditions *branchRefConditions, ref string) (bool, error) {
+	if conditions == nil || conditions.RefName == nil {
+		return true, nil
+	}
+	matched := len(conditions.RefName.Include) == 0
+	for _, pattern := range conditions.RefName.Include {
+		if pattern == "~DEFAULT_BRANCH" {
+			continue
+		}
+		ok, err := githubBranchPattern(pattern, ref)
+		if err != nil {
+			return false, err
+		}
+		matched = matched || ok
+	}
+	for _, pattern := range conditions.RefName.Exclude {
+		ok, err := githubBranchPattern(pattern, ref)
+		if err != nil {
+			return false, err
+		}
+		if ok {
+			matched = false
+			break
+		}
+	}
+	return matched, nil
+}
+
+func githubBranchPattern(pattern, ref string) (bool, error) {
+	if !utf8.ValidString(pattern) || !utf8.ValidString(ref) {
+		return false, errors.New("branch pattern or ref is not valid UTF-8")
+	}
 	if pattern == "~ALL" {
-		return true
+		return true, nil
+	}
+	if pattern == "~DEFAULT_BRANCH" {
+		return false, nil
 	}
 	if strings.HasPrefix(pattern, "~") {
-		return false
+		return false, errors.New("unsupported GitHub branch-pattern keyword")
 	}
-	quoted := regexp.QuoteMeta(pattern)
-	quoted = strings.ReplaceAll(quoted, `\*`, `.*`)
-	quoted = strings.ReplaceAll(quoted, `\?`, `.`)
-	matched, err := regexp.MatchString("^"+quoted+"$", ref)
-	return err == nil && matched
+	var expression strings.Builder
+	expression.WriteString("(?s)^")
+	for i := 0; i < len(pattern); {
+		r, size := utf8.DecodeRuneInString(pattern[i:])
+		i += size
+		switch r {
+		case '*':
+			expression.WriteString(".*")
+		case '?':
+			expression.WriteByte('.')
+		case '[':
+			relativeEnd := strings.IndexByte(pattern[i:], ']')
+			if relativeEnd < 0 {
+				return false, errors.New("unterminated character class")
+			}
+			end := i + relativeEnd
+			class := pattern[i:end]
+			if class == "" || strings.ContainsAny(class, "[\\") {
+				return false, errors.New("unsupported character class")
+			}
+			expression.WriteByte('[')
+			if class[0] == '!' {
+				expression.WriteByte('^')
+				class = class[1:]
+			}
+			expression.WriteString(class)
+			expression.WriteByte(']')
+			i = end + 1
+		case '\\':
+			return false, errors.New("backslash escapes are unsupported")
+		default:
+			expression.WriteString(regexp.QuoteMeta(string(r)))
+		}
+	}
+	expression.WriteString("$")
+	re, err := regexp.Compile(expression.String())
+	if err != nil {
+		return false, errors.New("invalid GitHub branch-pattern syntax")
+	}
+	return re.MatchString(ref), nil
 }
 
 func validGitRef(branch string) bool {
@@ -309,6 +446,16 @@ func responseStatus(out []byte) int {
 		return 0
 	}
 	return status
+}
+
+func responseBody(out []byte) []byte {
+	if i := bytes.Index(out, []byte("\r\n\r\n")); i >= 0 {
+		return out[i+4:]
+	}
+	if i := bytes.Index(out, []byte("\n\n")); i >= 0 {
+		return out[i+2:]
+	}
+	return nil
 }
 
 func (c Client) PublicRepository(ctx context.Context, slug string) (Repository, error) {

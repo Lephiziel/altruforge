@@ -92,13 +92,46 @@ func TestOwnerBranchAvailabilityFailsClosedForAmbiguousAndProtectedTargets(t *te
 		errs    []error
 		want    bool
 	}{
-		{"new unprotected branch", [][]byte{[]byte("HTTP/2 404 Not Found\n\n"), []byte(`[]`), []byte(`{"data":{"repository":{"branchProtectionRules":{"nodes":[]}}}}`)}, nil, true},
-		{"existing branch", [][]byte{[]byte("HTTP/2 200 OK\n\n"), []byte(`[]`)}, nil, false},
-		{"active matching ruleset", [][]byte{[]byte("HTTP/2 404 Not Found\n\n"), []byte(`[{"enforcement":"active","target":"branch","conditions":{"ref_name":{"include":["refs/heads/altruforge/*"],"exclude":[]}}}]`)}, nil, false},
-		{"all-branch ruleset", [][]byte{[]byte("HTTP/2 404 Not Found\n\n"), []byte(`[{"enforcement":"active","target":"branch","conditions":{"ref_name":{"include":["~ALL"],"exclude":[]}}}]`)}, nil, false},
-		{"classic branch protection", [][]byte{[]byte("HTTP/2 404 Not Found\n\n"), []byte(`[]`), []byte(`{"data":{"repository":{"branchProtectionRules":{"nodes":[{"pattern":"altruforge/*"}]}}}}`)}, nil, false},
-		{"ambiguous ref lookup", [][]byte{[]byte("HTTP/2 403 Forbidden\n\n")}, []error{errors.New("denied")}, false},
-		{"ruleset lookup failure", [][]byte{[]byte("HTTP/2 404 Not Found\n\n")}, []error{nil, errors.New("denied")}, false},
+		{"new unprotected branch", [][]byte{[]byte("HTTP/2 404 Not Found\n\n{}"), []byte(`[]`), []byte(`{"data":{"repository":{"branchProtectionRules":{"nodes":[]}}}}`)}, nil, true},
+		{"existing branch is collision", [][]byte{[]byte("HTTP/2 200 OK\n\n{\"object\":{\"sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}"), []byte(`[]`), []byte(`{"data":{"repository":{"branchProtectionRules":{"nodes":[]}}}}`)}, nil, false},
+		{"main-only detailed ruleset does not cover owner branch", [][]byte{
+			[]byte("HTTP/2 404 Not Found\n\n{}"),
+			[]byte(`[{"id":7,"target":"branch","enforcement":"active"}]`),
+			[]byte(`{"id":7,"target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["refs/heads/main"],"exclude":[]}}}`),
+			[]byte(`{"data":{"repository":{"branchProtectionRules":{"nodes":[]}}}}`),
+		}, nil, true},
+		{"active matching detailed ruleset", [][]byte{
+			[]byte("HTTP/2 404 Not Found\n\n{}"),
+			[]byte(`[{"id":8,"target":"branch","enforcement":"active"}]`),
+			[]byte(`{"id":8,"target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["refs/heads/altruforge/*"],"exclude":[]}}}`),
+		}, nil, false},
+		{"ruleset character class protection", [][]byte{
+			[]byte("HTTP/2 404 Not Found\n\n{}"),
+			[]byte(`[{"id":11,"target":"branch","enforcement":"active"}]`),
+			[]byte(`{"id":11,"target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["refs/heads/altruforge/[a-z]*"],"exclude":[]}}}`),
+		}, nil, false},
+		{"all-branch detailed ruleset", [][]byte{
+			[]byte("HTTP/2 404 Not Found\n\n{}"),
+			[]byte(`[{"id":9,"target":"branch","enforcement":"active"}]`),
+			[]byte(`{"id":9,"target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["~ALL"],"exclude":[]}}}`),
+		}, nil, false},
+		{"active ruleset without detailed conditions is ambiguous", [][]byte{
+			[]byte("HTTP/2 404 Not Found\n\n{}"),
+			[]byte(`[{"id":12,"target":"branch","enforcement":"active"}]`),
+			[]byte(`{"id":12,"target":"branch","enforcement":"active"}`),
+		}, nil, false},
+		{"classic main-only protection does not cover owner branch", [][]byte{
+			[]byte("HTTP/2 404 Not Found\n\n{}"), []byte(`[]`),
+			[]byte(`{"data":{"repository":{"branchProtectionRules":{"nodes":[{"pattern":"main"}]}}}}`),
+		}, nil, true},
+		{"classic character class protection", [][]byte{
+			[]byte("HTTP/2 404 Not Found\n\n{}"), []byte(`[]`),
+			[]byte(`{"data":{"repository":{"branchProtectionRules":{"nodes":[{"pattern":"altruforge/[a-z]*"}]}}}}`),
+		}, nil, false},
+		{"ambiguous ref lookup", [][]byte{[]byte("HTTP/2 403 Forbidden\n\n{}")}, []error{errors.New("denied")}, false},
+		{"ruleset detail failure", [][]byte{
+			[]byte("HTTP/2 404 Not Found\n\n{}"), []byte(`[{"id":10,"target":"branch","enforcement":"active"}]`),
+		}, []error{nil, nil, errors.New("denied")}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -108,6 +141,45 @@ func TestOwnerBranchAvailabilityFailsClosedForAmbiguousAndProtectedTargets(t *te
 				t.Fatalf("available=%t err=%v, want available=%t", available, err, tt.want)
 			}
 		})
+	}
+}
+
+func TestGitHubBranchPatternSupportsGitHubCharacterClassesAndRejectsMalformedPatterns(t *testing.T) {
+	for _, tc := range []struct {
+		pattern string
+		ref     string
+		matches bool
+		wantErr bool
+	}{
+		{"altruforge/[a-z]*", "altruforge/run_abc", true, false},
+		{"altruforge/[!0-9]*", "altruforge/run_abc", true, false},
+		{"altruforge/[0-9]*", "altruforge/run_abc", false, false},
+		{"features/é*", "features/éclair", true, false},
+		{"altruforge/[abc", "altruforge/run_abc", false, true},
+	} {
+		matched, err := githubBranchPattern(tc.pattern, tc.ref)
+		if matched != tc.matches || (err != nil) != tc.wantErr {
+			t.Errorf("githubBranchPattern(%q, %q) = %t, %v; want %t error=%t",
+				tc.pattern, tc.ref, matched, err, tc.matches, tc.wantErr)
+		}
+	}
+}
+
+func TestOwnerBranchProtectionPaginatesRuleSummaries(t *testing.T) {
+	summary := `{"id":1,"target":"tag","enforcement":"active"}`
+	page := "[" + strings.TrimSuffix(strings.Repeat(summary+",", 100), ",") + "]"
+	f := &fakeRunner{results: [][]byte{
+		[]byte("HTTP/2 404 Not Found\n\n{}"),
+		[]byte(page),
+		[]byte(`[]`),
+		[]byte(`{"data":{"repository":{"branchProtectionRules":{"nodes":[]}}}}`),
+	}}
+	available, err := (Client{Runner: f}).OwnerBranchAvailable(context.Background(), "owner/repo", "altruforge/run_abc")
+	if err != nil || !available {
+		t.Fatalf("paginated unprotected branch available=%t err=%v", available, err)
+	}
+	if len(f.calls) != 4 || !strings.Contains(strings.Join(f.calls[2].args, " "), "page=2") {
+		t.Fatalf("ruleset summary pagination did not continue: %#v", f.calls)
 	}
 }
 

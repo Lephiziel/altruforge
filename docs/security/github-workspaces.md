@@ -34,6 +34,11 @@ prefix, then creates or reconciles a Draft PR. There
 is no automatic fallback to a contributor fork. The existing fork route remains
 the default and retains its ownership and parent-repository checks.
 
+On retry, a pre-existing run branch is reusable only when its GitHub ref
+resolves to the same immutable verified result SHA. This reconciles a crash
+after a successful push and before Draft PR creation; another head is a
+collision and is never updated.
+
 The route is limited to controlled fixtures until a separately authorized
 disposable owner target has been approved and exercised. The local fixture
 contract does not establish live GitHub support.

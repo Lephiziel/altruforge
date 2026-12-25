@@ -11,9 +11,9 @@ import (
 	forgegithub "github.com/Lephiziel/altruforge/internal/forge/github"
 )
 
-// GitHubForge publishes only to the authenticated contributor's verified fork
-// and uses GitHub CLI authentication. Worker-controlled Git remotes/config and
-// the coordinator's privileged credential are deliberately excluded.
+// GitHubForge publishes to the explicitly selected, verified fork or narrow
+// owner target and uses GitHub CLI authentication. Worker-controlled Git
+// remotes/config and the coordinator's privileged credential are excluded.
 type GitHubForge struct {
 	Runner forgegithub.Runner
 	Pusher GitPusher
@@ -103,23 +103,34 @@ func (g GitHubForge) PushResult(ctx context.Context, e Evidence, branch string) 
 	if !repoPattern.MatchString(target) || !shaPattern.MatchString(e.ResultSHA) {
 		return errors.New("publication fork or immutable result identity is invalid")
 	}
+	client := forgegithub.Client{Runner: g.runner()}
 	if e.Target == "owner" {
 		if err := g.verifyOwnerIdentity(ctx, e); err != nil {
 			return err
 		}
-		// A ref lookup is safe only after identity and effective push access have
-		// been resolved. Existing refs are never updated or adopted.
-		ref := strings.TrimPrefix(branch, "refs/heads/")
-		available, err := (forgegithub.Client{Runner: g.runner()}).OwnerBranchAvailable(ctx, e.Repository, ref)
-		if err != nil {
-			return fmt.Errorf("cannot safely determine owner branch availability: %w", err)
+	}
+	ref := strings.TrimPrefix(branch, "refs/heads/")
+	var exists bool
+	var currentHead string
+	var err error
+	if e.Target == "owner" {
+		exists, currentHead, err = client.OwnerBranchState(ctx, target, ref)
+	} else {
+		exists, currentHead, err = client.BranchRef(ctx, target, ref)
+	}
+	if err != nil {
+		return fmt.Errorf("cannot safely reconcile publication branch state: %w", err)
+	}
+	if exists {
+		if currentHead == e.ResultSHA {
+			// A prior attempt may have completed the create-only push and crashed
+			// before Draft PR creation. Exact result identity makes retry safe.
+			return nil
 		}
-		if !available {
-			return errors.New("owner publication branch already exists")
-		}
-		if strings.EqualFold(ref, e.BaseRef) {
-			return errors.New("owner publication cannot target the default branch")
-		}
+		return errors.New("publication branch collision has a different immutable head")
+	}
+	if e.Target == "owner" && strings.EqualFold(ref, e.BaseRef) {
+		return errors.New("owner publication cannot target the default branch")
 	}
 	pusher := g.Pusher
 	if pusher == nil {
