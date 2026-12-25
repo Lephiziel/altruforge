@@ -70,6 +70,78 @@ func TestCandidateDiffUsesImmutableResultNotMutableWorkspace(t *testing.T) {
 	}
 }
 
+func TestCandidateDiffDoesNotRunPromisorHelperForMissingBlob(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("init", "-q")
+	run("config", "user.email", "test@example.invalid")
+	run("config", "user.name", "test")
+	file := filepath.Join(dir, "candidate.txt")
+	if err := os.WriteFile(file, []byte("base\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "candidate.txt")
+	run("commit", "-qm", "base")
+	base := run("rev-parse", "HEAD")
+	if err := os.WriteFile(file, []byte("result with promisor blob\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "candidate.txt")
+	run("commit", "-qm", "result")
+	result := run("rev-parse", "HEAD")
+	baseTree := run("rev-parse", base+"^{tree}")
+	resultTree := run("rev-parse", result+"^{tree}")
+	blob := run("rev-parse", result+":candidate.txt")
+	blobPath := filepath.Join(dir, ".git", "objects", blob[:2], blob[2:])
+	if err := os.Remove(blobPath); err != nil {
+		t.Fatalf("remove loose result blob %s: %v", blob, err)
+	}
+
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("config", "extensions.partialClone", "origin")
+	run("config", "remote.origin.promisor", "true")
+	run("config", "remote.origin.url", "file:///no-such-af07-promisor")
+	run("config", "remote.origin.uploadpack", executable)
+	marker := filepath.Join(t.TempDir(), "promisor-helper-ran")
+	t.Setenv("ALTRUFORGE_TEST_PROMISOR_HELPER_MARKER", marker)
+
+	unprotectedEnv := make([]string, 0)
+	for _, entry := range isolatedGitEnvironment() {
+		if entry != "GIT_NO_LAZY_FETCH=1" {
+			unprotectedEnv = append(unprotectedEnv, entry)
+		}
+	}
+	unprotected := exec.Command("git", "--no-replace-objects", "-C", dir, "diff",
+		"--no-ext-diff", "--no-textconv", "--no-renames", "--binary", baseTree, resultTree, "--")
+	unprotected.Env = unprotectedEnv
+	if _, err = unprotected.Output(); err == nil {
+		t.Fatal("fixture control unexpectedly read a missing promisor blob")
+	}
+	if _, err = os.Stat(marker); err != nil {
+		t.Fatalf("fixture control did not execute its safe local promisor marker helper: %v", err)
+	}
+	if err = os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = candidateDiff(context.Background(), publish.Evidence{Workspace: dir, BaseSHA: base, ResultSHA: result}); err == nil {
+		t.Fatal("review diff succeeded despite a missing result blob")
+	}
+	if _, err = os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("configured promisor helper ran during review (stat err=%v)", err)
+	}
+}
+
 func TestFormatReviewExitCodeUsesNumericValue(t *testing.T) {
 	code := 0
 	if got := formatReviewExitCode(&code); got != "0" {

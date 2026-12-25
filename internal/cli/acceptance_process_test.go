@@ -32,6 +32,12 @@ const (
 // TestMain turns the test executable into a child-process entry point and
 // harmless gh/codex status stubs for the process-level CLI acceptance case.
 func TestMain(m *testing.M) {
+	if marker := os.Getenv("ALTRUFORGE_TEST_PROMISOR_HELPER_MARKER"); marker != "" {
+		if err := os.WriteFile(marker, []byte("promisor helper was executed"), 0600); err != nil {
+			os.Exit(125)
+		}
+		os.Exit(77)
+	}
 	name := strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe")
 	if name == "gh" || name == "codex" || name == "docker" || name == "git" {
 		os.Exit(runAcceptanceStub())
