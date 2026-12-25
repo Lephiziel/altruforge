@@ -36,6 +36,27 @@ func TestLoadDisabledAndEffectivePolicy(t *testing.T) {
 	}
 }
 
+func TestPublicationModeDefaultsSafelyAndLegacyRequiresExplicitOptIn(t *testing.T) {
+	raw := strings.Replace(fixture(t), "  mode: review\n", "", 1)
+	effective, err := loadText(t, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if effective.Manifest.Publication.Mode != "" {
+		t.Fatalf("omitted mode was not preserved for visible safe-default migration: %q", effective.Manifest.Publication.Mode)
+	}
+	legacy, err := loadText(t, strings.Replace(raw, "publication:\n", "publication:\n  mode: legacy_auto\n", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Manifest.Publication.Mode != "legacy_auto" {
+		t.Fatalf("explicit compatibility mode lost: %q", legacy.Manifest.Publication.Mode)
+	}
+	if _, err = loadText(t, strings.Replace(raw, "publication:\n", "publication:\n  mode: automatic\n", 1)); err == nil {
+		t.Fatal("accepted unsupported publication mode")
+	}
+}
+
 func TestLoadFilesMatchesPinnedCheckoutWithoutCreatingWorkspace(t *testing.T) {
 	raw := fixture(t)
 	fromCheckout, err := loadText(t, raw)

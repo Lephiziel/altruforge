@@ -386,6 +386,7 @@ limits:
   max_duration_seconds: 1800
   max_attempts: 2
 publication:
+  mode: review
   draft: true
   auto_merge: false
   branch_prefix: altruforge/

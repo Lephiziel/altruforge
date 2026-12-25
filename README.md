@@ -71,11 +71,20 @@ From the source checkout, check your prerequisites.
 ```
 
 > [!IMPORTANT]
-> Replace `OWNER/REPO` with an enabled, participating project. A real run can spend model quota and make public GitHub changes, including a task claim, fork, branch and Draft PR. Project limits can be stricter than your own.
+> Replace `OWNER/REPO` with an enabled, participating project. A real run can spend model quota and make public GitHub changes, including a task claim and contributor-fork branch. Review mode does not create a Draft PR until you explicitly submit the candidate. Project limits can be stricter than your own.
 
 ```sh
 ./dist/altruforge run OWNER/REPO --max-duration=30m --max-attempts=1
 ```
+
+By default the run stops at `awaiting_consent`. Inspect the exact candidate before submitting it:
+
+```sh
+./dist/altruforge review-publication RUN-ID
+./dist/altruforge submit-publication RUN-ID --approve DIGEST
+```
+
+Use `cancel-publication RUN-ID` or `stop RUN-ID` to cancel while waiting; neither sends a publication request. Only projects that explicitly set `publication.mode: legacy_auto` retain the older immediate Draft PR handoff.
 
 See the [CLI contract](spec/cli.md), [trust model](docs/security/threat-model.md) and this repository's [self-host policy](.altruforge/README.md).
 

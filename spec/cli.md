@@ -16,14 +16,17 @@ an explanation and must not imply that work was performed.
 | `altruforge projects add <owner/repo>` | Implemented: register a selection in local user configuration |
 | `altruforge projects list [--json]` | Implemented: list locally selected projects |
 | `altruforge projects remove <owner/repo>` | Implemented: remove a local selection without altering upstream |
-| `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Implemented and covered by process fixtures and a recorded Linux live handoff: preflights dependencies, selects/leases a permitted task, prepares a pinned workspace, runs Codex and isolated checks, then attempts idempotent Draft PR handoff |
+| `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Implemented: preflights dependencies, selects/leases a permitted task, prepares a pinned workspace, runs Codex and isolated checks, then stops at `awaiting_consent` by default; only explicit `publication.mode: legacy_auto` attempts immediate idempotent Draft PR handoff |
+| `altruforge review-publication <run-id> [--json]` | Implemented: displays the exact immutable base-to-result diff, upstream and contributor-fork target, effective run/project/executor/check limits, observed checks, independent-review summary, warnings and disclosure; performs no publication request |
+| `altruforge submit-publication <run-id> --approve DIGEST [--json]` | Implemented: explicit consent bound to authenticated actor, lease generation, base, immutable result/tree, policy and target; revalidates current base/policy and live coordinator authority before idempotent publication |
+| `altruforge cancel-publication <run-id> [--json]` | Implemented: cancels a waiting candidate without contacting the forge |
 | `altruforge run-local <repository-path> <task-id> --authorize-local --allow-model-use --task TEXT [--invalidate-existing] [--json]` | Local-only mode: requires explicit local and model-use authorization, pins the local base and reviewed policy, uses a disposable no-remote workspace, and stops at `candidate_ready` with independent review evidence and an inspectable diff; never selects or claims GitHub work and never publishes. A replacement requires explicit invalidation of the prior local record |
 | `altruforge preview <owner/repo> [--json]` | Implemented: read-only policy, issue, open-PR-marker and coordinator snapshot; displays eligibility and capacity without ranking, claiming, creating a run, preparing a workspace or executing project code |
 | `altruforge check --base REV [--json]` | Implemented: independently verify the local tracked, staged and untracked change against policy read from the resolved base; run only checks declared by that base in the controlled executor; never contacts GitHub or a model and never authorizes publication |
 | `altruforge status [run-id] [--json]` | Implemented: read local durable run state and persisted Draft PR handoff metadata |
 | `altruforge resume <run-id> [--json]` | Implemented and covered by process recovery fixtures: revalidates the saved run and resumes only a paused run |
 | `altruforge resume-local <run-id> <repository-path> --authorize-local --allow-model-use [--json]` | Revalidates local repository/base, pinned policy and executor before resuming only a paused local run; an existing `candidate_ready` result is reused, and no GitHub operation is available |
-| `altruforge stop <run-id> [--json]` | Implemented and covered by process termination fixtures: requests cancellation from a live owner and waits for its lock release; a paused publication remains resumable for ambiguous-effect reconciliation |
+| `altruforge stop <run-id> [--json]` | Implemented and covered by process termination fixtures: requests cancellation from a live owner and waits for its lock release; cancels `awaiting_consent` without a publication request; interrupted publishing remains resumable for ambiguous-effect reconciliation |
 
 The first release targets Linux amd64 under [ADR 0005](../docs/adr/0005-linux-amd64-first-release.md). Windows/macOS and Linux arm64 remain experimental; unavailable live hosts for those targets do not block Linux MVP-15 acceptance.
 
@@ -36,7 +39,7 @@ required check is explicitly available.
 
 ## Interaction
 
-Initial account and dependency setup may require user action. After a contributor starts a permitted run, task selection is announced without a routine confirmation prompt.
+Initial account and dependency setup may require user action. After a contributor starts a permitted run, task selection is announced without a routine confirmation prompt. In review mode, the contributor reviews the immutable candidate and explicitly submits or cancels publication after execution.
 
 A materially ambiguous task is skipped or blocked according to policy. The tool does not keep asking the contributor to make the maintainer's product decisions.
 

@@ -85,6 +85,7 @@ type Publication struct {
 	Draft        bool   `yaml:"draft" json:"draft"`
 	AutoMerge    bool   `yaml:"auto_merge" json:"auto_merge"`
 	BranchPrefix string `yaml:"branch_prefix" json:"branch_prefix"`
+	Mode         string `yaml:"mode,omitempty" json:"mode,omitempty"`
 }
 
 // Effective is immutable-by-convention validated policy and its pinned sources.
@@ -480,6 +481,9 @@ func validate(m *Manifest) error {
 	}
 	if !m.Publication.Draft || m.Publication.AutoMerge || strings.TrimSpace(m.Publication.BranchPrefix) == "" || strings.ContainsAny(m.Publication.BranchPrefix, " ~^:?*[\\") {
 		return errors.New("invalid publication configuration")
+	}
+	if m.Publication.Mode != "" && m.Publication.Mode != "review" && m.Publication.Mode != "legacy_auto" {
+		return errors.New("publication.mode must be review or legacy_auto")
 	}
 	return nil
 }

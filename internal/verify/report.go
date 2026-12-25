@@ -81,7 +81,7 @@ var (
 // metadata must come from the pinned selection/preparation, never mutable files.
 func GenerateReport(run store.Run, m ReportMetadata) (Report, error) {
 	switch run.State {
-	case store.Paused, store.NoWork, store.Blocked, store.Failed, store.Cancelled, store.AwaitingReview:
+	case store.Paused, store.NoWork, store.Blocked, store.Failed, store.Cancelled, store.AwaitingReview, store.AwaitingConsent:
 	default:
 		return Report{}, fmt.Errorf("run state %q has no terminal/paused report", run.State)
 	}
@@ -91,6 +91,9 @@ func GenerateReport(run store.Run, m ReportMetadata) (Report, error) {
 		m.ResultTreeDigest = nil
 		m.PullRequest = nil
 		m.LeaseGeneration = nil
+	}
+	if run.State == store.AwaitingConsent {
+		m.PullRequest = nil
 	}
 	if len(m.PolicyDigest) == 64 && strings.Trim(m.PolicyDigest, "0123456789abcdef") == "" {
 		m.PolicyDigest = "sha256:" + m.PolicyDigest
@@ -120,7 +123,7 @@ func GenerateReport(run store.Run, m ReportMetadata) (Report, error) {
 			if json.Unmarshal(cp.Verification, &v) == nil {
 				gateOK = v.Passed && v.Data.Passed
 				r.Checks = append([]CheckResult{}, v.Data.Checks...)
-				if run.State == store.AwaitingReview {
+				if run.State == store.AwaitingReview || run.State == store.AwaitingConsent {
 					expectedPolicy := m.PolicyDigest
 					if !strings.HasPrefix(expectedPolicy, "sha256:") {
 						expectedPolicy = "sha256:" + expectedPolicy
@@ -142,8 +145,8 @@ func GenerateReport(run store.Run, m ReportMetadata) (Report, error) {
 			}
 		}
 	}
-	if run.State == store.AwaitingReview && (!gateOK || r.Review.Status != "passed") {
-		return Report{}, errors.New("awaiting_review lacks persisted passing verifier and review evidence")
+	if (run.State == store.AwaitingReview || run.State == store.AwaitingConsent) && (!gateOK || r.Review.Status != "passed") {
+		return Report{}, errors.New("reviewable publication outcome lacks persisted passing verifier and review evidence")
 	}
 	if _, e := r.MarshalValidated(); e != nil {
 		return Report{}, e
@@ -155,7 +158,7 @@ func (r Report) MarshalValidated() ([]byte, error) {
 		return nil, errors.New("invalid report identity, timestamp, or summary")
 	}
 	switch r.Status {
-	case "awaiting_review", "paused", "no_work", "blocked", "failed", "cancelled":
+	case "awaiting_review", "awaiting_consent", "paused", "no_work", "blocked", "failed", "cancelled":
 	default:
 		return nil, errors.New("report status is not terminal/paused")
 	}

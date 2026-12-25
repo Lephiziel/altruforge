@@ -675,12 +675,38 @@ func runContribution(cmd *cobra.Command, repository string, requested time.Durat
 		}
 		return errors.New("run ended without a durable outcome")
 	}
-	if outcome.Run.State == store.Paused && outcome.Verification.Passed {
+	reviewMode := project.Policy.Manifest.Publication.Mode != "legacy_auto"
+	if outcome.Run.State == store.Paused && outcome.Verification.Passed && reviewMode {
+		run, transitionErr := db.Transition(ctx, runID, store.AwaitingConsent,
+			"awaiting-consent-"+uuid.NewString(), "run.state_changed",
+			json.RawMessage(`{"state":"awaiting_consent","publication_mode":"review"}`))
+		if transitionErr != nil {
+			return fmt.Errorf("persist review-before-publication state: %w", transitionErr)
+		}
+		outcome.Run = run
+		if jsonMode {
+			result := map[string]any{
+				"schema_version": "0.1", "run_id": runID, "state": run.State,
+				"next": "review-publication", "publication_mode": "review",
+			}
+			if project.Policy.Manifest.Publication.Mode == "" {
+				result["migration_notice"] = "publication.mode is omitted; review-before-publication is the safe default. Set publication.mode: legacy_auto only to explicitly retain automatic handoff."
+			}
+			return output(cmd, true, result, "")
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "Run %s: awaiting_consent\nReview the candidate with: altruforge review-publication %s\n", runID, runID)
+		if project.Policy.Manifest.Publication.Mode == "" {
+			fmt.Fprintln(cmd.ErrOrStderr(), "Notice: publication.mode is omitted; review-before-publication is the safe default. Set publication.mode: legacy_auto only to explicitly retain automatic handoff.")
+		}
+		return nil
+	}
+	if outcome.Run.State == store.Paused && outcome.Verification.Passed && !reviewMode {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Progress: Publishing the verified result as a Draft PR.")
 		evidence, evidenceErr := publicationEvidence(outcome)
 		if evidenceErr != nil {
 			return exitError{code: 5, err: fmt.Errorf("prepare immutable publication evidence: %w", evidenceErr)}
 		}
+		evidence.LegacyAuto = true
 		publisher := publish.Publisher{
 			Journal:   db,
 			Authority: publish.GitHubAuthority{},
@@ -785,6 +811,14 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 	run, err := db.Get(cmd.Context(), runID)
 	if err != nil {
 		return exitError{code: 2, err: fmt.Errorf("run %q was not found", runID)}
+	}
+	if run.State == store.AwaitingConsent {
+		run, err = db.Transition(cmd.Context(), runID, store.Cancelled, "stop-publication-"+uuid.NewString(),
+			"run.state_changed", json.RawMessage(`{"state":"cancelled","reason":"contributor_stopped_while_awaiting_consent"}`))
+		if err != nil {
+			return fmt.Errorf("cancel waiting publication: %w", err)
+		}
+		return writeStoppedStatus(cmd, jsonMode, run, true, true)
 	}
 	releaseProbe, owner, err := acquireRuntimeLock("")
 	if err != nil {

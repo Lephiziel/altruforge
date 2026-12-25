@@ -193,6 +193,29 @@ func TestGenerateAwaitingReviewRequiresStoredGate(t *testing.T) {
 		t.Fatal("unverified run generated successful handoff")
 	}
 }
+func TestGenerateAwaitingConsentKeepsVerifiedCandidateWithoutPR(t *testing.T) {
+	now := time.Now().UTC()
+	sha := "2222222222222222222222222222222222222222"
+	task := "github:org/repo#7"
+	lease := 1
+	tree := "sha256:" + strings.Repeat("c", 64)
+	cp := json.RawMessage(`{"verification_result":{"passed":true,"data":{"passed":true,"base_sha":"1111111111111111111111111111111111111111","policy_sha":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","candidate_sha":"2222222222222222222222222222222222222222","candidate_tree_digest":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","checks":[{"id":"unit","required":true,"exit_code":0,"timed_out":false,"passed":true}],"review":{"blocked":false,"summary":"reviewed"}}}}`)
+	run := store.Run{ID: "run_00000000000000000000000000000000", State: store.AwaitingConsent, CreatedAt: now, UpdatedAt: now, Checkpoint: cp}
+	meta := ReportMetadata{
+		Repository: "org/repo", TaskID: &task, BaseSHA: "1111111111111111111111111111111111111111",
+		ResultSHA: &sha, ResultTreeDigest: &tree,
+		PolicyDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", LeaseGeneration: &lease,
+		PullRequest: &PullRequestReport{URL: "https://github.com/org/repo/pull/7", Number: 7, Draft: true, HeadSHA: sha, UpstreamChecks: "pending"},
+		Limitations: []string{},
+	}
+	report, err := GenerateReport(run, meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Status != "awaiting_consent" || report.PullRequest != nil || report.ResultSHA == nil {
+		t.Fatalf("awaiting_consent report implies publication or loses candidate identity: %+v", report)
+	}
+}
 func TestGenerateAwaitingReviewRejectsDifferentVerifiedTree(t *testing.T) {
 	now := time.Now().UTC()
 	task := "github:org/repo#7"

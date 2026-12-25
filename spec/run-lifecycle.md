@@ -12,6 +12,7 @@
 | `implementing` | The agent works within the selected task |
 | `verifying` | Required checks, scope, and review are evaluated |
 | `publishing` | A verified immutable result is being handed off |
+| `awaiting_consent` | A verified immutable GitHub candidate is waiting for explicit contributor publication consent; no PR exists |
 | `awaiting_review` | A Draft PR exists; the active run has ended |
 | `candidate_ready` | A local run produced a pinned, independently reviewed candidate and inspectable diff; no publication is authorized |
 | `paused` | An explicit recoverable checkpoint exists; no autonomous work continues |
@@ -20,7 +21,7 @@
 | `failed` | The run cannot complete within its policy/budget |
 | `cancelled` | The contributor stopped the run and its work has terminated |
 
-The public GitHub path follows the table from `created` to `awaiting_review`. A local path moves from `created` through `preflighting`, `selecting`, `preparing`, `implementing`, and `verifying` to `candidate_ready`; it does not claim, publish, or enter `awaiting_review`. Selection can end in `no_work` on the public path. A lease conflict returns to selection within budget. Verification may return to implementation only while an attempt remains.
+The default public GitHub path follows the table from `created` through verification to `awaiting_consent`; `submit-publication` moves it to `publishing`, then `awaiting_review` only after a Draft PR is reconciled and registered. `cancel-publication` moves a waiting run to `cancelled` and makes no publication request. Only an explicitly configured `publication.mode: legacy_auto` keeps the prior immediate path from verification through `publishing` to `awaiting_review`. A local path moves from `created` through `preflighting`, `selecting`, `preparing`, `implementing`, and `verifying` to `candidate_ready`; it does not claim, publish, or enter `awaiting_consent` or `awaiting_review`. Selection can end in `no_work` on the public path. A lease conflict returns to selection within budget. Verification may return to implementation only while an attempt remains.
 
 Blocking or failure is possible from any active state. Cancellation must terminate the complete job. `paused` requires explicit resume; it is not an automatic retry loop.
 
@@ -36,6 +37,6 @@ Never start a second task to hide failure of the first. Release/expire the lease
 
 ## Handoff semantics
 
-`awaiting_review` means a Draft PR was handed off, not that it was merged or that upstream CI passed. Upstream status may be pending. `candidate_ready` means only that a local result and its recorded evidence are available for inspection; it is not an upstream attestation, contributor approval, or publication right. The MVP does not automatically respond to review comments or merge the PR.
+`awaiting_consent` means a verified result is available for contributor review. It is not consent, publication, an upstream attestation, or a public claim. A waiting run can be submitted only after its review digest is explicitly approved, or cancelled without a publication request. `awaiting_review` means a Draft PR was handed off, not that it was merged or that upstream CI passed. Upstream status may be pending. `candidate_ready` means only that a local result and its recorded evidence are available for inspection; it is not an upstream attestation, contributor approval, or publication right. The MVP does not automatically respond to review comments or merge the PR.
 
 Every other terminal or paused outcome explains why work stopped and whether a PR exists.

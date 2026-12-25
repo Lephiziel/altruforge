@@ -245,6 +245,13 @@
     "publication": {
       "type": "object",
       "properties": {
+        "mode": {
+          "enum": [
+            "review",
+            "legacy_auto"
+          ],
+          "description": "review requires explicit contributor consent before publication. legacy_auto preserves the pre-AF-07 handoff and must be explicitly selected."
+        },
         "draft": {
           "const": true
         },

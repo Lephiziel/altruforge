@@ -26,6 +26,8 @@ An expired reservation is not automatically discarded: the coordinator cannot in
 
 A lease cannot physically stop an offline machine. It controls which result may be accepted as an authorized harness handoff.
 
+In review-before-publication mode, `awaiting_consent` does not freeze or extend the lease. Explicit submission re-reads current coordinator authority and rejects an expired, revoked, or replaced lease generation. Consent is local evidence bound to that generation; it is not a reservation renewal and does not create a claim, public announcement, or coordinator publication record.
+
 ## Publication reconciliation
 
 Publication authorization checks task generation, run identity, policy/base, and verified result commit. The trusted coordinator verifies that the PR is open and draft, targets the configured repository and pinned base branch, has the exact lease run/task markers, points at the submitted immutable head commit, and that the result descends from the lease's pinned base commit. Use a stable run marker in PR metadata and reconcile existing PRs before retrying.

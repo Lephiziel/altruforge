@@ -13,6 +13,7 @@
     },
     "status": {
       "enum": [
+        "awaiting_consent",
         "awaiting_review",
         "paused",
         "no_work",
@@ -280,6 +281,51 @@
   ],
   "additionalProperties": false,
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "awaiting_consent"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "pattern": "^github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$"
+          },
+          "result_sha": {
+            "type": "string",
+            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "result_tree_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "lease_generation": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pull_request": {
+            "type": "null"
+          },
+          "review": {
+            "properties": {
+              "status": {
+                "const": "passed"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {

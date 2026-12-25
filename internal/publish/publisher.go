@@ -4,6 +4,8 @@ package publish
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +39,23 @@ type Evidence struct {
 	ResultTreeDigest, Title, Scope, Summary                string
 	Checks                                                 []Check
 	Limitations                                            []string
+	ConsentDigest                                          string
+	LegacyAuto                                             bool
+}
+
+// Consent binds an explicit contributor action to the immutable publication
+// identity shown by the review command.
+type Consent struct {
+	ActorID    int64  `json:"actor_id"`
+	TaskID     string `json:"task_id"`
+	LeaseID    string `json:"lease_id"`
+	Generation uint64 `json:"generation"`
+	BaseSHA    string `json:"base_sha"`
+	Result     string `json:"result_sha"`
+	ResultTree string `json:"result_tree_digest"`
+	Policy     string `json:"policy_digest"`
+	Target     string `json:"target"`
+	Digest     string `json:"digest"`
 }
 
 type Check struct {
@@ -150,11 +169,20 @@ func (p Publisher) Publish(ctx context.Context, e Evidence) (Result, error) {
 		}
 		return Result{Run: run, PR: pr}, nil
 	}
-	if run.State != store.Paused && run.State != store.Publishing {
-		return Result{}, fmt.Errorf("publication requires paused verified run, got %s", run.State)
+	if e.LegacyAuto {
+		if run.State != store.Paused && run.State != store.Publishing {
+			return Result{}, fmt.Errorf("legacy publication requires paused verified run, got %s", run.State)
+		}
+	} else if run.State != store.AwaitingConsent && run.State != store.Paused && run.State != store.Publishing {
+		return Result{}, fmt.Errorf("publication requires explicit contributor consent, got %s", run.State)
 	}
 	if err = verifyCheckpoint(run, e); err != nil {
 		return Result{}, err
+	}
+	if !e.LegacyAuto {
+		if err = VerifyConsent(run, e); err != nil {
+			return Result{}, err
+		}
 	}
 	intentID := "draft-pr-" + e.RunID
 	intent, _ := json.Marshal(struct {
@@ -168,10 +196,7 @@ func (p Publisher) Publish(ctx context.Context, e Evidence) (Result, error) {
 	if err = p.Journal.BeginSideEffect(ctx, e.RunID, intentID, "draft_pr", intent); err != nil {
 		return Result{}, fmt.Errorf("persist publication intent: %w", err)
 	}
-	if run.State == store.Paused {
-		// A run may have been recovered from publishing to paused after process
-		// interruption. Each actual paused->publishing transition needs a fresh
-		// journal identity; the external side-effect intent remains stable.
+	if run.State == store.AwaitingConsent || run.State == store.Paused {
 		run, err = p.Journal.Transition(ctx, e.RunID, store.Publishing, intentID+"-state-"+uuid.NewString(), "run.state_changed", json.RawMessage(`{"state":"publishing"}`))
 		if err != nil {
 			return Result{}, fmt.Errorf("persist publishing state: %w", err)
@@ -252,6 +277,66 @@ func (p Publisher) Publish(ctx context.Context, e Evidence) (Result, error) {
 		return Result{Run: run, PR: pr}, fmt.Errorf("complete publication record: %w", err)
 	}
 	return Result{Run: run, PR: pr}, nil
+}
+
+// ConsentFor creates the approval identity shown to the contributor. The
+// caller persists it only after an affirmative submit action.
+func ConsentFor(e Evidence) (Consent, error) {
+	if err := validate(e); err != nil {
+		return Consent{}, err
+	}
+	c := Consent{
+		ActorID: e.ActorID, TaskID: e.TaskID, LeaseID: e.LeaseID, Generation: e.Generation,
+		BaseSHA: e.BaseSHA, Result: e.ResultSHA, ResultTree: e.ResultTreeDigest, Policy: normalizePolicy(e.PolicyDigest),
+		Target: PublicationTarget(e),
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return Consent{}, err
+	}
+	sum := sha256.Sum256(raw)
+	c.Digest = hex.EncodeToString(sum[:])
+	return c, nil
+}
+
+// PublicationTarget describes both the upstream PR destination and the exact
+// contributor-fork branch that will supply its immutable head.
+func PublicationTarget(e Evidence) string {
+	return e.Repository + ":" + e.BaseRef + " <- " + e.Fork + ":altruforge/" + e.RunID
+}
+
+// VerifyConsent rejects an approval for another actor, base, result, policy,
+// or upstream target.
+func VerifyConsent(run store.Run, e Evidence) error {
+	var cp struct {
+		Consent Consent `json:"publication_consent"`
+	}
+	if json.Unmarshal(run.Checkpoint, &cp) != nil || cp.Consent.Digest == "" {
+		return errors.New("publication requires persisted explicit consent")
+	}
+	expected, err := ConsentFor(e)
+	if err != nil {
+		return err
+	}
+	if cp.Consent.ActorID != expected.ActorID || cp.Consent.TaskID != expected.TaskID ||
+		cp.Consent.LeaseID != expected.LeaseID || cp.Consent.Generation != expected.Generation ||
+		cp.Consent.BaseSHA != expected.BaseSHA ||
+		cp.Consent.Result != expected.Result || cp.Consent.ResultTree != expected.ResultTree ||
+		cp.Consent.Policy != expected.Policy ||
+		cp.Consent.Target != expected.Target || cp.Consent.Digest != expected.Digest ||
+		(e.ConsentDigest != "" && e.ConsentDigest != expected.Digest) {
+		return errors.New("publication consent is stale or does not match the immutable candidate and target")
+	}
+	return nil
+}
+
+// ValidateVerifiedCheckpoint exposes the publisher's immutable evidence gate
+// to read-only review surfaces without granting them publication authority.
+func ValidateVerifiedCheckpoint(run store.Run, e Evidence) error {
+	if run.Mode != "github" || run.State != store.AwaitingConsent && run.State != store.Paused && run.State != store.Publishing {
+		return errors.New("run is not a reviewable GitHub publication candidate")
+	}
+	return verifyCheckpoint(run, e)
 }
 
 func completedPR(run store.Run, e Evidence) (PullRequest, error) {
