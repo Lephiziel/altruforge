@@ -1,6 +1,8 @@
 # ADR 0007 Prepare one local candidate without publication
 
-**Proposed for AF-06 review** · 2026-12-24
+**Accepted for AF-06** · 2026-12-25
+
+Implementation and controlled regression evidence were accepted in [PR #105](https://github.com/Lephiziel/altruforge/pull/105), merged as `4fef1447dde10b27b1cc6f3b9890096e82d0e7ae`. This acceptance does not qualify a live provider run or grant publication rights.
 
 ## Context
 
