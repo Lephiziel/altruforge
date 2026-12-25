@@ -813,12 +813,14 @@ func stopRun(cmd *cobra.Command, runID string, jsonMode bool) error {
 		return exitError{code: 2, err: fmt.Errorf("run %q was not found", runID)}
 	}
 	if run.State == store.AwaitingConsent {
-		run, err = db.Transition(cmd.Context(), runID, store.Cancelled, "stop-publication-"+uuid.NewString(),
-			"run.state_changed", json.RawMessage(`{"state":"cancelled","reason":"contributor_stopped_while_awaiting_consent"}`))
+		run, err = cancelWaitingPublication(cmd.Context(), db, runID, "contributor_stopped_while_awaiting_consent")
 		if err != nil {
 			return fmt.Errorf("cancel waiting publication: %w", err)
 		}
 		return writeStoppedStatus(cmd, jsonMode, run, true, true)
+	}
+	if run.State == store.Publishing {
+		return exitError{code: 4, err: errors.New("publication submission is in progress or requires reconciliation; stop cannot cancel an uncertain remote effect")}
 	}
 	releaseProbe, owner, err := acquireRuntimeLock("")
 	if err != nil {

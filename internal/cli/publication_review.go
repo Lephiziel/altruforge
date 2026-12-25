@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 
 	"github.com/Lephiziel/altruforge/internal/coordinator"
@@ -72,7 +74,8 @@ func newReviewPublicationCommand() *cobra.Command {
 			saved.Data.Policy.Manifest.Execution.MemoryMB)
 		fmt.Fprintln(cmd.OutOrStdout(), "Checks:")
 		for _, check := range evidence.Checks {
-			fmt.Fprintf(cmd.OutOrStdout(), "- %s: passed=%t required=%t exit=%v timed_out=%t\n", check.ID, check.Passed, check.Required, check.ExitCode, check.TimedOut)
+			fmt.Fprintf(cmd.OutOrStdout(), "- %s: passed=%t required=%t exit=%s timed_out=%t\n",
+				check.ID, check.Passed, check.Required, formatReviewExitCode(check.ExitCode), check.TimedOut)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Independent review: %s\nConfigured check timeouts:\n", evidence.Summary)
 		for _, check := range saved.Data.Policy.Manifest.Checks {
@@ -112,24 +115,7 @@ func newCancelPublicationCommand() *cobra.Command {
 			return err
 		}
 		defer db.Close()
-		run, err := db.Get(cmd.Context(), args[0])
-		if err != nil {
-			return exitError{code: 2, err: err}
-		}
-		if run.State != store.AwaitingConsent && run.State != store.Paused {
-			return exitError{code: 2, err: fmt.Errorf("run is not awaiting publication consent: %s", run.State)}
-		}
-		effects, err := db.SideEffects(cmd.Context(), run.ID)
-		if err != nil {
-			return fmt.Errorf("inspect publication effects before cancellation: %w", err)
-		}
-		for _, effect := range effects {
-			if effect.Kind == "draft_pr" {
-				return exitError{code: 2, err: errors.New("publication intent exists; reconcile with submit-publication instead of cancelling an uncertain remote effect")}
-			}
-		}
-		run, err = db.Transition(cmd.Context(), run.ID, store.Cancelled, "publication-cancel-"+uuid.NewString(), "run.state_changed",
-			json.RawMessage(`{"state":"cancelled","reason":"contributor_cancelled_publication"}`))
+		run, err := cancelWaitingPublication(cmd.Context(), db, args[0], "contributor_cancelled_publication")
 		if err != nil {
 			return err
 		}
@@ -142,7 +128,53 @@ func newCancelPublicationCommand() *cobra.Command {
 	return cmd
 }
 
+// cancelWaitingPublication serializes cancellation with submitPublication via
+// the same runtime lock, then rereads state and side effects under that lock.
+func cancelWaitingPublication(ctx context.Context, db *store.Store, runID, reason string) (store.Run, error) {
+	release, _, err := acquireRuntimeLock(runID)
+	if err != nil {
+		return store.Run{}, fmt.Errorf("acquire publication lock for cancellation: %w", err)
+	}
+	if release == nil {
+		return store.Run{}, exitError{code: 4, err: errRuntimeAlreadyLocked}
+	}
+	defer release()
+	run, err := db.Get(ctx, runID)
+	if err != nil {
+		return store.Run{}, exitError{code: 2, err: err}
+	}
+	if run.State != store.AwaitingConsent && run.State != store.Paused {
+		return store.Run{}, exitError{code: 2, err: fmt.Errorf("run is not awaiting publication consent: %s", run.State)}
+	}
+	effects, err := db.SideEffects(ctx, run.ID)
+	if err != nil {
+		return store.Run{}, fmt.Errorf("inspect publication effects before cancellation: %w", err)
+	}
+	for _, effect := range effects {
+		if effect.Kind == "draft_pr" {
+			return store.Run{}, exitError{code: 2, err: errors.New("publication intent exists; reconcile with submit-publication instead of cancelling an uncertain remote effect")}
+		}
+	}
+	data, _ := json.Marshal(map[string]string{"state": "cancelled", "reason": reason})
+	return db.Transition(ctx, run.ID, store.Cancelled, "publication-cancel-"+uuid.NewString(), "run.state_changed", data)
+}
+
+type publicationSubmitDependencies struct {
+	inspect func(context.Context, string) (selectionInput, error)
+	publish func(context.Context, *store.Store, publish.Evidence) (publish.Result, error)
+}
+
 func submitReviewedPublication(ctx context.Context, cmd *cobra.Command, runID, supplied string, jsonMode bool) error {
+	return submitReviewedPublicationWith(ctx, cmd, runID, supplied, jsonMode, publicationSubmitDependencies{
+		inspect: inspectRunProject,
+		publish: func(ctx context.Context, db *store.Store, evidence publish.Evidence) (publish.Result, error) {
+			publisher := publish.Publisher{Journal: db, Authority: publish.GitHubAuthority{}, Forge: publish.GitHubForge{}}
+			return publisher.Publish(ctx, evidence)
+		},
+	})
+}
+
+func submitReviewedPublicationWith(ctx context.Context, cmd *cobra.Command, runID, supplied string, jsonMode bool, deps publicationSubmitDependencies) error {
 	release, _, err := acquireRuntimeLock(runID)
 	if err != nil {
 		return fmt.Errorf("acquire publication lock: %w", err)
@@ -166,7 +198,10 @@ func submitReviewedPublication(ctx context.Context, cmd *cobra.Command, runID, s
 	}
 	// Re-read current project policy and authenticated account before accepting
 	// consent. Publisher.Authority performs the independent live lease check.
-	project, err := inspectRunProject(ctx, evidence.Repository)
+	if deps.inspect == nil || deps.publish == nil {
+		return errors.New("publication submission dependencies are required")
+	}
+	project, err := deps.inspect(ctx, evidence.Repository)
 	if err != nil {
 		return fmt.Errorf("revalidate current project policy: %w", err)
 	}
@@ -197,8 +232,7 @@ func submitReviewedPublication(ctx context.Context, cmd *cobra.Command, runID, s
 		return fmt.Errorf("persist contributor consent: %w", err)
 	}
 	evidence.ConsentDigest = consent.Digest
-	publisher := publish.Publisher{Journal: db, Authority: publish.GitHubAuthority{}, Forge: publish.GitHubForge{}}
-	result, err := publisher.Publish(ctx, evidence)
+	result, err := deps.publish(ctx, db, evidence)
 	if err != nil {
 		return exitError{code: 5, err: err, details: map[string]any{"run_id": run.ID, "state": result.Run.State}}
 	}
@@ -242,7 +276,20 @@ func evidenceFromRun(run store.Run) (publish.Evidence, error) {
 }
 
 func candidateDiff(ctx context.Context, evidence publish.Evidence) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", evidence.Workspace, "diff", "--no-ext-diff", "--binary", evidence.BaseSHA, evidence.ResultSHA, "--")
+	if !validObjectID(evidence.BaseSHA) || !validObjectID(evidence.ResultSHA) {
+		return "", errors.New("candidate diff requires full commit object IDs")
+	}
+	baseTree, err := candidateTree(ctx, evidence.Workspace, evidence.BaseSHA)
+	if err != nil {
+		return "", fmt.Errorf("resolve immutable base tree: %w", err)
+	}
+	resultTree, err := candidateTree(ctx, evidence.Workspace, evidence.ResultSHA)
+	if err != nil {
+		return "", fmt.Errorf("resolve immutable result tree: %w", err)
+	}
+	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects", "-C", evidence.Workspace, "diff",
+		"--no-ext-diff", "--no-textconv", "--no-renames", "--binary", baseTree, resultTree, "--")
+	cmd.Env = isolatedGitEnvironment()
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("read immutable candidate diff: %w", err)
@@ -251,4 +298,56 @@ func candidateDiff(ctx context.Context, evidence publish.Evidence) (string, erro
 		return "", errors.New("candidate diff exceeds the review output limit")
 	}
 	return string(out), nil
+}
+
+func candidateTree(ctx context.Context, workspace, commit string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects", "-C", workspace,
+		"rev-parse", "--verify", "--end-of-options", commit+"^{tree}")
+	cmd.Env = isolatedGitEnvironment()
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	tree := strings.TrimSpace(string(out))
+	if !validObjectID(tree) {
+		return "", errors.New("Git returned an invalid source tree object ID")
+	}
+	return tree, nil
+}
+
+func validObjectID(value string) bool {
+	if len(value) != 40 && len(value) != 64 {
+		return false
+	}
+	return strings.Trim(value, "0123456789abcdef") == ""
+}
+
+func formatReviewExitCode(exitCode *int) string {
+	if exitCode == nil {
+		return "unobserved"
+	}
+	return strconv.Itoa(*exitCode)
+}
+
+func isolatedGitEnvironment() []string {
+	env := make([]string, 0, len(os.Environ())+8)
+	for _, entry := range os.Environ() {
+		key, _, ok := strings.Cut(entry, "=")
+		if !ok || strings.HasPrefix(strings.ToUpper(key), "GIT_") ||
+			strings.EqualFold(key, "PAGER") || strings.EqualFold(key, "GIT_PAGER") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	env = append(env,
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_SYSTEM="+os.DevNull,
+		"GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_CONFIG_COUNT=0",
+		"GIT_ATTR_NOSYSTEM=1",
+		"GIT_PAGER=cat",
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_OPTIONAL_LOCKS=0",
+	)
+	return env
 }

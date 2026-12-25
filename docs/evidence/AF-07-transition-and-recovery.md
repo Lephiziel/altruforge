@@ -20,4 +20,6 @@ Relevant automated coverage:
 - `internal/store` transition validation covers waiting, submit, and cancellation transitions.
 - `internal/publish` fixtures cover mismatched/missing consent, expired lease authority, durable intent, lost acknowledgement reconciliation, and startup recovery without duplicate PR creation.
 - `internal/cli` process acceptance seeds two durable waiting runs, starts a new CLI process to inspect the persisted wait, then exercises both `cancel-publication` and `stop`; both end cancelled with no publication side effects. Recovery while waiting leaves the state unchanged.
+- `internal/cli` controlled race fixtures exercise cancellation-first (submit is rejected without invoking the test Forge) and submit-first (both cancellation commands share the runtime lock; the test Forge creates one PR and the run stays `awaiting_review`).
+- The review-diff fixture installs both a Git replacement ref and a local textconv driver that would hide the candidate change; review still shows the original source-tree diff and never exposes the replacement/textconv output.
 - Existing live GitHub integration tests require dedicated credentials and a disposable project; they were not run as part of this task.

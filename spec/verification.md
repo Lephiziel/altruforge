@@ -32,4 +32,6 @@ The PR is a draft. Its description includes the task, resulting behavior, observ
 
 For review-mode projects, verification ends at `awaiting_consent`. Before consent the CLI MUST display the exact diff from the immutable base to result, upstream repository and base ref, contributor fork target, effective limits, check results, warnings, and AI-assistance disclosure. The approval digest MUST bind the authenticated actor, task and lease generation, base, immutable result, policy, and target. Submission MUST revalidate the candidate and live authority; a changed base or policy, failed/missing independent review, stale lease, or digest mismatch MUST reject submission. Cancelling while waiting MUST NOT call the forge publisher.
 
+The review diff MUST come from the pinned base and result tree objects, not a mutable index or worktree. The Git invocation MUST disable replacement refs, external diff drivers, and textconv, and MUST isolate system/global and inherited `GIT_*` configuration so repository/user configuration cannot execute a host command or substitute reviewed content.
+
 `publication.mode` omitted means `review`. `legacy_auto` is an explicit compatibility opt-in for the previous immediate publication path; it does not waive verification, independent review, lease validation, durable intent, or reconciliation.
