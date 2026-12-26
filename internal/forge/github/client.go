@@ -476,7 +476,7 @@ func parseGitHubBranchPattern(pattern []rune) ([]branchPatternToken, error) {
 			for i < len(pattern) && pattern[i] == '*' {
 				i++
 			}
-			if i-start >= 2 && (start == 0 || pattern[start-1] == '/') &&
+			if i-start == 2 && (start == 0 || pattern[start-1] == '/') &&
 				i < len(pattern) && pattern[i] == '/' {
 				tokens = append(tokens, branchPatternToken{kind: branchGlobDirectories})
 				i++

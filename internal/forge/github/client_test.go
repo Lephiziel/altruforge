@@ -181,6 +181,47 @@ func TestOwnerBranchProtectionRulesetExclusionUsesPathnameSemantics(t *testing.T
 	}
 }
 
+func TestOwnerBranchProtectionRejectsLongerStarRunsInRulesetExclusions(t *testing.T) {
+	tests := []struct {
+		name      string
+		exclusion string
+		target    string
+	}{
+		{
+			name:      "three stars do not exclude top-level run branch",
+			exclusion: "refs/heads/altruforge/***/run_*",
+			target:    "altruforge/run_00000000-0000-4000-8000-000000000001",
+		},
+		{
+			name:      "four stars do not exclude nested run branch",
+			exclusion: "refs/heads/altruforge/****/run_*",
+			target:    "altruforge/one/two/run_00000000-0000-4000-8000-000000000001",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			detail, err := json.Marshal(map[string]any{
+				"id": 14, "target": "branch", "enforcement": "active",
+				"conditions": map[string]any{"ref_name": map[string]any{
+					"include": []string{"~ALL"}, "exclude": []string{tt.exclusion},
+				}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := &fakeRunner{results: [][]byte{
+				[]byte("HTTP/2 404 Not Found\n\n{}"),
+				[]byte(`[{"id":14,"target":"branch","enforcement":"active"}]`),
+				detail,
+			}}
+			available, err := (Client{Runner: f}).OwnerBranchAvailable(context.Background(), "owner/repo", tt.target)
+			if available || err == nil {
+				t.Fatalf("branch was incorrectly excluded from ~ALL: available=%t err=%v", available, err)
+			}
+		})
+	}
+}
+
 func TestGitHubBranchPatternSupportsGitHubCharacterClassesAndRejectsMalformedPatterns(t *testing.T) {
 	for _, tc := range []struct {
 		pattern string
