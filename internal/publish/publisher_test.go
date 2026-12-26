@@ -193,6 +193,103 @@ func TestPublishLostResponseReconcilesWithoutCreatingDuplicate(t *testing.T) {
 	}
 }
 
+func TestOwnerPublishLostResponseReconcilesWithoutCreatingDuplicate(t *testing.T) {
+	p, j, a, f, e := fixture(t, store.AwaitingConsent)
+	e = prepareOwnerEvidence(t, j, e)
+	if !strings.Contains(PublicationTarget(e), "[same-repository owner route]") {
+		t.Fatal("owner route was not explicit in the consent-bound target display")
+	}
+	f.loseResponse = true
+	if _, err := p.Publish(context.Background(), e); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatalf("first owner publish error = %v", err)
+	}
+	if j.run.State != store.Publishing || j.effects["draft-pr-"+testRun] != "intent" {
+		t.Fatalf("owner intent/state not durable: state=%s effects=%v", j.run.State, j.effects)
+	}
+	if result, retryErr := p.Publish(context.Background(), e); retryErr != nil || result.Run.State != store.AwaitingReview {
+		t.Fatalf("owner retry did not reconcile: result=%+v err=%v", result, retryErr)
+	}
+	if result, retryErr := p.Publish(context.Background(), e); retryErr != nil || result.PR.Number != 8 {
+		t.Fatalf("repeated owner submission was not idempotent: result=%+v err=%v", result, retryErr)
+	}
+	if f.creates != 1 || f.pushes != 1 || a.record != 1 {
+		t.Fatalf("owner route duplicated a side effect: creates=%d pushes=%d registrations=%d", f.creates, f.pushes, a.record)
+	}
+}
+
+func prepareOwnerEvidence(t *testing.T, journal *testJournal, e Evidence) Evidence {
+	t.Helper()
+	e.ActorLogin = "owner"
+	e.Target, e.TargetOwnerID, e.BranchPrefix = "owner", e.ActorID, "altruforge/"
+	e.Fork = e.Repository
+	var checkpoint map[string]json.RawMessage
+	if err := json.Unmarshal(journal.run.Checkpoint, &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	var selection map[string]json.RawMessage
+	if err := json.Unmarshal(checkpoint["selection"], &selection); err != nil {
+		t.Fatal(err)
+	}
+	var lease map[string]any
+	if err := json.Unmarshal(selection["lease"], &lease); err != nil {
+		t.Fatal(err)
+	}
+	holder := lease["holder"].(map[string]any)
+	holder["github_login"] = e.ActorLogin
+	selection["lease"], _ = json.Marshal(lease)
+	checkpoint["selection"], _ = json.Marshal(selection)
+	consent, err := ConsentFor(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkpoint["publication_consent"], _ = json.Marshal(consent)
+	journal.run.Checkpoint, _ = json.Marshal(checkpoint)
+	return e
+}
+
+func TestOwnerPublishCrashRecoveryAfterAmbiguousDraftCreation(t *testing.T) {
+	ctx := context.Background()
+	_, seed, _, forge, e := fixture(t, store.AwaitingConsent)
+	e = prepareOwnerEvidence(t, seed, e)
+	durable, err := store.Open(filepath.Join(t.TempDir(), "owner-runs.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer durable.Close()
+	if _, err = durable.CreateWithLimits(ctx, e.RunID, time.Hour, 2); err != nil {
+		t.Fatal(err)
+	}
+	states := []store.State{
+		store.Preflighting, store.Selecting, store.Claiming, store.Preparing,
+		store.Implementing, store.Verifying, store.AwaitingConsent,
+	}
+	for i, state := range states {
+		if _, err = durable.Transition(ctx, e.RunID, state, fmt.Sprintf("owner-seed-%d", i),
+			"run.state_changed", mustJSON(map[string]string{"state": string(state)})); err != nil {
+			t.Fatal(err)
+		}
+		if state == store.Verifying {
+			if err = durable.SaveCheckpoint(ctx, e.RunID, seed.run.Checkpoint, "owner-verified-checkpoint"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	authority := &testAuthority{}
+	forge.loseResponse = true
+	publisher := Publisher{Journal: durable, Authority: authority, Forge: forge}
+	if _, err = publisher.Publish(ctx, e); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatalf("owner publication did not record ambiguous response: %v", err)
+	}
+	if count, recoverErr := durable.RecoverInterrupted(ctx, "owner-startup-recovery"); recoverErr != nil || count != 1 {
+		t.Fatalf("owner startup recovery count=%d err=%v", count, recoverErr)
+	}
+	forge.loseResponse = false
+	result, err := publisher.Publish(ctx, e)
+	if err != nil || result.Run.State != store.AwaitingReview || result.PR.Number != 8 || forge.creates != 1 {
+		t.Fatalf("owner crash recovery result=%+v create calls=%d err=%v", result, forge.creates, err)
+	}
+}
+
 func TestPublishRequiresMatchingPersistedConsent(t *testing.T) {
 	p, j, a, forge, e := fixture(t, store.AwaitingConsent)
 	e.ResultSHA = strings.Repeat("3", 40)
@@ -226,6 +323,14 @@ func TestConsentDigestBindsActorBaseResultPolicyAndTarget(t *testing.T) {
 		"result": func(e *Evidence) { e.ResultSHA = strings.Repeat("3", 40) },
 		"policy": func(e *Evidence) { e.PolicyDigest = "sha256:" + strings.Repeat("d", 64) },
 		"target": func(e *Evidence) { e.Fork = "contributor/other-repo" },
+		"route": func(e *Evidence) {
+			e.Target = "owner"
+			e.TargetOwnerID = e.ActorID
+			e.ActorLogin = "owner"
+			e.Repository = "owner/repo"
+			e.Fork = e.Repository
+		},
+		"branch prefix": func(e *Evidence) { e.BranchPrefix = "maintainer/" },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

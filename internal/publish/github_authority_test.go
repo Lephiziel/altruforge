@@ -51,12 +51,20 @@ func authorityServer(t *testing.T, e Evidence, beforeComment, afterComment func(
 		case r.URL.Path == "/user":
 			_ = json.NewEncoder(w).Encode(map[string]any{"login": e.ActorLogin, "id": e.ActorID})
 		case r.URL.Path == "/repos/"+e.Fork:
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"full_name": e.Fork,
-				"fork":      true,
-				"owner":     map[string]any{"login": e.ActorLogin, "id": e.ActorID},
-				"parent":    map[string]string{"full_name": e.Repository},
-			})
+			if e.Target == "owner" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"full_name": e.Repository, "visibility": "public",
+					"owner":       map[string]any{"login": e.ActorLogin, "id": e.ActorID},
+					"permissions": map[string]bool{"push": true},
+				})
+			} else {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"full_name": e.Fork,
+					"fork":      true,
+					"owner":     map[string]any{"login": e.ActorLogin, "id": e.ActorID},
+					"parent":    map[string]string{"full_name": e.Repository},
+				})
+			}
 		case strings.Contains(r.URL.Path, "/git/ref/heads/"):
 			w.Header().Set("Date", time.Now().UTC().Format(http.TimeFormat))
 			_, _ = w.Write([]byte(`{"object":{"sha":"` + strings.Repeat("d", 40) + `"}}`))
@@ -98,6 +106,72 @@ func authorityServer(t *testing.T, e Evidence, beforeComment, afterComment func(
 		}
 	})
 	return httptest.NewServer(handler), &posted
+}
+
+func TestGitHubAuthorityUsesProductionOwnerAuthorizationForAuthorizeAndRecord(t *testing.T) {
+	_, _, _, _, e := fixture(t, store.Paused)
+	e.Target = "owner"
+	e.TargetOwnerID = e.ActorID
+	e.BranchPrefix = "altruforge/"
+	e.ActorLogin = "owner"
+	e.Fork = e.Repository
+	before := authorityState(e)
+	after := authorityState(e)
+	after.Leases = map[string]coordinator.Lease{}
+	after.Reservations = map[string]coordinator.Lease{}
+	after.Published = map[int]coordinator.PullRequest{
+		8: {Number: 8, TaskID: e.TaskID, RunID: e.RunID, LeaseID: e.LeaseID,
+			Generation: e.Generation, HolderUserID: e.ActorID, BaseSHA: e.BaseSHA,
+			BaseRef: e.BaseRef, PolicyDigest: e.PolicyDigest, ResultCommit: e.ResultSHA},
+	}
+	server, _ := authorityServer(t, e, func() coordinator.State { return before }, func() coordinator.State { return after })
+	defer server.Close()
+	a := GitHubAuthority{Client: server.Client(), APIURL: server.URL, PollInterval: time.Millisecond, WaitTimeout: time.Second}
+	if err := a.Authorize(context.Background(), e); err != nil {
+		t.Fatalf("production owner authority rejected authenticated owner: %v", err)
+	}
+	pr := PullRequest{Number: 8, URL: "https://github.com/owner/repo/pull/8", Draft: true, HeadSHA: e.ResultSHA}
+	if err := a.RecordPublished(context.Background(), e, pr); err != nil {
+		t.Fatalf("production owner registration rejected same-repository Draft: %v", err)
+	}
+}
+
+func TestGitHubAuthorityRejectsOwnerWithoutNumericIdentityOrPush(t *testing.T) {
+	_, _, _, _, e := fixture(t, store.Paused)
+	e.Target = "owner"
+	e.TargetOwnerID = e.ActorID + 1
+	e.BranchPrefix = "altruforge/"
+	e.ActorLogin = "owner"
+	e.Fork = e.Repository
+	state := authorityState(e)
+	server, _ := authorityServer(t, e, func() coordinator.State { return state }, func() coordinator.State { return state })
+	defer server.Close()
+	a := GitHubAuthority{Client: server.Client(), APIURL: server.URL}
+	if err := a.Authorize(context.Background(), e); err == nil {
+		t.Fatal("mismatched numeric owner identity was authorized")
+	}
+	e.TargetOwnerID = e.ActorID
+	e.Fork = e.Repository
+	noPush := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/user" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"login": e.ActorLogin, "id": e.ActorID})
+			return
+		}
+		if r.URL.Path == "/repos/"+e.Repository {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"full_name": e.Repository, "visibility": "public",
+				"owner":       map[string]any{"login": e.ActorLogin, "id": e.ActorID},
+				"permissions": map[string]bool{"push": false},
+			})
+			return
+		}
+		http.Error(w, "unexpected request", http.StatusNotFound)
+	}))
+	defer noPush.Close()
+	a = GitHubAuthority{Client: noPush.Client(), APIURL: noPush.URL}
+	if err := a.Authorize(context.Background(), e); err == nil {
+		t.Fatal("owner without effective push permission was authorized")
+	}
 }
 
 func TestAuthorityDoesNotSendOrReadBearerCredentials(t *testing.T) {

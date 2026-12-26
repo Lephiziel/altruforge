@@ -252,6 +252,13 @@
           ],
           "description": "review requires explicit contributor consent before publication. legacy_auto preserves the pre-AF-07 handoff and must be explicitly selected."
         },
+        "target": {
+          "enum": [
+            "fork",
+            "owner"
+          ],
+          "description": "fork preserves contributor-owned fork publication. owner enables same-repository publication only when the authenticated numeric account is the public repository owner and has push permission; owner requires review mode."
+        },
         "draft": {
           "const": true
         },

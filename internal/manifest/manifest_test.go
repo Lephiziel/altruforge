@@ -57,6 +57,25 @@ func TestPublicationModeDefaultsSafelyAndLegacyRequiresExplicitOptIn(t *testing.
 	}
 }
 
+func TestOwnerTargetRequiresReviewedConsentMode(t *testing.T) {
+	owner := strings.Replace(fixture(t), "publication:\n", "publication:\n  target: owner\n", 1)
+	effective, err := loadText(t, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if effective.Manifest.Publication.Target != "owner" {
+		t.Fatalf("owner target was not retained: %+v", effective.Manifest.Publication)
+	}
+	legacy := strings.Replace(owner, "  mode: review\n", "  mode: legacy_auto\n", 1)
+	if _, err = loadText(t, legacy); err == nil {
+		t.Fatal("owner publication accepted legacy automatic mode without consent")
+	}
+	unknown := strings.Replace(owner, "target: owner", "target: collaborator", 1)
+	if _, err = loadText(t, unknown); err == nil {
+		t.Fatal("accepted unsupported publication target")
+	}
+}
+
 func TestLoadFilesMatchesPinnedCheckoutWithoutCreatingWorkspace(t *testing.T) {
 	raw := fixture(t)
 	fromCheckout, err := loadText(t, raw)

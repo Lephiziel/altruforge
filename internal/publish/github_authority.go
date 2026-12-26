@@ -136,7 +136,7 @@ func (a GitHubAuthority) Authorize(ctx context.Context, e Evidence) error {
 	if err := a.verifyActor(ctx, e); err != nil {
 		return err
 	}
-	if err := a.verifyFork(ctx, e); err != nil {
+	if err := a.verifyTarget(ctx, e); err != nil {
 		return err
 	}
 	state, now, err := a.readState(ctx, e.Repository)
@@ -165,7 +165,7 @@ func (a GitHubAuthority) RecordPublished(ctx context.Context, e Evidence, pr Pul
 	if err := a.verifyActor(ctx, e); err != nil {
 		return err
 	}
-	if err := a.verifyFork(ctx, e); err != nil {
+	if err := a.verifyTarget(ctx, e); err != nil {
 		return err
 	}
 	state, now, err := a.readState(ctx, e.Repository)
@@ -233,6 +233,49 @@ func (a GitHubAuthority) verifyFork(ctx context.Context, e Evidence) error {
 		!strings.EqualFold(fork.Owner.Login, e.ActorLogin) || fork.Owner.ID != e.ActorID ||
 		!strings.EqualFold(fork.Parent.FullName, e.Repository) {
 		return errors.New("configured contributor repository is not the authenticated account's fork of the selected upstream")
+	}
+	return nil
+}
+
+func (a GitHubAuthority) verifyTarget(ctx context.Context, e Evidence) error {
+	switch e.Target {
+	case "", "fork":
+		// Preserve the contributor-fork identity and parent checks unchanged.
+		return a.verifyFork(ctx, e)
+	case "owner":
+		return a.verifyOwner(ctx, e)
+	default:
+		return errors.New("publication target mode is unsupported by GitHub authority")
+	}
+}
+
+func (a GitHubAuthority) verifyOwner(ctx context.Context, e Evidence) error {
+	if e.TargetOwnerID < 1 || e.TargetOwnerID != e.ActorID ||
+		!strings.EqualFold(e.Fork, e.Repository) ||
+		!strings.EqualFold(strings.SplitN(e.Repository, "/", 2)[0], e.ActorLogin) ||
+		!validBranchPrefix(e.BranchPrefix) {
+		return errors.New("owner publication identity or branch policy is invalid")
+	}
+	resp, err := a.request(ctx, http.MethodGet, a.endpoint(e.Repository, ""), nil)
+	if err != nil {
+		return errors.New("cannot verify owner publication repository")
+	}
+	var repo struct {
+		FullName   string `json:"full_name"`
+		Visibility string `json:"visibility"`
+		Owner      struct {
+			Login string `json:"login"`
+			ID    int64  `json:"id"`
+		} `json:"owner"`
+		Permissions struct {
+			Push bool `json:"push"`
+		} `json:"permissions"`
+	}
+	if err = decodeAPI(resp, &repo); err != nil ||
+		!strings.EqualFold(repo.FullName, e.Repository) || repo.Visibility != "public" ||
+		repo.Owner.ID != e.ActorID || repo.Owner.ID != e.TargetOwnerID ||
+		!strings.EqualFold(repo.Owner.Login, e.ActorLogin) || !repo.Permissions.Push {
+		return errors.New("configured owner target is not the authenticated account's public repository with push permission")
 	}
 	return nil
 }

@@ -52,6 +52,8 @@ type preparedRuntimeData struct {
 	RunID      string             `json:"run_id"`
 	Repository string             `json:"repository"`
 	Fork       string             `json:"fork"`
+	Target     string             `json:"publication_target"`
+	OwnerID    int64              `json:"owner_account_id,omitempty"`
 	Holder     coordinator.Holder `json:"holder"`
 	Policy     manifest.Effective `json:"policy"`
 	Execution  executorIdentity   `json:"execution_identity"`
@@ -200,11 +202,13 @@ func (p runtimePreparer) Prepare(ctx context.Context, selection orchestrator.Sel
 		return orchestrator.Prepared{}, err
 	}
 	workspacePath := filepath.Join(configDir, "altruforge", "workspaces", lease.RunID)
-	branch := "altruforge/" + lease.RunID
+	branch := p.Policy.Manifest.Publication.BranchPrefix + lease.RunID
 	if err = p.Store.BeginSideEffect(ctx, lease.RunID, "workspace-"+lease.RunID, "workspace_prepare", json.RawMessage(`{"purpose":"prepare_contributor_workspace"}`)); err != nil {
 		return orchestrator.Prepared{}, fmt.Errorf("persist workspace preparation intent: %w", err)
 	}
-	result, err := (workspace.Preparer{GitHub: p.GitHub}).Prepare(ctx, p.Repository, workspacePath, branch)
+	result, err := (workspace.Preparer{GitHub: p.GitHub}).PrepareTarget(
+		ctx, p.Repository, workspacePath, branch,
+		p.Policy.Manifest.Publication.Target, p.Policy.Manifest.Publication.BranchPrefix, p.Policy.BaseCommit)
 	if err != nil {
 		return orchestrator.Prepared{}, err
 	}
@@ -218,7 +222,8 @@ func (p runtimePreparer) Prepare(ctx context.Context, selection orchestrator.Sel
 	var prepared orchestrator.Prepared
 	_, err = p.Executor.Prepare(ctx, p.Policy.Manifest.Execution, func(_ context.Context, identity executor.Identity) error {
 		data, encodeErr := json.Marshal(preparedRuntimeData{
-			RunID: lease.RunID, Repository: p.Repository, Fork: result.Fork, Holder: p.Holder, Policy: p.Policy,
+			RunID: lease.RunID, Repository: p.Repository, Fork: result.Fork, Target: result.Target,
+			OwnerID: result.OwnerAccountID, Holder: p.Holder, Policy: p.Policy,
 			Execution: toRuntimeExecutorIdentity(identity), Branch: result.Branch, Scope: scope,
 		})
 		if encodeErr != nil {
@@ -1005,6 +1010,9 @@ func publicationEvidence(outcome orchestrator.Outcome) (publish.Evidence, error)
 		ActorLogin:       lease.Holder.GitHubLogin,
 		Repository:       data.Repository,
 		Fork:             data.Fork,
+		Target:           data.Target,
+		TargetOwnerID:    data.OwnerID,
+		BranchPrefix:     data.Policy.Manifest.Publication.BranchPrefix,
 		Workspace:        outcome.Prepared.Workspace,
 		BaseSHA:          lease.BaseSHA,
 		BaseRef:          lease.BaseRef,

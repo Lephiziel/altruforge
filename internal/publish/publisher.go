@@ -1,5 +1,5 @@
 // Package publish validates verified run evidence and coordinates idempotent
-// Draft PR handoff through a contributor-owned fork.
+// Draft PR handoff through an explicitly authorized GitHub target.
 package publish
 
 import (
@@ -36,6 +36,8 @@ type Evidence struct {
 	Generation                                             uint64
 	ActorID                                                int64
 	ActorLogin, Repository, Fork, Workspace, ResultSHA     string
+	Target, BranchPrefix                                   string
+	TargetOwnerID                                          int64
 	ResultTreeDigest, Title, Scope, Summary                string
 	Checks                                                 []Check
 	Limitations                                            []string
@@ -229,10 +231,10 @@ func (p Publisher) Publish(ctx context.Context, e Evidence) (Result, error) {
 			return Result{Run: run}, err
 		}
 	} else {
-		branch := "altruforge/" + e.RunID
+		branch := branchFor(e)
 		// Pushes are deterministic and constrained to the immutable result SHA.
 		if err = p.Forge.PushResult(ctx, e, branch); err != nil {
-			return Result{Run: run}, fmt.Errorf("push immutable result to contributor fork (retry reconciles before writing): %w", err)
+			return Result{Run: run}, fmt.Errorf("push immutable result to authorized publication target (retry reconciles before writing): %w", err)
 		}
 		body, bodyErr := RenderDescription(e)
 		if bodyErr != nil {
@@ -299,10 +301,44 @@ func ConsentFor(e Evidence) (Consent, error) {
 	return c, nil
 }
 
-// PublicationTarget describes both the upstream PR destination and the exact
-// contributor-fork branch that will supply its immutable head.
+// PublicationTarget describes the upstream PR destination and exact source
+// branch that will supply its immutable head.
 func PublicationTarget(e Evidence) string {
-	return e.Repository + ":" + e.BaseRef + " <- " + e.Fork + ":altruforge/" + e.RunID
+	target := e.Repository + ":" + e.BaseRef + " <- " + publicationRepository(e) + ":" + branchFor(e)
+	if e.Target == "owner" {
+		target += " [same-repository owner route]"
+	}
+	return target
+}
+
+func branchFor(e Evidence) string {
+	prefix := e.BranchPrefix
+	if prefix == "" {
+		prefix = "altruforge/"
+	}
+	return prefix + e.RunID
+}
+
+func publicationRepository(e Evidence) string {
+	if e.Target == "owner" {
+		return e.Repository
+	}
+	return e.Fork
+}
+
+func validBranchPrefix(prefix string) bool {
+	if !strings.HasSuffix(prefix, "/") || len(prefix) < 2 || strings.HasPrefix(prefix, "/") ||
+		strings.ContainsAny(prefix, " ~^:?*[\\\x00\r\n") || strings.Contains(prefix, "..") ||
+		strings.Contains(prefix, "@{") {
+		return false
+	}
+	for _, segment := range strings.Split(strings.TrimSuffix(prefix, "/"), "/") {
+		if segment == "" || strings.HasPrefix(segment, ".") || strings.HasSuffix(segment, ".") ||
+			strings.HasSuffix(segment, ".lock") {
+			return false
+		}
+	}
+	return true
 }
 
 // VerifyConsent rejects an approval for another actor, base, result, policy,
@@ -371,6 +407,12 @@ func validate(e Evidence) error {
 		!strings.EqualFold(strings.TrimPrefix(strings.SplitN(e.TaskID, "#", 2)[0], "github:"), e.Repository) {
 		return errors.New("publication identity is incomplete or invalid")
 	}
+	if e.Target != "" && e.Target != "fork" && e.Target != "owner" {
+		return errors.New("publication target mode is invalid")
+	}
+	if e.BranchPrefix != "" && !validBranchPrefix(e.BranchPrefix) {
+		return errors.New("publication branch prefix is invalid")
+	}
 	if len(e.Title) > 1024 || len(e.Scope) > 1<<16 || len(e.Summary) > 1<<16 ||
 		len(e.Checks) == 0 || len(e.Checks) > 100 || len(e.Limitations) > 50 {
 		return errors.New("publication description or evidence exceeds supported bounds")
@@ -389,8 +431,15 @@ func validate(e Evidence) error {
 	repositoryParts, forkParts := strings.Split(e.Repository, "/"), strings.Split(e.Fork, "/")
 	if repositoryParts[0] == "." || repositoryParts[0] == ".." || repositoryParts[1] == "." || repositoryParts[1] == ".." ||
 		forkParts[0] == "." || forkParts[0] == ".." || forkParts[1] == "." || forkParts[1] == ".." ||
-		!strings.EqualFold(forkParts[0], e.ActorLogin) {
+		(e.Target != "owner" && !strings.EqualFold(forkParts[0], e.ActorLogin)) {
 		return errors.New("publication fork is not owned by the active contributor")
+	}
+	if e.Target == "owner" && (!strings.EqualFold(strings.SplitN(e.Repository, "/", 2)[0], e.ActorLogin) ||
+		!strings.EqualFold(e.Fork, e.Repository)) {
+		return errors.New("owner publication actor does not own the configured repository")
+	}
+	if e.Target == "owner" && (e.TargetOwnerID < 1 || e.TargetOwnerID != e.ActorID) {
+		return errors.New("owner publication numeric identity does not match the authorized actor")
 	}
 	return nil
 }
