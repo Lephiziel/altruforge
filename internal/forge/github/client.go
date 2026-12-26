@@ -378,70 +378,169 @@ func githubBranchPattern(pattern, ref string) (bool, error) {
 	if strings.HasPrefix(pattern, "~") {
 		return false, errors.New("unsupported GitHub branch-pattern keyword")
 	}
-	var expression strings.Builder
-	expression.WriteString("^")
-	for i := 0; i < len(pattern); {
-		r, size := utf8.DecodeRuneInString(pattern[i:])
-		i += size
-		switch r {
-		case '*':
-			if i < len(pattern) && pattern[i] == '*' {
-				for i < len(pattern) && pattern[i] == '*' {
-					i++
+	tokens, err := parseGitHubBranchPattern([]rune(pattern))
+	if err != nil {
+		return false, err
+	}
+	path := []rune(ref)
+	type state struct{ pattern, path int }
+	memo := make(map[state]bool)
+	seen := make(map[state]bool)
+	var matches func(int, int) bool
+	matches = func(pi, ri int) bool {
+		key := state{pattern: pi, path: ri}
+		if seen[key] {
+			return memo[key]
+		}
+		seen[key] = true
+		if pi == len(tokens) {
+			memo[key] = ri == len(path)
+			return memo[key]
+		}
+
+		token := tokens[pi]
+		switch token.kind {
+		case branchLiteral:
+			memo[key] = ri < len(path) && path[ri] == token.literal && matches(pi+1, ri+1)
+		case branchQuestion:
+			memo[key] = ri < len(path) && path[ri] != '/' && matches(pi+1, ri+1)
+		case branchClass:
+			memo[key] = ri < len(path) && path[ri] != '/' &&
+				token.class.matches(path[ri]) && matches(pi+1, ri+1)
+		case branchStar:
+			memo[key] = matches(pi+1, ri)
+			for end := ri; !memo[key] && end < len(path) && path[end] != '/'; end++ {
+				memo[key] = matches(pi+1, end+1)
+			}
+		case branchGlobDirectories:
+			// A recursive wildcard is only emitted for a complete **/
+			// component. It consumes zero or more path components plus '/'.
+			memo[key] = matches(pi+1, ri)
+			for end := ri; !memo[key] && end < len(path); end++ {
+				if path[end] == '/' {
+					memo[key] = matches(pi+1, end+1)
 				}
-				if i < len(pattern) && pattern[i] == '/' {
-					// Under FNM_PATHNAME, **/ matches zero or more complete
-					// path components, including the empty component.
-					expression.WriteString("(?:.*/)?")
-					i++
-				} else {
-					expression.WriteString(".*")
-				}
-			} else {
-				// FNM_PATHNAME keeps a single-star match within one component.
-				expression.WriteString("[^/]*")
 			}
-		case '?':
-			expression.WriteString("[^/]")
-		case '[':
-			relativeEnd := strings.IndexByte(pattern[i:], ']')
-			if relativeEnd < 0 {
-				return false, errors.New("unterminated character class")
-			}
-			end := i + relativeEnd
-			class := pattern[i:end]
-			if class == "" || strings.ContainsAny(class, "[\\") {
-				return false, errors.New("unsupported character class")
-			}
-			if strings.ContainsRune(class, '/') {
-				// Slash is never matched by a FNM_PATHNAME character class.
-				// Reject classes containing it rather than risk widening them.
-				return false, errors.New("slash in a branch-pattern character class is unsupported")
-			}
-			expression.WriteByte('[')
-			if class[0] == '!' {
-				expression.WriteByte('^')
-				expression.WriteByte('/')
-				class = class[1:]
-			}
-			if class == "" {
-				return false, errors.New("empty negated character class")
-			}
-			expression.WriteString(class)
-			expression.WriteByte(']')
-			i = end + 1
-		case '\\':
-			return false, errors.New("backslash escapes are unsupported")
-		default:
-			expression.WriteString(regexp.QuoteMeta(string(r)))
+		}
+		return memo[key]
+	}
+	return matches(0, 0), nil
+}
+
+type branchPatternTokenKind uint8
+
+const (
+	branchLiteral branchPatternTokenKind = iota
+	branchQuestion
+	branchClass
+	branchStar
+	branchGlobDirectories
+)
+
+type branchRuneRange struct {
+	first rune
+	last  rune
+}
+
+type branchCharacterClass struct {
+	negated bool
+	ranges  []branchRuneRange
+}
+
+func (c branchCharacterClass) matches(candidate rune) bool {
+	contained := false
+	for _, interval := range c.ranges {
+		if candidate >= interval.first && candidate <= interval.last {
+			contained = true
+			break
 		}
 	}
-	expression.WriteString("$")
-	re, err := regexp.Compile(expression.String())
-	if err != nil {
-		return false, errors.New("invalid GitHub branch-pattern syntax")
+	if c.negated {
+		return !contained
 	}
-	return re.MatchString(ref), nil
+	return contained
+}
+
+type branchPatternToken struct {
+	kind    branchPatternTokenKind
+	literal rune
+	class   branchCharacterClass
+}
+
+func parseGitHubBranchPattern(pattern []rune) ([]branchPatternToken, error) {
+	tokens := make([]branchPatternToken, 0, len(pattern))
+	for i := 0; i < len(pattern); {
+		switch pattern[i] {
+		case '*':
+			start := i
+			for i < len(pattern) && pattern[i] == '*' {
+				i++
+			}
+			if i-start >= 2 && (start == 0 || pattern[start-1] == '/') &&
+				i < len(pattern) && pattern[i] == '/' {
+				tokens = append(tokens, branchPatternToken{kind: branchGlobDirectories})
+				i++
+			} else {
+				// Embedded or terminal double stars are ordinary pathname
+				// wildcards and cannot consume '/'.
+				tokens = append(tokens, branchPatternToken{kind: branchStar})
+			}
+		case '?':
+			tokens = append(tokens, branchPatternToken{kind: branchQuestion})
+			i++
+		case '[':
+			class, next, err := parseGitHubCharacterClass(pattern, i)
+			if err != nil {
+				return nil, err
+			}
+			tokens = append(tokens, branchPatternToken{kind: branchClass, class: class})
+			i = next
+		case '\\':
+			return nil, errors.New("backslash escapes are unsupported in GitHub branch patterns")
+		default:
+			tokens = append(tokens, branchPatternToken{kind: branchLiteral, literal: pattern[i]})
+			i++
+		}
+	}
+	return tokens, nil
+}
+
+func parseGitHubCharacterClass(pattern []rune, start int) (branchCharacterClass, int, error) {
+	end := start + 1
+	for end < len(pattern) && pattern[end] != ']' {
+		if pattern[end] == '[' || pattern[end] == '\\' {
+			return branchCharacterClass{}, 0, errors.New("unsupported nested or escaped branch-pattern character class")
+		}
+		end++
+	}
+	if end == len(pattern) {
+		return branchCharacterClass{}, 0, errors.New("unterminated branch-pattern character class")
+	}
+	content := pattern[start+1 : end]
+	if len(content) == 0 {
+		return branchCharacterClass{}, 0, errors.New("empty branch-pattern character class")
+	}
+	class := branchCharacterClass{}
+	if content[0] == '!' || content[0] == '^' {
+		class.negated = true
+		content = content[1:]
+	}
+	if len(content) == 0 {
+		return branchCharacterClass{}, 0, errors.New("empty negated branch-pattern character class")
+	}
+	for i := 0; i < len(content); {
+		if i+2 < len(content) && content[i+1] == '-' {
+			if content[i] > content[i+2] {
+				return branchCharacterClass{}, 0, errors.New("descending range in branch-pattern character class")
+			}
+			class.ranges = append(class.ranges, branchRuneRange{first: content[i], last: content[i+2]})
+			i += 3
+			continue
+		}
+		class.ranges = append(class.ranges, branchRuneRange{first: content[i], last: content[i]})
+		i++
+	}
+	return class, end + 1, nil
 }
 
 func validGitRef(branch string) bool {

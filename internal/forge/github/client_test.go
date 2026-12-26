@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -149,15 +150,34 @@ func TestOwnerBranchAvailabilityFailsClosedForAmbiguousAndProtectedTargets(t *te
 }
 
 func TestOwnerBranchProtectionRulesetExclusionUsesPathnameSemantics(t *testing.T) {
-	f := &fakeRunner{results: [][]byte{
-		[]byte("HTTP/2 404 Not Found\n\n{}"),
-		[]byte(`[{"id":13,"target":"branch","enforcement":"active"}]`),
-		[]byte(`{"id":13,"target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["~ALL"],"exclude":["refs/heads/altruforge/*"]}}}`),
-	}}
-	available, err := (Client{Runner: f}).OwnerBranchAvailable(
-		context.Background(), "owner/repo", "altruforge/nested/run_abc")
-	if available || err == nil {
-		t.Fatalf("nested branch was incorrectly excluded from ~ALL: available=%t err=%v", available, err)
+	const target = "altruforge/nested/run_00000000-0000-4000-8000-000000000001"
+	for _, exclusion := range []string{
+		"refs/heads/altruforge/*",
+		"refs/heads/altruforge[^a]run_*",
+		"refs/heads/altruforge[.-0]run_*",
+		"refs/heads/altruforge/**",
+		"refs/heads/altruforge**/run_*",
+	} {
+		t.Run(exclusion, func(t *testing.T) {
+			detail, err := json.Marshal(map[string]any{
+				"id": 13, "target": "branch", "enforcement": "active",
+				"conditions": map[string]any{"ref_name": map[string]any{
+					"include": []string{"~ALL"}, "exclude": []string{exclusion},
+				}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := &fakeRunner{results: [][]byte{
+				[]byte("HTTP/2 404 Not Found\n\n{}"),
+				[]byte(`[{"id":13,"target":"branch","enforcement":"active"}]`),
+				detail,
+			}}
+			available, err := (Client{Runner: f}).OwnerBranchAvailable(context.Background(), "owner/repo", target)
+			if available || err == nil {
+				t.Fatalf("nested branch was incorrectly excluded from ~ALL: available=%t err=%v", available, err)
+			}
+		})
 	}
 }
 
@@ -170,11 +190,15 @@ func TestGitHubBranchPatternSupportsGitHubCharacterClassesAndRejectsMalformedPat
 	}{
 		{"altruforge/[a-z]*", "altruforge/run_abc", true, false},
 		{"altruforge/[!0-9]*", "altruforge/run_abc", true, false},
+		{"altruforge/[^0-9]*", "altruforge/run_abc", true, false},
 		{"altruforge/[0-9]*", "altruforge/run_abc", false, false},
+		{"altruforge[.-0]run_*", "altruforge/run_abc", false, false},
 		{"altruforge/*", "altruforge/nested/run_abc", false, false},
 		{"altruforge/*", "altruforge/run_abc", true, false},
 		{"altruforge/**/run_*", "altruforge/run_abc", true, false},
 		{"altruforge/**/run_*", "altruforge/nested/run_abc", true, false},
+		{"altruforge/**", "altruforge/nested/run_abc", false, false},
+		{"altruforge**/run_*", "altruforge/nested/run_abc", false, false},
 		{"features/é*", "features/éclair", true, false},
 		{"altruforge/[abc", "altruforge/run_abc", false, true},
 	} {
