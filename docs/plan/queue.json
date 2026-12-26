@@ -6,7 +6,7 @@
   "AF-05": {"phase": 1, "issue": 89, "needs": ["AF-02"], "accepted": "https://github.com/Lephiziel/altruforge/pull/100"},
   "AF-06": {"phase": 1, "issue": 90, "needs": ["AF-04", "AF-05"], "accepted": "https://github.com/Lephiziel/altruforge/pull/105"},
   "AF-07": {"phase": 1, "issue": 91, "needs": ["AF-06"], "accepted": "https://github.com/Lephiziel/altruforge/pull/107"},
-  "AF-08": {"phase": 1, "issue": 92, "needs": ["AF-07"], "accepted": null},
+  "AF-08": {"phase": 1, "issue": 92, "needs": ["AF-07"], "accepted": "https://github.com/Lephiziel/altruforge/pull/111"},
   "AF-09": {"phase": 1, "issue": 93, "needs": ["AF-03"], "accepted": "https://github.com/Lephiziel/altruforge/pull/102"},
   "AF-10": {"phase": 1, "issue": 94, "needs": ["AF-08", "AF-09"], "accepted": null},
   "AF-11": {"phase": 2, "issue": null, "needs": ["AF-10"], "accepted": null},
