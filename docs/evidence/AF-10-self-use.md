@@ -8,8 +8,9 @@ adoption pilot in [issue #82](https://github.com/Lephiziel/altruforge/issues/82)
 **Decision: HOLD.** The offline source demo and controlled fixtures passed, but
 the clean-install, approved-provider, maintainer-selected live task, owner
 publication, immutable-result reconciliation, and live Linux executor criteria
-remain unverified. No task was activated, no model was invoked, and no GitHub
-write was made by the rehearsal.
+remain unverified. No task was activated and no model was invoked. The local
+source-demo path made no GitHub writes. The documentation PR for this evidence
+record is separate from the owner workflow under evaluation.
 
 ## Environment and revisions
 
@@ -78,7 +79,8 @@ reviewed. Do not infer elapsed time from command duration.
 ## Safety, cleanup, and limitations
 
 - No model turn, provider budget, task lease, issue eligibility change, tag,
-  release dispatch, or remote publication was used.
+  release dispatch, or owner-task publication was used. This evidence record is
+  delivered in the separately authorized documentation PR for #94.
 - The local demo used a fictional repository and its temporary directory was
   removed by the script. The generated binary was written outside the
   repository to `/tmp/opencode/altruforge-af10-bin`.
