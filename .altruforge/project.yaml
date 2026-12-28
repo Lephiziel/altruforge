@@ -68,10 +68,11 @@ checks:
   timeout_seconds: 300
   required: true
 limits:
-  max_duration_seconds: 1800
-  max_attempts: 2
+  max_duration_seconds: 900
+  max_attempts: 1
 publication:
   mode: review
+  target: owner
   draft: true
   auto_merge: false
   branch_prefix: altruforge/

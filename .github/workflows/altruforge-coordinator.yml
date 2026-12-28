@@ -21,6 +21,6 @@ jobs:
       contents: write
       issues: write
       pull-requests: read
-    uses: Lephiziel/altruforge/.github/workflows/lease-coordinator.yml@81960bd1c403f2d1df2805f0cf14b347df0fdabe
+    uses: Lephiziel/altruforge/.github/workflows/lease-coordinator.yml@c0166869cf6722c72fcab03a09fba5a6e07d6f37
     with:
-      integration_sha: 81960bd1c403f2d1df2805f0cf14b347df0fdabe
+      integration_sha: c0166869cf6722c72fcab03a09fba5a6e07d6f37
