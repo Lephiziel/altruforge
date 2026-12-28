@@ -17,11 +17,19 @@ record is separate from the owner workflow under evaluation.
 - Date: 2026-12-26.
 - Host: Linux x86_64 (amd64); `uname -sm`: `Linux x86_64`.
 - Branch: `implementation/af-10-rehearsal`.
-- Base/source revision: `8336d8b22c47000e7df1f2be16ba56b18fa5ebfa`
+- Starting runtime source: `8336d8b22c47000e7df1f2be16ba56b18fa5ebfa`
   (`origin/main` after fetch).
+- Reported tested runtime source:
+  `8336d8b22c47000e7df1f2be16ba56b18fa5ebfa`, the same as the starting commit.
+  This PR changes documentation only. No separate pre-test HEAD or binary
+  build-info capture is attached to this record; this is the author's source
+  attribution, not an independently reproduced execution.
 - Go: `go1.27.5-X:nodwarf5 linux/amd64`.
 - Git: `2.98.0`.
-- Docker CLI: `29.10.2`; daemon reported `linux/x86_64`.
+- Docker CLI: `29.10.2` (author-reported). A daemon platform of
+  `linux/x86_64` was also reported, but no separate daemon or image-cache probe
+  command/output is attached. Docker readiness and fixture-image availability
+  remain unverified in this record.
 - GitHub CLI: `2.108.0`.
 - Python: `3.14.10`.
 - Installed Codex CLI: `0.180.0`, unsupported for this rehearsal. The
@@ -52,14 +60,14 @@ version and preserves the explicit `0.171.0` constraint.
 | `go test ./internal/cli -run '^TestProcess' -count=1 -v` | Passed process fixtures for local CLI contract, pause/resume, crash recovery, child termination, and cancellation while waiting for publication. |
 | `go test ./internal/publish -run 'TestOwnerPublishLostResponseReconcilesWithoutCreatingDuplicate\|TestOwnerPublishCrashRecoveryAfterAmbiguousDraftCreation' -count=1 -v` | Passed controlled owner-route fixtures for lost response and crash recovery. These use fakes; they are not a live publication. |
 | `go test ./internal/verify -run '^TestChecksFailurePreventsReview$' -count=1 -v` | Passed controlled failed-check fixture: failure prevents review. This is a genuine simulated check failure, not a live project check. |
-| `go test ./internal/executor -run '^TestDockerIntegrationRunAndCancellation$' -count=1 -v` | Skipped because `ALTRUFORGE_DOCKER_INTEGRATION=1` was not set. Docker was reachable, but the required fixture image was not cached. No image was pulled and no executor integration was claimed. |
+| `go test ./internal/executor -run '^TestDockerIntegrationRunAndCancellation$' -count=1 -v` | Skipped because `ALTRUFORGE_DOCKER_INTEGRATION=1` was not set. This invocation exits before Docker or fixture-image checks. Docker readiness and fixture-image availability are unknown from the recorded command. No image was pulled and no live executor integration is claimed. |
 | `python3 -m unittest discover -s scripts -p 'test_*.py' -v` | Passed all 16 script tests. |
 | `check-jsonschema --version` and documented schema checks | Not run: `check-jsonschema` is not installed. |
 | `npx --no-install markdownlint-cli2 docs/evidence/AF-10-self-use.md` | Not run: `markdownlint-cli2` is not installed; `npx` refused the missing package without an install prompt. No package was installed. |
 
 No code-test or source-demo failures were observed. Tooling availability
 prevented the documented local schema and Markdown lint checks. The unsupported
-installed Codex version and unavailable live executor integration are blockers,
+installed Codex version and unverified live executor integration are blockers,
 not test failures. The live `doctor`, contribution run, owner publication,
 upstream CI, and publication-intent reconciliation were not run; upstream status
 is **unknown**.
@@ -96,3 +104,15 @@ Offline local validation is reproducible from the commands above. A maintainer
 must separately approve the clean-install/provider setup and the exact live
 owner task, scope, and budget before those criteria can be attempted. Phase 1
 qualification is **not established** by this record.
+
+## Review status
+
+- Reviewer: ChatGPT, independent documentation review, 2026-12-28.
+- Original evidence inspected at `2befa38a4c17ad2579ead32ce33a9efb44369aa3`;
+  table-formatting correction: `920fd5d40d16d6f9e159bef97ba2e5b1ecc19f0f`.
+- The review checked the source/demo and test definitions, the documentation-only
+  diff, and consistency of the reported outcomes. The original host commands
+  were not independently rerun by this reviewer.
+- Disposition: suitable for recording the partial offline handoff once required
+  PR checks pass. AF-10 and Phase 1 qualification remain **HOLD**. This review
+  does not establish a live owner publication or live executor result.
