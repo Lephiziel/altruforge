@@ -326,27 +326,43 @@ issues.
   `c0166869cf6722c72fcab03a09fba5a6e07d6f37`.
 - Current unmodified policy digest, measured by the passing local check:
   `sha256:f712b5c2a37bf0c7d1afb633d3b6aac3ec3e60586ffef6915801a3fddf4ccedc`.
-- Proposed activation policy digest from the local fixture:
-  `sha256:94aa3dc4b03ac3f5236728d9b2ec6c26fd37e80d6cdd0c5aa761e2518282ce2f`.
-  It must be independently re-read from the actual merged policy before a run.
+- **Historical fixture only:** the digest
+  `sha256:94aa3dc4b03ac3f5236728d9b2ec6c26fd37e80d6cdd0c5aa761e2518282ce2f`
+  was calculated for fixture base `daad66561761a5b59579bd10f5cd6670949da51b`.
+  It is not a launch reference.
+- **Offline current-base proposal check:** exact proposed policy content
+  (manifest SHA-256 `1663b45fec098b4026233bc5bdd58ed7d59c5ade1c9a0a4dd7922dfece31ee9c`)
+  was validated at base `c0166869cf6722c72fcab03a09fba5a6e07d6f37`. Both the CLI
+  `manifest.LoadFiles` path and coordinator `manifest.Load` path returned
+  `sha256:49a74223b8584d72c2db0ee2e763a45e4497e5c6f3e204b16a16a6a35cf10f6b`;
+  strict validation passed and the values were equal. This is a compatibility
+  fixture, not the future post-activation digest.
 - Proposed worker: `linux/amd64`,
   `golang@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a`.
   Proposed allow-list proxy:
   `ubuntu/squid@sha256:3de2e64f0ca6efdac3e98557607dc0f23050037f3885016d5d5bfcf9950501b8`.
-- Coordinator caller and `integration_sha`:
-  `81960bd1c403f2d1df2805f0cf14b347df0fdabe`.
-  Reusable workflow action pins: checkout
+- Existing coordinator caller and `integration_sha` are both stale at
+  `81960bd1c403f2d1df2805f0cf14b347df0fdabe`; that source predates strict
+  `publication.mode` and `publication.target` support.
+- **Proposed matching coordinator caller and `integration_sha`:**
+  `c0166869cf6722c72fcab03a09fba5a6e07d6f37`. This is the merged, reviewed
+  #113 revision and is the current default branch. The reusable workflow file
+  itself is byte-identical between `81960bd` and `c016686`; the incompatible
+  component was the checked-out coordinator implementation selected by
+  `integration_sha`. The #113 merge passed its required checks; this proposal
+  does not alter the workflow in the active repository.
+- Reusable workflow action pins remain: checkout
   `3d3c42e5aac5ba805825da76410c181273ba90b1` and setup-go
   `d8cbb8045d7f43706b9177cceb36c1f91a6644d5`.
-- The exact post-activation main commit does not exist yet. The local fixture
-  commit `daad66561761a5b59579bd10f5cd6670949da51b` is not a GitHub/base
-  revision. The eventual merged activation SHA must be recorded before launch;
-  any policy digest or pin mismatch voids this packet.
+- The exact post-activation main commit does not exist yet. The eventual
+  activation merge SHA must be the one immutable policy base used by both
+  launch-side CLI and coordinator calculations. Any mismatch voids this packet.
 
 ### Required maintainer-reviewed activation diff
 
 Apply only through a separately reviewed change to the trusted default-branch
-manifest. This diff is proposed and has **not** been applied:
+manifest. This diff is proposed and has **not** been applied. The caller and
+integration pins must move together:
 
 ```diff
  limits:
@@ -363,19 +379,100 @@ manifest. This diff is proposed and has **not** been applied:
 
 Leave `enabled: true`, required/excluded labels, path grants, the existing
 single-lease/single-open-PR limits, branch prefix, network policy, checks, and
-coordinator pins unchanged. Do not add any task label until the exact task and
-activation are approved. After approval, create and label only the proposed
-issue, then verify it is the only eligible issue.
+all other coordinator action pins unchanged. Do not add any task label until
+the exact task and activation are approved. After approval, create and label
+only the proposed issue, then verify it is the only eligible issue.
+
+Proposed `.github/workflows/altruforge-coordinator.yml` pin-only diff:
+
+```diff
+-    uses: Lephiziel/altruforge/.github/workflows/lease-coordinator.yml@81960bd1c403f2d1df2805f0cf14b347df0fdabe
++    uses: Lephiziel/altruforge/.github/workflows/lease-coordinator.yml@c0166869cf6722c72fcab03a09fba5a6e07d6f37
+     with:
+-      integration_sha: 81960bd1c403f2d1df2805f0cf14b347df0fdabe
++      integration_sha: c0166869cf6722c72fcab03a09fba5a6e07d6f37
+```
+
+The pin diff is proposed review material only; neither caller nor manifest was
+changed in this evidence PR.
+
+### Offline compatibility commands and results
+
+The compatibility fixture was a disposable clone at `c0166869cf6722c72fcab03a09fba5a6e07d6f37`
+with only `.altruforge/project.yaml` changed to the exact proposed policy.
+The temporary parity helper used the CLI `manifest.LoadFiles` path and the
+coordinator `manifest.Load` path, both with the same base and base-pinned
+instruction contents. The helper was removed after the check; no source or
+workflow change was committed.
+
+```sh
+git diff 81960bd1c403f2d1df2805f0cf14b347df0fdabe c0166869cf6722c72fcab03a09fba5a6e07d6f37 -- .github/workflows/lease-coordinator.yml
+go run ./cmd/af10-policy-parity .altruforge/project.yaml c0166869cf6722c72fcab03a09fba5a6e07d6f37
+go test ./internal/manifest ./internal/coordinator ./internal/cli -count=1
+```
+
+Observed:
+
+- The reusable workflow file diff was empty; both file SHA-256 values were
+  `83d6f99df5807ec58915509c917542a8d73cf6446e91fbae69d1eed2bc0b8d6d`.
+- The parity command exited 0 and printed
+  `{"base_commit":"c0166869cf6722c72fcab03a09fba5a6e07d6f37","cli_loadfiles_policy_digest":"sha256:49a74223b8584d72c2db0ee2e763a45e4497e5c6f3e204b16a16a6a35cf10f6b","coordinator_load_policy_digest":"sha256:49a74223b8584d72c2db0ee2e763a45e4497e5c6f3e204b16a16a6a35cf10f6b","equal":true,"strict_validation":"passed"}`.
+- The package test command exited 0: `internal/manifest`, `internal/coordinator`,
+  and `internal/cli` passed.
+- After documenting this correction, `PATH="$HOME/.local/node-v22/bin:$PATH"
+  npm exec --yes --package markdownlint-cli2@0.25.0 -- markdownlint-cli2
+  "**/*.md"` exited 0: 127 Markdown files, zero issues.
+- The disposable `~/af10-policy-check` clone was based at `c016686…`; after
+  the helper run, only the simulated manifest activation remained modified.
+  That exact fixture directory was removed (exit 0). The prepared isolated
+  Codex config remains in `~/.codex-af10`; no auth file or API key is present.
+- This proves the proposed manifest is strictly accepted and the two loader
+  paths agree on this fixture base. It does not prove a live GitHub event or
+  lease, does not make `c016686…` the activation base, and does not replace the
+  post-merge digest freeze gate above.
+
+### Digest freeze and launch tuple
+
+The effective policy digest includes `BaseCommit`; identical YAML bytes at two
+different bases produce different digests. Preserve `daad665…` as the historical
+fixture only and do not freeze `49a742…` as a launch value.
+
+After the reviewed activation change is merged, before creating an eligible
+issue or starting a run:
+
+1. Resolve the actual default-branch activation commit once as full SHA `B`.
+   Check out exactly `B`; do not use a branch name, fixture commit, or later
+   main revision.
+2. With the reviewed coordinator source pin
+   `c0166869cf6722c72fcab03a09fba5a6e07d6f37`, run the local CLI check against
+   `B` on a disposable README-only candidate. Record its full policy digest.
+3. Independently load the same manifest and instruction bytes at `B` through
+   the coordinator's `manifest.Load` code path. Record that full digest and
+   require byte-for-byte equality with the CLI `manifest.LoadFiles` result.
+   Both must report base `B`; any mismatch, parser error, missing instruction,
+   or drift is a stop and reapproval condition.
+4. Freeze and recheck the complete tuple together:
+   `(B, policy_digest, caller_workflow_pin, integration_sha,
+   Codex_version/config_SHA, resolved_worker_image_digest, proxy_image_digest)`.
+   The workflow refs must both equal the reviewed source pin; the CLI and
+   coordinator policy digests must match on the same `B`. Record the actual
+   post-merge values in the run handoff. If the event's base SHA is not `B`,
+   do not launch.
+
+No final post-activation digest can be supplied before that activation merge.
+The values above demonstrate compatibility only and are not an approval to
+activate or launch.
 
 ### Provider and budget request
 
 Request permission for exactly one supervised run with:
 
 - Codex CLI `0.171.0`, ChatGPT sign-in, model `gpt-6-luna`, reasoning `medium`,
-  and the documented `workspace-only` profile. The proposed config hash
-  reference is `sha256:233d44fceec9a494ec3759c1072ac88df41b1da0632d2692eab5b73e9ff1eea0`;
-  the guest currently has no config/session. Reconfirm exact effective config
-  and hash after supported login; do not silently substitute a model/profile.
+  and the documented `workspace-only` profile. A new non-secret config was
+  written in the isolated guest at `$HOME/.codex-af10/config.toml`, mode `0600`,
+  under `CODEX_HOME=$HOME/.codex-af10`. Its actual SHA-256 is
+  `5993fbc5233e9357f35b5d64433066c28d98913cf50a1d592a68778b6ef05352`.
+  The historical MVP-15 hash is not reused.
 - No `OPENAI_API_KEY`, API billing, or billing fallback. Use only the account
   owner's existing ChatGPT subscription allowance. The historical MVP-15
   allowance does not apply.
@@ -389,6 +486,62 @@ Request permission for exactly one supervised run with:
 - `publication.mode: review`, owner target, `draft: true`, `auto_merge: false`,
   and at most one Draft PR. Submission occurs only after reviewing the exact
   immutable result and a separate explicit submit consent.
+
+The exact non-secret guest config template whose hash was measured:
+
+```toml
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
+approval_policy = "never"
+sandbox_mode = "workspace-write"
+default_permissions = "workspace-only"
+
+[permissions.workspace-only]
+extends = ":workspace"
+
+[permissions.workspace-only.filesystem]
+":root" = "deny"
+":minimal" = "read"
+
+[permissions.workspace-only.filesystem.":workspace_roots"]
+"." = "write"
+
+[shell_environment_policy]
+inherit = "core"
+ignore_default_excludes = false
+```
+
+### Config and authentication observations
+
+- `sha256sum "$CODEX_HOME/config.toml"` — exact guest config hash
+  `5993fbc5233e9357f35b5d64433066c28d98913cf50a1d592a68778b6ef05352`;
+  `stat -c %a` — `600`; `OPENAI_API_KEY` presence check — false.
+- `CODEX_HOME="$HOME/.codex-af10" codex --strict-config doctor` — exit 1:
+  configuration parsed and reported model `gpt-6-luna`, approval policy
+  `Never`, and restricted sandbox; the failure was absent credentials. The
+  doctor also reported a WebSocket handshake 401 and the ChatGPT endpoint
+  reachable via HTTPS; this is not authentication evidence.
+- `CODEX_HOME="$HOME/.codex-af10" codex app-server --strict-config --print-startup-config`
+  — exit 0; `appServerVersion` `0.171.0`, `requirements: null`. This validates
+  startup config only and does not start a turn or prove an active profile.
+- `CODEX_HOME="$HOME/.codex-af10" codex login status` — exit 1, `Not logged in`.
+- With the same `CODEX_HOME`, `altruforge auth status --json` — exit 0 with
+  GitHub and Codex both unauthenticated; `altruforge doctor --json` — exit 4,
+  `ready:false`, and `codex_workspace_only` unavailable because authentication
+  is absent.
+- No login was initiated, no credential/session was copied, and no active
+  `workspace-only` profile was claimed. The account owner must complete the
+  supported `codex login --device-auth` and GitHub `gh auth login --web` flows
+  in this guest, then rerun the status/doctor checks. Require the exact Codex
+  version and active profile before any model turn; otherwise remain HOLD.
+
+### Review/date and unresolved items
+
+This update responds to the maintainer's review instructions received
+`2026-12-28`; the conversation does not expose a reviewer identity, so none is
+inferred. The last human identity/date for final approval of this revised
+packet remains unrecorded. PR #114's review entries are automated quota
+failures, not human review or authorization.
 
 ### Stop, cleanup, and reconciliation
 
@@ -412,10 +565,19 @@ expiry; do not make manual upstream state changes.
 
 Maintainer: please approve or decline this exact proposed task text, the
 activation diff, provider/model/config and 15-minute/one-attempt/one-Draft-PR
-budget. Approval would be conditional on verifying the actual post-merge base
-SHA and policy digest match the approved content, completing supported auth in
-the guest, and confirming the fresh `workspace-only` doctor result. If any
-condition differs, no live run starts without renewed approval.
+budget. Approval must be attributable to a maintainer and recorded with the
+review date. It is conditional on verifying the actual post-merge base SHA and
+the complete launch tuple:
+
+`(base SHA, policy digest, coordinator caller pin, integration_sha, Codex
+0.171.0, gpt-6-luna, medium, active workspace-only profile, guest config SHA,
+resolved worker image digest, proxy image digest)`.
+
+The CLI/coordinator digest equality and authenticated `workspace-only` doctor
+result must be freshly observed on that same base before a provider turn. Any
+task-text, allowed-path, budget, identity, tuple, or profile mismatch means
+stop and obtain renewed explicit approval. The proposed pre-activation pins and
+fixture digest are not a live authorization.
 
 Until that explicit approval is recorded, stop here. AF-10 remains open and
 AF-11 remains blocked.
