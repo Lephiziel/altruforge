@@ -48,8 +48,11 @@ downloading and provisioning the guest. The initial environment/toolchain and
 source-demo readiness checkpoint was `10:17:32 +05:00`, an agent elapsed
 interval of **8m52s**. This interval includes VM boot, package installation,
 source checkout, CLI build, demo, and readiness probe; it is not an active-human
-measurement. Subsequent image pulls and offline checks were not separately
-timed as a setup phase.
+measurement. A later continuation began at `11:13:48 +05:00` and completed at
+`11:19:03 +05:00` (**5m15s agent elapsed**) for rechecking authorization,
+provider/Docker status, the standalone check, and fixtures. It did not repeat
+guest provisioning. These are elapsed wall-clock windows, not active-human
+measurements; intervals between checkpoints are not attributed to setup work.
 
 | Human-work measure | Observation |
 | --- | --- |
@@ -109,6 +112,21 @@ Exit 0; report status `passed`; required `tests` and `vet` each exited 0;
 - Changed path: `docs/AF-10-disposable-local-check.md`
 - Agent elapsed for this check: 141 seconds.
 
+On the continuation, the same check first exited **2** because Python unit-test
+bytecode under `scripts/__pycache__/` was inside the candidate scope. Only those
+generated `.pyc` files in the disposable guest checkout were removed. The
+rerun exited **0** and reported status `passed`, `publication_authorized=false`,
+and `tests`/`vet` exit 0. `gh` and `codex` guards remained untouched. The
+candidate report identities were:
+
+- Policy: `sha256:f712b5c2a37bf0c7d1afb633d3b6aac3ec3e60586ffef6915801a3fddf4ccedc`
+- Candidate: `sha256:abcd857de9f73f1af5cc5fbda704d32706d27c00e927e9cc4705b03bd1f9979c`
+- Candidate tree: `sha256:271f4e7da487dc39dec61267d4cbed3ca5ff6644d0726f77340809b79f622a3e`
+- Changed paths: `docs/AF-10-disposable-local-check.md`,
+  `docs/evidence/AF-10-clean-host-follow-up.md`, and
+  `docs/evidence/README.md`.
+- Agent elapsed: 131 seconds.
+
 The check was repeated against a local-only, disposable commit containing the
 proposed activation manifest diff below. The commit was not pushed and has no
 GitHub remote. A separate disposable README edit was checked:
@@ -131,21 +149,26 @@ controlled fixtures. They did not select a task or contact the forge.
   — PASS, all four packages.
 - `go test ./internal/cli -run '^TestProcess' -count=1 -v`
   — PASS: local CLI contract, pause/resume, crash recovery, child termination,
-  and cancellation while waiting for publication.
+  and cancellation while waiting for publication; continuation rerun exit 0,
+  six tests passed.
 - `go test ./internal/agent/codex -run 'TestCancellationInterruptsAndPersistsBeforeNonSuccess|TestWireCallCancellationUnblocksBlockedWrite' -count=1 -v`
   — PASS: durable interrupt ordering and cancellation of a blocked app-server
-  write; fixture only, no Codex login/model turn.
+  write; continuation rerun exit 0, two tests passed. Fixture only, no Codex
+  login/model turn.
 - `go test ./internal/publish -run 'TestPublishLostResponseReconcilesWithoutCreatingDuplicate|TestOwnerPublishLostResponseReconcilesWithoutCreatingDuplicate|TestOwnerPublishCrashRecoveryAfterAmbiguousDraftCreation|TestPublishLostResponseRecoveryCanCompleteAfterStartupPause|TestPublishLostResponseDoesNotRecreatePRClosedBeforeRetry' -count=1 -v`
   — PASS: fork and owner lost-response/restart reconciliation fixtures; fakes
-  only, no live branch or PR.
+  only, no live branch or PR; continuation rerun exit 0, five tests passed.
 - `go test ./internal/verify -run '^TestChecksFailurePreventsReview$' -count=1 -v`
-  — PASS: controlled required-check failure blocks review.
+  — PASS: controlled required-check failure blocks review; continuation rerun
+  exit 0, one test passed.
 - `go test ./internal/cli -run '^TestSubmitAndCancelRaceWithFakeForgeInBothOrders$' -count=1 -v`
-  — PASS: controlled submit/cancel race in both orders.
+  — PASS: controlled submit/cancel race in both orders; continuation rerun
+  exit 0.
 - `ALTRUFORGE_DOCKER_INTEGRATION=1 go test ./internal/executor -run '^TestDockerIntegrationRunAndCancellation$' -count=1 -v`
   — PASS on Linux amd64; test duration 36.49 seconds. The actual Docker Engine
   exercised digest resolution/checkpoint, worker execution, denied and
-  allow-listed egress, cancellation, and cleanup.
+  allow-listed egress, cancellation, and cleanup. Continuation rerun exited 0
+  in 26.25 seconds.
 
 Docker was reachable at `29.10.2/29.10.2`. The current configured worker image
 was pulled and resolved as:
@@ -169,6 +192,8 @@ docker image inspect docker.io/ubuntu/squid:6.13-25.04_edge --format 'id={{.Id}}
 All inspected images were `linux/amd64`. After the integration test,
 `docker ps -a` was empty and only the standard `bridge`, `host`, and `none`
 networks remained. No daemon socket was mounted into worker containers.
+The continuation readiness probe reported Docker client/server `29.10.2`,
+daemon OS `linux`, architecture `x86_64`, and zero remaining containers.
 
 ## Repository documentation checks
 
@@ -194,6 +219,12 @@ corrections are listed below.
 
 - The first guest SSH connection timed out during the cloud-init boot window
   (exit 255); a later connection after boot passed.
+- On the continuation, `altruforge check --base
+  c0166869cf6722c72fcab03a09fba5a6e07d6f37 --json` first exited **2** because
+  generated Python bytecode in `scripts/__pycache__/` violated candidate scope.
+  The check correctly failed closed. After removing only the generated cache
+  files from the disposable guest checkout, the same command exited **0** and
+  passed both required checks (details above).
 - The first checksum command piped a checksum record to `sha256sum` without
   check mode (exit 1). The official expected hash and downloaded image were
   then compared directly and matched.
@@ -213,6 +244,12 @@ corrections are listed below.
   command/result records were changed to list items; the lint check was rerun.
 - `doctor` exited 4 because the clean guest has no GitHub/Codex sessions and
   consequently cannot confirm the authenticated `workspace-only` profile.
+- PR #114's GitHub `executor-integration-windows` job failed (check run
+  `161527126624`, conclusion `failure`): the Windows-to-WSL Docker CLI query
+  exceeded 30 seconds before the run store opened. The immediate direct WSL
+  diagnostic then showed Docker Engine `29.1.3` active and returned exit 0.
+  This is a separate Windows-host CI observation, not a Linux guest test
+  failure; it remains unresolved and the PR is not fully green.
 - No source demo, local check, controlled Go fixture, or opt-in Linux executor
   test failed. The skipped-executor limitation from the 2026-12-26 historical
   record is superseded only for this new clean-guest observation.
@@ -228,6 +265,14 @@ open, unassigned, and had no comments. The merged #113 review was an automated
 documentation review, not maintainer approval of an owner task, scope, or
 budget. There were no open issues labeled `agent-ready`. The proposal below is
 not an issue, has not been labeled, and is not authorized to run.
+
+The continuation re-read the full current #94 body and comments and PR #114's
+reviews/comments. #94 still requires a separate maintainer decision for the
+live task and budget and has no comments; PR #114 has no maintainer approval.
+Its only review entry says the automated reviewer could not review due to
+insufficient quota. The current conversation authorizes non-model preparation
+and explicitly keeps the live run pending exact maintainer approval. None of
+these sources authorizes activation or a provider turn.
 
 ### Proposed fresh task text
 
@@ -252,6 +297,11 @@ issue labels, coordinator configuration, or publication settings.
   task, or publish; a local pass is not an upstream attestation or publication
   authorization.
 - Keep the change limited to `README.md`.
+
+**Allowed task write paths:** `README.md` only. The base-pinned manifest,
+coordinator workflows, task/issue eligibility, and publication settings are
+read-only for the task; the separate, reviewed activation diff below is not
+part of the task implementation.
 
 ## Independent Checks
 
