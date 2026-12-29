@@ -23,6 +23,7 @@ Add evidence records when a task actually runs. A document describing a scenario
 
 | Record | Status |
 | --- | --- |
+| [AF-10 failed-run review contract](AF-10-review-contract-regression.md) | Same-run review history confirms commentary-before-final caused strict JSON decoding to fail; failed candidate and run preserved; no retry or publication |
 | [MVP-01 boundary](MVP-01-boundary.md) | Linux and Windows research evidence complete for issue #3 under maintainer-directed macOS waiver; macOS remains experimental |
 | [MVP-07 Windows WSL2 live executor](MVP-07-windows-wsl.md) | Local Windows/WSL2 live executor integration passed at PR revision `04206df`; hosted Windows Server timeout tracked in [issue #42](https://github.com/Lephiziel/altruforge/issues/42); not Docker Desktop evidence |
 | [MVP-13 native Windows CLI](MVP-13-windows-cli.md) | Native Windows/amd64 application tests, vet, and CLI smoke passed at `b10fc6d`; no Codex/GitHub/Docker live contribution |

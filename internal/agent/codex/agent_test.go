@@ -53,16 +53,29 @@ func (m *memoryCheckpoints) Save(_ context.Context, _ string, s Session, p strin
 }
 
 type fakeClient struct {
-	notes    chan rpcMessage
-	failed   chan error
-	thread   string
-	status   string
-	message  string
-	prompt   string
-	profile  string
-	resumed  bool
-	calls    []string
-	holdTurn bool
+	notes               chan rpcMessage
+	failed              chan error
+	thread              string
+	status              string
+	message             string
+	prompt              string
+	profile             string
+	resumed             bool
+	calls               []string
+	holdTurn            bool
+	completedItems      []fakeCompletedItem
+	useCompletedFixture bool
+	turnParams          map[string]any
+}
+
+type fakeCompletedItem struct {
+	threadID  string
+	turnID    string
+	id        string
+	kind      string
+	phase     any
+	text      string
+	omitPhase bool
 }
 
 func newFake() *fakeClient {
@@ -83,6 +96,7 @@ func (f *fakeClient) call(_ context.Context, method string, params any) (json.Ra
 		return json.Marshal(map[string]any{"thread": map[string]string{"id": f.thread}, "activePermissionProfile": map[string]string{"id": f.profile}})
 	case "turn/start":
 		if request, ok := params.(map[string]any); ok {
+			f.turnParams = request
 			if input, ok := request["input"].([]map[string]string); ok && len(input) > 0 {
 				f.prompt = input[0]["text"]
 			}
@@ -92,6 +106,26 @@ func (f *fakeClient) call(_ context.Context, method string, params any) (json.Ra
 		}
 		msg, _ := json.Marshal(f.message)
 		f.notes <- rpcMessage{Method: "item/agentMessage/delta", Params: json.RawMessage(`{"delta":` + string(msg) + `}`)}
+		items := f.completedItems
+		if !f.useCompletedFixture {
+			items = []fakeCompletedItem{{threadID: f.thread, turnID: "turn_test_01", id: "item_test_01", kind: "agentMessage", phase: "final_answer", text: f.message}}
+		}
+		for _, item := range items {
+			if item.kind == "" {
+				item.kind = "agentMessage"
+			}
+			itemPayload := map[string]any{
+				"id": item.id, "type": item.kind, "text": item.text,
+			}
+			if !item.omitPhase {
+				itemPayload["phase"] = item.phase
+			}
+			params, _ := json.Marshal(map[string]any{
+				"threadId": item.threadID, "turnId": item.turnID,
+				"item": itemPayload,
+			})
+			f.notes <- rpcMessage{Method: "item/completed", Params: params}
+		}
 		f.notes <- rpcMessage{Method: "turn/completed", Params: json.RawMessage(`{"threadId":"` + f.thread + `","turn":{"id":"turn_test_01","status":"` + f.status + `"}}`)}
 		return json.RawMessage(`{"turn":{"id":"turn_test_01"}}`), nil
 	case "turn/interrupt":
@@ -210,6 +244,184 @@ func TestReviewerStartsFreshThreadAndKeepsSeparateCheckpoint(t *testing.T) {
 	}
 }
 
+func TestReviewerSelectsOnlyCorrelatedFinalAnswerItem(t *testing.T) {
+	const verdict = `{"blocked":false,"summary":"Final review passed."}`
+	for _, tc := range []struct {
+		name        string
+		items       []fakeCompletedItem
+		wantErr     string
+		wantSummary string
+	}{
+		{
+			name: "commentary before final answer",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "commentary_1", kind: "agentMessage", phase: "commentary", text: "Reviewing the candidate."},
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "final_1", kind: "agentMessage", phase: "final_answer", text: verdict},
+			},
+			wantSummary: "Final review passed.",
+		},
+		{
+			name: "unknown phase before final answer",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "unknown_1", kind: "agentMessage", phase: "future_phase", text: `{"blocked":true,"summary":"not the final verdict"}`},
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "final_1", kind: "agentMessage", phase: "final_answer", text: verdict},
+			},
+			wantSummary: "Final review passed.",
+		},
+		{
+			name: "commentary is not a verdict",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "commentary_1", kind: "agentMessage", phase: "commentary", text: verdict},
+			},
+			wantErr: "invalid review verdict",
+		},
+		{
+			name: "unknown-phase JSON is not a verdict",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "unknown_1", kind: "agentMessage", phase: "future_phase", text: verdict},
+			},
+			wantErr: "invalid review verdict",
+		},
+		{
+			name: "wrong thread is ignored",
+			items: []fakeCompletedItem{
+				{threadID: "other_thread", turnID: "turn_test_01", id: "final_1", kind: "agentMessage", phase: "final_answer", text: verdict},
+			},
+			wantErr: "invalid review verdict",
+		},
+		{
+			name: "wrong turn is ignored",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "other_turn", id: "final_1", kind: "agentMessage", phase: "final_answer", text: verdict},
+			},
+			wantErr: "invalid review verdict",
+		},
+		{
+			name: "duplicate final answer is rejected",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "final_1", kind: "agentMessage", phase: "final_answer", text: verdict},
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "final_2", kind: "agentMessage", phase: "final_answer", text: verdict},
+			},
+			wantErr: "invalid review verdict",
+		},
+		{
+			name: "malformed final JSON is rejected",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "final_1", kind: "agentMessage", phase: "final_answer", text: `{"blocked":false,`},
+			},
+			wantErr: "invalid review verdict",
+		},
+		{
+			name: "unknown verdict field is rejected",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "final_1", kind: "agentMessage", phase: "final_answer", text: `{"blocked":false,"summary":"ok","extra":true}`},
+			},
+			wantErr: "invalid review verdict",
+		},
+		{
+			name: "missing blocked field is rejected",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "final_1", kind: "agentMessage", phase: "final_answer", text: `{"summary":"ok"}`},
+			},
+			wantErr: "invalid review verdict",
+		},
+		{
+			name: "empty summary is rejected",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "final_1", kind: "agentMessage", phase: "final_answer", text: `{"blocked":false,"summary":"  "}`},
+			},
+			wantErr: "invalid review verdict",
+		},
+		{
+			name: "oversized summary is rejected",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "final_1", kind: "agentMessage", phase: "final_answer", text: `{"blocked":false,"summary":"` + strings.Repeat("x", 4097) + `"}`},
+			},
+			wantErr: "invalid review verdict",
+		},
+		{
+			name: "trailing JSON is rejected",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "final_1", kind: "agentMessage", phase: "final_answer", text: verdict + ` {}`},
+			},
+			wantErr: "trailing output",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			s, err := store.Open(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			const runID = "run_0123456789abcdef0123456789abcdef"
+			if _, err := s.Create(ctx, runID, time.Minute); err != nil {
+				t.Fatal(err)
+			}
+
+			f := newFake()
+			f.useCompletedFixture = true
+			f.completedItems = tc.items
+			reviewer := Reviewer{Agent: testAgent(f, &memoryCheckpoints{}), Store: s, Budget: time.Second}
+			got, err := reviewer.Review(ctx, verify.ReviewInput{
+				RunID: runID, Workspace: "/implementation", Task: "Review this candidate",
+				Diff: "README-only candidate diff", Base: "1111111111111111111111111111111111111111",
+				PolicySHA: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			})
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("Review() error = %v, want containing %q", err, tc.wantErr)
+				}
+			} else if err != nil || got.Blocked || got.Summary != tc.wantSummary {
+				t.Fatalf("Review() = %+v, %v; want summary %q", got, err, tc.wantSummary)
+			}
+			schema, ok := f.turnParams["outputSchema"].(json.RawMessage)
+			if !ok || !json.Valid(schema) || !strings.Contains(string(schema), `"additionalProperties": false`) {
+				t.Fatalf("turn/start did not receive strict final output schema: %#v", f.turnParams["outputSchema"])
+			}
+		})
+	}
+}
+
+func TestAgentRunAcceptsOptionalCompletedMessagePhase(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		phase     any
+		omitPhase bool
+	}{
+		{name: "phase omitted", omitPhase: true},
+		{name: "phase null", phase: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake()
+			f.useCompletedFixture = true
+			f.completedItems = []fakeCompletedItem{{
+				threadID: f.thread, turnID: "turn_test_01", id: "item_test_01",
+				kind: "agentMessage", phase: tc.phase, omitPhase: tc.omitPhase, text: f.message,
+			}}
+			session, err := testAgent(f, &memoryCheckpoints{}).Run(context.Background(), testRequest(), nil)
+			if err != nil {
+				t.Fatalf("ordinary Agent.Run rejected an optional phase: %v", err)
+			}
+			if session.ThreadID != f.thread {
+				t.Fatalf("unexpected session thread: %+v", session)
+			}
+		})
+	}
+}
+
+func TestAgentRunRejectsCompletedMessageWithoutIdentity(t *testing.T) {
+	f := newFake()
+	f.useCompletedFixture = true
+	f.completedItems = []fakeCompletedItem{{
+		threadID: f.thread, turnID: "turn_test_01", kind: "agentMessage",
+		phase: "final_answer", text: `{"blocked":false,"summary":"not used"}`,
+	}}
+	if _, err := testAgent(f, &memoryCheckpoints{}).Run(context.Background(), testRequest(), nil); err == nil || !strings.Contains(err.Error(), "omitted identity") {
+		t.Fatalf("missing completed item identity was not rejected: %v", err)
+	}
+}
+
 func TestReviewerUsesLocalPrePublicationGateWithoutWaivingPublication(t *testing.T) {
 	ctx := context.Background()
 	s, err := store.Open(":memory:")
@@ -323,7 +535,12 @@ func TestAgentContractFixture(t *testing.T) {
 	if session.ThreadID != f.thread || cp.session != session || !reflect.DeepEqual(cp.phases, []string{"session"}) {
 		t.Fatalf("session/checkpoint mismatch: %#v %#v", session, cp)
 	}
-	if !reflect.DeepEqual(events, []Event{{Kind: Message, Text: "safe reply"}, {Kind: Finished}}) {
+	want := []Event{
+		{Kind: Message, Text: "safe reply"},
+		{Kind: MessageCompleted, Text: "safe reply", ThreadID: "thr_test_01", TurnID: "turn_test_01", ItemID: "item_test_01", Phase: "final_answer"},
+		{Kind: Finished},
+	}
+	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("unexpected user events: %#v", events)
 	}
 }

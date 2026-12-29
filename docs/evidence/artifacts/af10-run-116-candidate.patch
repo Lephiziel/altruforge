@@ -1,0 +1,27 @@
+diff --git a/README.md b/README.md
+index 959f01d..75dbe69 100644
+--- a/README.md
++++ b/README.md
+@@ -102,0 +103,22 @@ Use `status RUN-ID` to inspect a saved candidate and `resume-local RUN-ID /path/
++## Check an existing local change
++
++Use `check` to verify a change already present in a checkout, without selecting a task or starting a local candidate run. Build the CLI from this repository, then pass the full commit SHA of the base to check the current working tree:
++
++```sh
++mkdir -p ./dist
++CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ./dist/altruforge ./cmd/altruforge
++./dist/altruforge check --base 0123456789abcdef0123456789abcdef01234567
++```
++
++Add `--json` to write a structured report:
++
++```sh
++./dist/altruforge check --base 0123456789abcdef0123456789abcdef01234567 --json
++```
++
++The manifest and instruction files are read from the resolved base commit, not from working-tree edits. That base-pinned manifest defines which changed paths are in scope and which checks are required. The candidate includes tracked changes, staged additions and non-ignored untracked regular files. Docker isolation and the required resource controls must be available; otherwise the check cannot run and reports the evidence as unavailable.
++
++Each check reports one outcome: **passed**, **failed**, or **unavailable**. A local pass means the required configured checks passed for that candidate. A failed check or unavailable required evidence makes the command fail; unavailable means isolation or another required capability/evidence could not be provided.
++
++`check` makes no GitHub request, does not invoke a model, claim a task or publish a change. A local pass is not an upstream attestation, maintainer approval or authorization to publish. See the [CLI contract](spec/cli.md) for candidate handling and exit codes.
++
