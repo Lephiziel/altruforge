@@ -38,14 +38,19 @@ var (
 type EventKind string
 
 const (
-	Message     EventKind = "message"
-	Finished    EventKind = "finished"
-	Interrupted EventKind = "interrupted"
+	Message          EventKind = "message"
+	MessageCompleted EventKind = "message_completed"
+	Finished         EventKind = "finished"
+	Interrupted      EventKind = "interrupted"
 )
 
 type Event struct {
-	Kind EventKind
-	Text string
+	Kind     EventKind
+	Text     string
+	ThreadID string
+	TurnID   string
+	ItemID   string
+	Phase    string
 }
 
 type Session struct {
@@ -59,6 +64,10 @@ type Request struct {
 	Resume  *Session
 	Budget  time.Duration
 	Model   string
+	// OutputSchema constrains the provider's final assistant message when the
+	// pinned app-server supports structured output. It does not replace local
+	// validation of that message.
+	OutputSchema json.RawMessage
 }
 
 type CheckpointWriter interface {
@@ -212,7 +221,14 @@ func (a *Agent) Run(ctx context.Context, req Request, emit func(Event)) (Session
 		return session, err
 	}
 	var start json.RawMessage
-	start, err = w.call(ctx, "turn/start", map[string]any{"threadId": session.ThreadID, "input": []map[string]string{{"type": "text", "text": req.Prompt}}})
+	turnParams := map[string]any{"threadId": session.ThreadID, "input": []map[string]string{{"type": "text", "text": req.Prompt}}}
+	if len(req.OutputSchema) > 0 {
+		if !json.Valid(req.OutputSchema) {
+			return session, errors.New("invalid Codex final-message output schema")
+		}
+		turnParams["outputSchema"] = req.OutputSchema
+	}
+	start, err = w.call(ctx, "turn/start", turnParams)
 	if err != nil {
 		return session, err
 	}
@@ -279,6 +295,33 @@ func (a *Agent) Run(ctx context.Context, req Request, emit func(Event)) (Session
 				}
 				if emit != nil && p.Delta != "" {
 					emit(Event{Kind: Message, Text: p.Delta})
+				}
+			}
+			if m.Method == "item/completed" {
+				var p struct {
+					ThreadID string `json:"threadId"`
+					TurnID   string `json:"turnId"`
+					Item     struct {
+						ID    string `json:"id"`
+						Type  string `json:"type"`
+						Phase string `json:"phase"`
+						Text  string `json:"text"`
+					} `json:"item"`
+				}
+				if json.Unmarshal(m.Params, &p) != nil {
+					return session, errors.New("malformed Codex completed-item event")
+				}
+				if p.ThreadID == session.ThreadID && p.TurnID == turnID && p.Item.Type == "agentMessage" {
+					if p.Item.ID == "" || p.Item.Phase == "" {
+						return session, errors.New("Codex completed assistant item omitted identity or phase")
+					}
+					if emit != nil {
+						emit(Event{
+							Kind: MessageCompleted, Text: p.Item.Text,
+							ThreadID: p.ThreadID, TurnID: p.TurnID,
+							ItemID: p.Item.ID, Phase: p.Item.Phase,
+						})
+					}
 				}
 			}
 			if m.Method != "turn/completed" {
