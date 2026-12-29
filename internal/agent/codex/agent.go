@@ -312,8 +312,8 @@ func (a *Agent) Run(ctx context.Context, req Request, emit func(Event)) (Session
 					return session, errors.New("malformed Codex completed-item event")
 				}
 				if p.ThreadID == session.ThreadID && p.TurnID == turnID && p.Item.Type == "agentMessage" {
-					if p.Item.ID == "" || p.Item.Phase == "" {
-						return session, errors.New("Codex completed assistant item omitted identity or phase")
+					if p.Item.ID == "" {
+						return session, errors.New("Codex completed assistant item omitted identity")
 					}
 					if emit != nil {
 						emit(Event{

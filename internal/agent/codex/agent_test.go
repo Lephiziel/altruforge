@@ -69,12 +69,13 @@ type fakeClient struct {
 }
 
 type fakeCompletedItem struct {
-	threadID string
-	turnID   string
-	id       string
-	kind     string
-	phase    string
-	text     string
+	threadID  string
+	turnID    string
+	id        string
+	kind      string
+	phase     any
+	text      string
+	omitPhase bool
 }
 
 func newFake() *fakeClient {
@@ -113,9 +114,15 @@ func (f *fakeClient) call(_ context.Context, method string, params any) (json.Ra
 			if item.kind == "" {
 				item.kind = "agentMessage"
 			}
+			itemPayload := map[string]any{
+				"id": item.id, "type": item.kind, "text": item.text,
+			}
+			if !item.omitPhase {
+				itemPayload["phase"] = item.phase
+			}
 			params, _ := json.Marshal(map[string]any{
 				"threadId": item.threadID, "turnId": item.turnID,
-				"item": map[string]any{"id": item.id, "type": item.kind, "phase": item.phase, "text": item.text},
+				"item": itemPayload,
 			})
 			f.notes <- rpcMessage{Method: "item/completed", Params: params}
 		}
@@ -254,9 +261,24 @@ func TestReviewerSelectsOnlyCorrelatedFinalAnswerItem(t *testing.T) {
 			wantSummary: "Final review passed.",
 		},
 		{
+			name: "unknown phase before final answer",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "unknown_1", kind: "agentMessage", phase: "future_phase", text: `{"blocked":true,"summary":"not the final verdict"}`},
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "final_1", kind: "agentMessage", phase: "final_answer", text: verdict},
+			},
+			wantSummary: "Final review passed.",
+		},
+		{
 			name: "commentary is not a verdict",
 			items: []fakeCompletedItem{
 				{threadID: "thr_test_01", turnID: "turn_test_01", id: "commentary_1", kind: "agentMessage", phase: "commentary", text: verdict},
+			},
+			wantErr: "invalid review verdict",
+		},
+		{
+			name: "unknown-phase JSON is not a verdict",
+			items: []fakeCompletedItem{
+				{threadID: "thr_test_01", turnID: "turn_test_01", id: "unknown_1", kind: "agentMessage", phase: "future_phase", text: verdict},
 			},
 			wantErr: "invalid review verdict",
 		},
@@ -358,6 +380,45 @@ func TestReviewerSelectsOnlyCorrelatedFinalAnswerItem(t *testing.T) {
 				t.Fatalf("turn/start did not receive strict final output schema: %#v", f.turnParams["outputSchema"])
 			}
 		})
+	}
+}
+
+func TestAgentRunAcceptsOptionalCompletedMessagePhase(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		phase     any
+		omitPhase bool
+	}{
+		{name: "phase omitted", omitPhase: true},
+		{name: "phase null", phase: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake()
+			f.useCompletedFixture = true
+			f.completedItems = []fakeCompletedItem{{
+				threadID: f.thread, turnID: "turn_test_01", id: "item_test_01",
+				kind: "agentMessage", phase: tc.phase, omitPhase: tc.omitPhase, text: f.message,
+			}}
+			session, err := testAgent(f, &memoryCheckpoints{}).Run(context.Background(), testRequest(), nil)
+			if err != nil {
+				t.Fatalf("ordinary Agent.Run rejected an optional phase: %v", err)
+			}
+			if session.ThreadID != f.thread {
+				t.Fatalf("unexpected session thread: %+v", session)
+			}
+		})
+	}
+}
+
+func TestAgentRunRejectsCompletedMessageWithoutIdentity(t *testing.T) {
+	f := newFake()
+	f.useCompletedFixture = true
+	f.completedItems = []fakeCompletedItem{{
+		threadID: f.thread, turnID: "turn_test_01", kind: "agentMessage",
+		phase: "final_answer", text: `{"blocked":false,"summary":"not used"}`,
+	}}
+	if _, err := testAgent(f, &memoryCheckpoints{}).Run(context.Background(), testRequest(), nil); err == nil || !strings.Contains(err.Error(), "omitted identity") {
+		t.Fatalf("missing completed item identity was not rejected: %v", err)
 	}
 }
 
