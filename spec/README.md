@@ -11,8 +11,8 @@ The [distributed design](../docs/design/distributed-development.md) describes fu
 | Project | [Manifest](project-manifest.md) | [Schema](schemas/project.schema.json), [example](../examples/project.yaml) |
 | Run | [Lifecycle](run-lifecycle.md) | [GitHub report schema](schemas/run-report.schema.json), [local candidate schema](schemas/local-candidate.schema.json), [examples](../examples/) |
 | Events | [Events and reports](events-and-reports.md) | [Event schema](schemas/event.schema.json), [example](../examples/event.json) |
-| Task ownership | [Coordination](coordination.md) | [Lease schema](schemas/task-lease.schema.json), [example](../examples/task-lease.json) |
-| CLI | [Command and exit contract](cli.md) | Implemented and tested by MVP-13 |
+| Task ownership | [Coordination](coordination.md) | [Lease schema](schemas/task-lease.schema.json), [initial lease](../examples/task-lease.json), [recovered lease](../examples/recovered-task-lease.json) |
+| CLI | [Command and exit contract](cli.md) | [Publication recovery result schema](schemas/publication-recovery-result.schema.json), [example](../examples/publication-recovery-result.json) |
 | Verification | [Verification and publication](verification.md) | Local evidence, project checks and Draft PR handoff |
 
 ## Compatibility

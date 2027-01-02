@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:altruforge:draft-0.1:publication-recovery-result",
+  "title": "Altruforge publication authority recovery result",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "0.1"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^run_[0-9a-f]{32}$"
+    },
+    "state": {
+      "const": "awaiting_consent"
+    },
+    "result": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "result_tree_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "base": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "policy": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "previous_generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "lease_id": {
+      "type": "string",
+      "pattern": "^lease_[0-9a-f]{32}$"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 2
+    },
+    "consent_digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "consent_required": {
+      "const": true
+    },
+    "authority_window_seconds": {
+      "const": 600
+    },
+    "execution_elapsed_seconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "attempts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "next": {
+      "const": "review-publication"
+    }
+  },
+  "required": [
+    "schema_version",
+    "run_id",
+    "state",
+    "result",
+    "result_tree_digest",
+    "base",
+    "policy",
+    "previous_generation",
+    "lease_id",
+    "generation",
+    "consent_digest",
+    "consent_required",
+    "authority_window_seconds",
+    "execution_elapsed_seconds",
+    "attempts",
+    "next"
+  ],
+  "additionalProperties": false
+}

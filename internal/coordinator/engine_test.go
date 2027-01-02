@@ -76,6 +76,45 @@ func TestClaimReplayAndConcurrentConflictAreIdempotent(t *testing.T) {
 	}
 }
 
+func TestLegacyCoordinatorRequestFingerprintSurvivesUpgrade(t *testing.T) {
+	b := newMemoryBackend(time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC))
+	e := testEngine(b)
+	request := claimRequest("comment-legacy-42", "github:owner/repo#42", 42)
+	result, err := e.Do(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyValue := request.RequestID + "\x00" + request.Action + "\x00" + request.TaskID + "\x00" +
+		request.RunID + "\x00" + request.Holder.GitHubLogin + "\x00" + "42" + "\x00" +
+		request.BaseSHA + "\x00" + request.BaseRef + "\x00" + request.Policy + "\x00" +
+		request.LeaseID + "\x00" + "0" + "\x00" + "600" + "\x00" + "0" + "\x00" + request.ResultCommit
+	if got, want := b.state.Requests[request.RequestID].Fingerprint, fingerprintValue(legacyValue); got != want {
+		t.Fatalf("new encoding changed an existing request fingerprint: got %s want %s", got, want)
+	}
+	raw, err := json.Marshal(b.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var persisted State
+	if err = json.Unmarshal(raw, &persisted); err != nil {
+		t.Fatal(err)
+	}
+	if err = persisted.Validate(); err != nil {
+		t.Fatalf("legacy authority state did not validate after upgrade: %v", err)
+	}
+	b.state = persisted
+	replayed, err := e.Do(context.Background(), request)
+	if err != nil || replayed.Lease == nil || result.Lease == nil || replayed.Lease.LeaseID != result.Lease.LeaseID {
+		t.Fatalf("legacy request replay failed: result=%+v err=%v", replayed, err)
+	}
+	mismatched := request
+	mismatched.DurationSeconds++
+	if _, err = e.Do(context.Background(), mismatched); err == nil ||
+		!strings.Contains(err.Error(), "different content") {
+		t.Fatalf("legacy request journal accepted a mismatched replay: %v", err)
+	}
+}
+
 func TestLeaseFencesExpiryRevocationAndCapacity(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
@@ -127,6 +166,164 @@ func TestLeaseFencesExpiryRevocationAndCapacity(t *testing.T) {
 	}
 	if err = e.Revoke(ctx, "revoke-denied", Holder{GitHubLogin: "alice", GitHubUserID: 10}, 10, false); err == nil {
 		t.Fatal("non-maintainer revoked access")
+	}
+}
+
+func expiredRecoveryRequest(t *testing.T, b *memoryBackend, e *Engine) (Lease, Request) {
+	t.Helper()
+	grant, err := e.Do(context.Background(), claimRequest("claim-recovery", "github:owner/repo#19", 19))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := *grant.Lease
+	b.now = old.ExpiresAt.Add(time.Second)
+	request := Request{
+		RequestID: "recovery-" + strings.Repeat("d", 64), Action: "recover",
+		TaskID: old.TaskID, RunID: old.RunID, Holder: old.Holder,
+		BaseSHA: old.BaseSHA, BaseRef: old.BaseRef, Policy: old.PolicyDigest,
+		LeaseID: old.LeaseID, Generation: old.Generation,
+		DurationSeconds: PublicationRecoveryLeaseSeconds,
+		ResultCommit:    strings.Repeat("2", 40), ResultTreeDigest: "sha256:" + strings.Repeat("e", 64),
+		TaskFingerprint: strings.Repeat("f", 64),
+	}
+	return old, request
+}
+
+func TestRecoverExpiredPublicationAuthorityFencesAndBindsExactResult(t *testing.T) {
+	ctx := context.Background()
+	b := newMemoryBackend(time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC))
+	e := testEngine(b)
+	old, request := expiredRecoveryRequest(t, b, e)
+	grant, err := e.Do(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grant.Lease == nil || grant.Lease.Generation != old.Generation+1 ||
+		grant.Lease.LeaseID == old.LeaseID || grant.Lease.ExpiresAt.Sub(grant.Lease.IssuedAt) != 10*time.Minute {
+		t.Fatalf("recovery did not grant a bounded fresh generation: %#v", grant)
+	}
+	want := RecoveryBinding{PreviousLeaseID: old.LeaseID, PreviousGeneration: old.Generation,
+		ResultCommit: request.ResultCommit, ResultTreeDigest: request.ResultTreeDigest,
+		TaskFingerprint: request.TaskFingerprint}
+	if grant.Lease.Recovery == nil || *grant.Lease.Recovery != want {
+		t.Fatalf("fresh authority is not bound to the exact prior lease and result: %#v", grant.Lease.Recovery)
+	}
+	if b.state.Generation[old.TaskID] != old.Generation+1 ||
+		b.state.Leases[old.TaskID].LeaseID != grant.Lease.LeaseID ||
+		b.state.Reservations[old.TaskID].LeaseID != grant.Lease.LeaseID {
+		t.Fatal("fresh authority did not atomically fence the old reservation")
+	}
+	if err = b.state.Validate(); err != nil {
+		t.Fatalf("recovered coordinator state is invalid: %v", err)
+	}
+	wrongResult := Request{RequestID: "recover-publish-wrong", Action: "publish", TaskID: old.TaskID,
+		LeaseID: grant.Lease.LeaseID, Generation: grant.Lease.Generation, Holder: old.Holder,
+		BaseSHA: old.BaseSHA, BaseRef: old.BaseRef, Policy: old.PolicyDigest,
+		PullRequestNumber: 23, ResultCommit: strings.Repeat("3", 40)}
+	if _, err = e.Do(ctx, wrongResult); err == nil {
+		t.Fatal("recovered authority accepted a different result commit")
+	}
+	correctResult := wrongResult
+	correctResult.RequestID = "recover-publish-correct"
+	correctResult.ResultCommit = request.ResultCommit
+	if _, err = e.Do(ctx, correctResult); err != nil {
+		t.Fatalf("recovered authority rejected its exact result: %v", err)
+	}
+	replayed, err := e.Do(ctx, request)
+	if err != nil || replayed.Lease == nil || replayed.Lease.LeaseID != grant.Lease.LeaseID {
+		t.Fatalf("same recovery request did not replay idempotently: %#v, %v", replayed, err)
+	}
+}
+
+func TestRepeatedRecoveryCannotChangeBoundCandidate(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*Request)
+	}{
+		{name: "result commit", mutate: func(r *Request) { r.ResultCommit = strings.Repeat("3", 40) }},
+		{name: "tree digest", mutate: func(r *Request) { r.ResultTreeDigest = "sha256:" + strings.Repeat("4", 64) }},
+		{name: "task fingerprint", mutate: func(r *Request) { r.TaskFingerprint = strings.Repeat("5", 64) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newMemoryBackend(time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC))
+			e := testEngine(b)
+			old, firstRequest := expiredRecoveryRequest(t, b, e)
+			first, err := e.Do(context.Background(), firstRequest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.now = first.Lease.ExpiresAt.Add(time.Second)
+			secondRequest := firstRequest
+			secondRequest.RequestID = "recovery-" + strings.Repeat("8", 64)
+			secondRequest.LeaseID = first.Lease.LeaseID
+			secondRequest.Generation = first.Lease.Generation
+			tc.mutate(&secondRequest)
+			if _, err = e.Do(context.Background(), secondRequest); err == nil ||
+				!strings.Contains(err.Error(), "already-bound immutable result") {
+				t.Fatalf("recovery rebound candidate %s: %v", tc.name, err)
+			}
+			if b.state.Generation[old.TaskID] != first.Lease.Generation ||
+				b.state.Leases[old.TaskID].LeaseID != first.Lease.LeaseID {
+				t.Fatal("rejected candidate drift changed the authoritative generation")
+			}
+		})
+	}
+	t.Run("unchanged candidate may advance after expiry", func(t *testing.T) {
+		b := newMemoryBackend(time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC))
+		e := testEngine(b)
+		_, firstRequest := expiredRecoveryRequest(t, b, e)
+		first, err := e.Do(context.Background(), firstRequest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.now = first.Lease.ExpiresAt.Add(time.Second)
+		secondRequest := firstRequest
+		secondRequest.RequestID = "recovery-" + strings.Repeat("9", 64)
+		secondRequest.LeaseID = first.Lease.LeaseID
+		secondRequest.Generation = first.Lease.Generation
+		second, err := e.Do(context.Background(), secondRequest)
+		if err != nil || second.Lease == nil || second.Lease.Generation != first.Lease.Generation+1 ||
+			second.Lease.Recovery == nil || second.Lease.Recovery.ResultCommit != first.Lease.Recovery.ResultCommit ||
+			second.Lease.Recovery.ResultTreeDigest != first.Lease.Recovery.ResultTreeDigest ||
+			second.Lease.Recovery.TaskFingerprint != first.Lease.Recovery.TaskFingerprint ||
+			second.Lease.Recovery.PreviousLeaseID != first.Lease.LeaseID ||
+			second.Lease.Recovery.PreviousGeneration != first.Lease.Generation {
+			t.Fatalf("unchanged candidate did not retain its binding across recovery: result=%+v err=%v", second, err)
+		}
+	})
+}
+
+func TestRecoverAuthorityFailsClosedOnExpiryIdentityDriftAndPublication(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*memoryBackend, *Request)
+	}{
+		{name: "not expired", mutate: func(b *memoryBackend, _ *Request) {
+			b.now = b.state.Leases["github:owner/repo#19"].ExpiresAt.Add(-time.Second)
+		}},
+		{name: "actor drift", mutate: func(_ *memoryBackend, r *Request) { r.Holder.GitHubUserID++ }},
+		{name: "run drift", mutate: func(_ *memoryBackend, r *Request) { r.RunID = "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }},
+		{name: "base drift", mutate: func(_ *memoryBackend, r *Request) { r.BaseSHA = strings.Repeat("3", 40) }},
+		{name: "policy drift", mutate: func(_ *memoryBackend, r *Request) { r.Policy = "sha256:" + strings.Repeat("4", 64) }},
+		{name: "generation drift", mutate: func(_ *memoryBackend, r *Request) { r.Generation++ }},
+		{name: "duplicate publication", mutate: func(b *memoryBackend, _ *Request) {
+			lease := b.state.Reservations["github:owner/repo#19"]
+			b.state.Published[99] = PullRequest{Number: 99, TaskID: lease.TaskID, RunID: lease.RunID,
+				LeaseID: lease.LeaseID, Generation: lease.Generation, HolderUserID: lease.Holder.GitHubUserID,
+				BaseSHA: lease.BaseSHA, BaseRef: lease.BaseRef, PolicyDigest: lease.PolicyDigest,
+				ResultCommit: strings.Repeat("2", 40)}
+		}},
+		{name: "revoked actor", mutate: func(b *memoryBackend, _ *Request) { b.state.Revoked[19] = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newMemoryBackend(time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC))
+			e := testEngine(b)
+			_, req := expiredRecoveryRequest(t, b, e)
+			tc.mutate(b, &req)
+			if _, err := e.Do(context.Background(), req); err == nil {
+				t.Fatal("unsafe publication authority recovery succeeded")
+			}
+		})
 	}
 }
 

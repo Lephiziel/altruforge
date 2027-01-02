@@ -1,0 +1,24 @@
+{
+  "schema_version": "0.1",
+  "lease_id": "lease_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "task_id": "github:example/project#42",
+  "run_id": "run_00000000000000000000000000000000",
+  "holder": {
+    "github_login": "example-contributor",
+    "github_user_id": 1
+  },
+  "generation": 4,
+  "issued_at": "2026-11-13T17:20:00Z",
+  "expires_at": "2026-11-13T17:30:00Z",
+  "base_sha": "1111111111111111111111111111111111111111",
+  "base_ref": "main",
+  "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "state_commit": "3333333333333333333333333333333333333333",
+  "recovery": {
+    "previous_lease_id": "lease_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "previous_generation": 3,
+    "result_commit": "2222222222222222222222222222222222222222",
+    "result_tree_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "task_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  }
+}

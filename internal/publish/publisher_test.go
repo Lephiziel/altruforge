@@ -347,6 +347,53 @@ func TestConsentDigestBindsActorBaseResultPolicyAndTarget(t *testing.T) {
 	}
 }
 
+func TestRecoveredGenerationRejectsPriorConsentDigest(t *testing.T) {
+	p, journal, _, _, evidence := fixture(t, store.AwaitingConsent)
+	oldConsent, err := ConsentFor(evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovered := evidence
+	recovered.LeaseID = "lease_" + strings.Repeat("b", 32)
+	recovered.Generation++
+	recovered.ConsentDigest = oldConsent.Digest
+	var checkpoint map[string]json.RawMessage
+	if err = json.Unmarshal(journal.run.Checkpoint, &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	var selection map[string]json.RawMessage
+	if err = json.Unmarshal(checkpoint["selection"], &selection); err != nil {
+		t.Fatal(err)
+	}
+	var lease map[string]any
+	if err = json.Unmarshal(selection["lease"], &lease); err != nil {
+		t.Fatal(err)
+	}
+	lease["lease_id"], lease["generation"] = recovered.LeaseID, recovered.Generation
+	lease["recovery"] = map[string]any{
+		"previous_lease_id": evidence.LeaseID, "previous_generation": evidence.Generation,
+		"result_commit": evidence.ResultSHA, "result_tree_digest": evidence.ResultTreeDigest,
+		"task_fingerprint": strings.Repeat("c", 64),
+	}
+	selection["lease"], _ = json.Marshal(lease)
+	checkpoint["selection"], _ = json.Marshal(selection)
+	journal.run.Checkpoint, _ = json.Marshal(checkpoint)
+	if _, err = p.Publish(context.Background(), recovered); err == nil ||
+		!strings.Contains(err.Error(), "stale") {
+		t.Fatalf("old-generation consent authorized recovered publication: %v", err)
+	}
+	if journal.run.State != store.AwaitingConsent || len(journal.effects) != 0 {
+		t.Fatalf("stale consent created a publication effect: state=%s effects=%v", journal.run.State, journal.effects)
+	}
+	newConsent, err := ConsentFor(recovered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newConsent.Digest == oldConsent.Digest {
+		t.Fatal("fresh generation did not produce a new consent digest")
+	}
+}
+
 func TestPublishExpiredLeaseCannotWriteAndKeepsIntent(t *testing.T) {
 	p, journal, authority, forge, e := fixture(t, store.AwaitingConsent)
 	authority.err = errors.New("lease expired")

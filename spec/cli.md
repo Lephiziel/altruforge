@@ -18,6 +18,7 @@ an explanation and must not imply that work was performed.
 | `altruforge projects remove <owner/repo>` | Implemented: remove a local selection without altering upstream |
 | `altruforge run <owner/repo> [--max-duration 30m] [--max-attempts 2] [--json]` | Implemented: preflights dependencies, selects/leases a permitted task, prepares a pinned workspace, runs Codex and isolated checks, then stops at `awaiting_consent` by default; only explicit `publication.mode: legacy_auto` attempts immediate idempotent Draft PR handoff |
 | `altruforge review-publication <run-id> [--json]` | Implemented: displays the exact immutable base-to-result diff, upstream and contributor-fork target, effective run/project/executor/check limits, observed checks, independent-review summary, warnings and disclosure; performs no publication request |
+| `altruforge recover-publication <run-id> [--json]` | Implemented: for the same verified GitHub candidate awaiting consent, revalidates actor, task, policy, immutable result, checks/review and publication effects, then requests a fenced fresh coordinator generation; never resumes execution or submits publication |
 | `altruforge submit-publication <run-id> --approve DIGEST [--json]` | Implemented: explicit consent bound to authenticated actor, lease generation, base, immutable result/tree, policy and target; revalidates current base/policy and live coordinator authority before idempotent publication |
 | `altruforge cancel-publication <run-id> [--json]` | Implemented: cancels a waiting candidate without contacting the forge |
 | `altruforge run-local <repository-path> <task-id> --authorize-local --allow-model-use --task TEXT [--invalidate-existing] [--json]` | Local-only mode: requires explicit local and model-use authorization, pins the local base and reviewed policy, uses a disposable no-remote workspace, and stops at `candidate_ready` with independent review evidence and an inspectable diff; never selects or claims GitHub work and never publishes. A replacement requires explicit invalidation of the prior local record |
@@ -37,9 +38,17 @@ Experimental-host qualification is separate. A capability failure must fail
 closed; `doctor` is not evidence that a contribution run is ready unless every
 required check is explicitly available.
 
+The JSON result from `recover-publication` follows
+[`publication-recovery-result.schema.json`](schemas/publication-recovery-result.schema.json).
+It includes the original base/policy/result identity, prior and fresh
+generations, the new consent digest, unchanged execution elapsed time and
+attempt count, and the separate bounded authority window.
+
 ## Interaction
 
 Initial account and dependency setup may require user action. After a contributor starts a permitted run, task selection is announced without a routine confirmation prompt. In review mode, the contributor reviews the immutable candidate and explicitly submits or cancels publication after execution.
+
+An expired review lease cannot be renewed or resumed. `recover-publication` is an explicit coordinator request for a new generation bound to the same candidate; it may post a single authenticated recovery command to the task issue. It does not imply consent. After a successful adoption, run `review-publication` again and use only its fresh digest for any separately authorized submission. A 600-second recovery authority window is distinct from and does not increase the run's persisted execution allowance or attempt budget. If the coordinator response is ambiguous, rerun the same command to reconcile its saved request; do not edit local or coordinator state.
 
 A materially ambiguous task is skipped or blocked according to policy. The tool does not keep asking the contributor to make the maintainer's product decisions.
 

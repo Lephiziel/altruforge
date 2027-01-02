@@ -14,6 +14,7 @@ import (
 	"github.com/Lephiziel/altruforge/internal/orchestrator"
 	"github.com/Lephiziel/altruforge/internal/publish"
 	"github.com/Lephiziel/altruforge/internal/store"
+	"github.com/Lephiziel/altruforge/internal/task"
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
@@ -160,13 +161,22 @@ func cancelWaitingPublication(ctx context.Context, db *store.Store, runID, reaso
 }
 
 type publicationSubmitDependencies struct {
-	inspect func(context.Context, string) (selectionInput, error)
-	publish func(context.Context, *store.Store, publish.Evidence) (publish.Result, error)
+	inspect  func(context.Context, string) (selectionInput, error)
+	validate func(context.Context, publish.Evidence, selectionInput, preparedRuntimeData, selectedScope) error
+	publish  func(context.Context, *store.Store, publish.Evidence) (publish.Result, error)
 }
 
 func submitReviewedPublication(ctx context.Context, cmd *cobra.Command, runID, supplied string, jsonMode bool) error {
 	return submitReviewedPublicationWith(ctx, cmd, runID, supplied, jsonMode, publicationSubmitDependencies{
 		inspect: inspectRunProject,
+		validate: func(ctx context.Context, evidence publish.Evidence, project selectionInput, data preparedRuntimeData, scope selectedScope) error {
+			authority := publish.GitHubAuthority{}
+			issues, err := (task.GitHubSource{Repository: evidence.Repository}).ListIssues(ctx)
+			if err != nil {
+				return fmt.Errorf("revalidate selected task: %w", err)
+			}
+			return validateCurrentPublicationContext(ctx, evidence, project, data, scope, issues, authority)
+		},
 		publish: func(ctx context.Context, db *store.Store, evidence publish.Evidence) (publish.Result, error) {
 			publisher := publish.Publisher{Journal: db, Authority: publish.GitHubAuthority{}, Forge: publish.GitHubForge{}}
 			return publisher.Publish(ctx, evidence)
@@ -205,7 +215,15 @@ func submitReviewedPublicationWith(ctx context.Context, cmd *cobra.Command, runI
 	if err != nil {
 		return fmt.Errorf("revalidate current project policy: %w", err)
 	}
-	if project.Policy.BaseCommit != evidence.BaseSHA ||
+	data, scope, err := recoveryCheckpointData(run)
+	if err != nil {
+		return err
+	}
+	if deps.validate != nil {
+		if err = deps.validate(ctx, evidence, project, data, scope); err != nil {
+			return exitError{code: 2, err: fmt.Errorf("approval is stale: %w", err)}
+		}
+	} else if project.Policy.BaseCommit != evidence.BaseSHA ||
 		"sha256:"+project.Policy.PolicyDigest != evidence.PolicyDigest ||
 		project.Holder.GitHubUserID != evidence.ActorID ||
 		!strings.EqualFold(project.Holder.GitHubLogin, evidence.ActorLogin) {

@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Lephiziel/altruforge/internal/coordinator"
 	"github.com/Lephiziel/altruforge/internal/store"
 	"github.com/google/uuid"
 )
@@ -39,6 +40,7 @@ type Evidence struct {
 	Target, BranchPrefix                                   string
 	TargetOwnerID                                          int64
 	ResultTreeDigest, Title, Scope, Summary                string
+	Recovery                                               *coordinator.RecoveryBinding
 	Checks                                                 []Check
 	Limitations                                            []string
 	ConsentDigest                                          string
@@ -410,6 +412,11 @@ func validate(e Evidence) error {
 	if e.Target != "" && e.Target != "fork" && e.Target != "owner" {
 		return errors.New("publication target mode is invalid")
 	}
+	if e.Recovery != nil && (e.Recovery.ResultCommit != e.ResultSHA ||
+		e.Recovery.ResultTreeDigest != e.ResultTreeDigest ||
+		!snapshotHash.MatchString(e.Recovery.TaskFingerprint)) {
+		return errors.New("recovered publication evidence does not match its immutable candidate binding")
+	}
 	if e.BranchPrefix != "" && !validBranchPrefix(e.BranchPrefix) {
 		return errors.New("publication branch prefix is invalid")
 	}
@@ -488,6 +495,13 @@ func verifyCheckpoint(run store.Run, e Evidence) error {
 		BaseSHA      string `json:"base_sha"`
 		BaseRef      string `json:"base_ref"`
 		PolicyDigest string `json:"policy_digest"`
+		Recovery     *struct {
+			PreviousLeaseID    string `json:"previous_lease_id"`
+			PreviousGeneration uint64 `json:"previous_generation"`
+			ResultCommit       string `json:"result_commit"`
+			ResultTreeDigest   string `json:"result_tree_digest"`
+			TaskFingerprint    string `json:"task_fingerprint"`
+		} `json:"recovery"`
 	}
 	if json.Unmarshal(cp.Selection.Lease, &lease) != nil ||
 		lease.LeaseID != e.LeaseID || lease.TaskID != e.TaskID || lease.RunID != e.RunID ||
@@ -495,6 +509,13 @@ func verifyCheckpoint(run store.Run, e Evidence) error {
 		!strings.EqualFold(lease.Holder.GitHubLogin, e.ActorLogin) ||
 		lease.BaseSHA != e.BaseSHA || lease.BaseRef != e.BaseRef || lease.PolicyDigest != e.PolicyDigest {
 		return errors.New("selected lease identity does not match publication request")
+	}
+	if lease.Recovery != nil && (lease.Recovery.PreviousLeaseID == "" ||
+		lease.Recovery.PreviousGeneration+1 != lease.Generation ||
+		lease.Recovery.ResultCommit != e.ResultSHA ||
+		lease.Recovery.ResultTreeDigest != e.ResultTreeDigest ||
+		!snapshotHash.MatchString(lease.Recovery.TaskFingerprint)) {
+		return errors.New("recovered publication lease is not bound to this immutable candidate")
 	}
 	if len(cp.Verification.Data.Checks) == 0 {
 		return errors.New("verified result has no check evidence")

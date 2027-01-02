@@ -373,6 +373,8 @@ type issueInfo struct {
 	State         string
 	IsPullRequest bool
 	Labels        map[string]bool
+	Title         string
+	Body          string
 }
 
 func (b *GitHubBackend) issueState(ctx context.Context, number int) (issueInfo, error) {
@@ -390,6 +392,8 @@ func (b *GitHubBackend) issueState(ctx context.Context, number int) (issueInfo, 
 	var response struct {
 		State       string          `json:"state"`
 		PullRequest json.RawMessage `json:"pull_request"`
+		Title       string          `json:"title"`
+		Body        string          `json:"body"`
 		Labels      []struct {
 			Name string `json:"name"`
 		} `json:"labels"`
@@ -397,7 +401,10 @@ func (b *GitHubBackend) issueState(ctx context.Context, number int) (issueInfo, 
 	if err = decodeResponse(resp, &response); err != nil {
 		return issueInfo{}, err
 	}
-	result := issueInfo{State: response.State, IsPullRequest: len(response.PullRequest) > 0 && string(response.PullRequest) != "null", Labels: map[string]bool{}}
+	result := issueInfo{State: response.State, IsPullRequest: len(response.PullRequest) > 0 && string(response.PullRequest) != "null", Labels: map[string]bool{}, Title: response.Title, Body: response.Body}
+	if len(result.Title) > 1024 || len(result.Body) > 1<<20 {
+		return issueInfo{}, errors.New("GitHub issue title or body exceeds the coordinator safety limit")
+	}
 	for _, label := range response.Labels {
 		result.Labels[strings.ToLower(label.Name)] = true
 	}

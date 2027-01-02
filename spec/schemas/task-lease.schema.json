@@ -67,6 +67,40 @@
       "description": "The authoritative parent state commit on which this lease transition's non-forced ref update was based. The current state ref head remains authoritative.",
       "type": "string",
       "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "recovery": {
+      "description": "Present only on a fresh generation adopted for publication of an already verified immutable result.",
+      "type": "object",
+      "properties": {
+        "previous_lease_id": {
+          "type": "string",
+          "pattern": "^lease_[0-9a-f]{32}$"
+        },
+        "previous_generation": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "result_commit": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "result_tree_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "task_fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "previous_lease_id",
+        "previous_generation",
+        "result_commit",
+        "result_tree_digest",
+        "task_fingerprint"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

@@ -216,6 +216,81 @@ func TestGitHubAuthorityRevalidatesCurrentLeaseUsingServerDate(t *testing.T) {
 	}
 }
 
+func TestBaseIsAncestorAcceptsRealGitHubCompareResponseShape(t *testing.T) {
+	ancestor := strings.Repeat("a", 40)
+	head := strings.Repeat("b", 40)
+	var compareCalls, commitCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo/compare/" + ancestor + "..." + head:
+			compareCalls.Add(1)
+			// This mirrors GitHub's documented Compare response shape: it has
+			// base_commit, merge_base_commit, status and commits, but no
+			// top-level head_commit.
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":            "ahead",
+				"base_commit":       map[string]string{"sha": ancestor},
+				"merge_base_commit": map[string]string{"sha": ancestor},
+				"ahead_by":          1,
+				"behind_by":         0,
+				"total_commits":     1,
+				"commits":           []map[string]string{{"sha": head}},
+			})
+		case "/repos/owner/repo/commits/" + head:
+			commitCalls.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]string{"sha": head})
+		default:
+			http.Error(w, "not found", http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	authority := GitHubAuthority{Client: server.Client(), APIURL: server.URL}
+	if err := authority.BaseIsAncestor(context.Background(), "owner/repo", ancestor, head); err != nil {
+		t.Fatalf("realistic GitHub compare response rejected: %v", err)
+	}
+	if compareCalls.Load() != 1 || commitCalls.Load() != 1 {
+		t.Fatalf("ancestry did not verify both compare and exact head identity: compare=%d commit=%d", compareCalls.Load(), commitCalls.Load())
+	}
+}
+
+func TestBaseIsAncestorRejectsDivergentOrMismatchedGitHubResponses(t *testing.T) {
+	ancestor := strings.Repeat("a", 40)
+	head := strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		name      string
+		status    string
+		mergeBase string
+		commitSHA string
+	}{
+		{name: "divergent", status: "diverged", mergeBase: strings.Repeat("c", 40), commitSHA: head},
+		{name: "wrong immutable head", status: "ahead", mergeBase: ancestor, commitSHA: strings.Repeat("d", 40)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.URL.Path, "/compare/") {
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"status":            tc.status,
+						"base_commit":       map[string]string{"sha": ancestor},
+						"merge_base_commit": map[string]string{"sha": tc.mergeBase},
+						"commits":           []map[string]string{{"sha": head}},
+					})
+					return
+				}
+				if strings.HasSuffix(r.URL.Path, "/commits/"+head) {
+					_ = json.NewEncoder(w).Encode(map[string]string{"sha": tc.commitSHA})
+					return
+				}
+				http.Error(w, "not found", http.StatusNotFound)
+			}))
+			defer server.Close()
+			authority := GitHubAuthority{Client: server.Client(), APIURL: server.URL}
+			if err := authority.BaseIsAncestor(context.Background(), "owner/repo", ancestor, head); err == nil {
+				t.Fatal("unsafe or mismatched ancestry response was accepted")
+			}
+		})
+	}
+}
+
 func TestGitHubAuthorityRegistersViaTrustedCoordinatorAndReconcilesReplay(t *testing.T) {
 	_, _, _, _, e := fixture(t, store.Paused)
 	before := authorityState(e)

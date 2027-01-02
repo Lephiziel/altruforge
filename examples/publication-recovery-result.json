@@ -1,0 +1,18 @@
+{
+  "schema_version": "0.1",
+  "run_id": "run_00000000000000000000000000000000",
+  "state": "awaiting_consent",
+  "result": "2222222222222222222222222222222222222222",
+  "result_tree_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "base": "1111111111111111111111111111111111111111",
+  "policy": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "previous_generation": 3,
+  "lease_id": "lease_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "generation": 4,
+  "consent_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "consent_required": true,
+  "authority_window_seconds": 600,
+  "execution_elapsed_seconds": 266.344660619,
+  "attempts": 1,
+  "next": "review-publication"
+}

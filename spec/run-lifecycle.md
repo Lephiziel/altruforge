@@ -33,6 +33,8 @@ Use a stable `run_<32 lowercase hex characters>` identifier. Count every impleme
 
 A resumed run must revalidate policy, base, executor identity, credentials, and lease authorization. A changed base/policy or incompatible provider session must not silently continue as the previous run.
 
+An explicit publication-authority recovery for `awaiting_consent` is not a run resume and creates no execution-state transition. It can only adopt a trusted coordinator lease whose next generation is bound to the same immutable result and task. The run's elapsed execution duration and attempts remain unchanged. The coordinator's separate 600-second recovery authority window covers human consent only and cannot authorize provider or project-check execution.
+
 Never start a second task to hide failure of the first. Release/expire the lease and preserve the observed result.
 
 ## Handoff semantics
