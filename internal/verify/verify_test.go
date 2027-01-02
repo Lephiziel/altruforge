@@ -105,7 +105,12 @@ func TestPolicyRejectsOutOfScopeAndVerifierChanges(t *testing.T) {
 func TestReviewBlockAndErrorFailClosed(t *testing.T) {
 	v := testVerifier()
 	v.Review = reviewerFunc(func(_ context.Context, i ReviewInput) (ReviewResult, error) {
-		if i.Task != "task" || i.Diff != "patch" || i.TreeDigest == "" || len(i.Evidence) != 1 || i.Base == "" || i.PolicySHA == "" {
+		if i.Task != "task" || i.TaskID != "github:owner/repo#7" ||
+			!reflect.DeepEqual(i.TaskCriteria, []string{"must pass"}) ||
+			i.Diff != "patch" || !reflect.DeepEqual(i.ChangedPaths, []string{"src/main.go"}) ||
+			i.CandidateSHA != testSnapshot().CandidateSHA || i.TreeDigest == "" ||
+			len(i.Evidence) != 1 || i.Base == "" || i.PolicySHA == "" ||
+			!i.ScopeVerified {
 			t.Fatalf("incomplete review context: %+v", i)
 		}
 		return ReviewResult{Blocked: true, Summary: "finding"}, nil
@@ -117,6 +122,48 @@ func TestReviewBlockAndErrorFailClosed(t *testing.T) {
 	v.Review = reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) { return ReviewResult{}, errors.New("offline") })
 	if _, e = v.Verify(context.Background(), time.Second); e == nil {
 		t.Fatal("review error must fail closed")
+	}
+}
+
+func TestVerifierRejectsCandidateIdentityChangeBeforeReview(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*WorkspaceSnapshot)
+	}{
+		{
+			name: "candidate commit",
+			mutate: func(snapshot *WorkspaceSnapshot) {
+				snapshot.CandidateSHA = "3333333333333333333333333333333333333333"
+			},
+		},
+		{
+			name: "candidate tree",
+			mutate: func(snapshot *WorkspaceSnapshot) {
+				snapshot.TreeDigest = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := testVerifier()
+			snapshots := 0
+			v.Source = snapshotFunc(func(context.Context) (WorkspaceSnapshot, error) {
+				snapshots++
+				snapshot := testSnapshot()
+				if snapshots > 1 {
+					tc.mutate(&snapshot)
+				}
+				return snapshot, nil
+			})
+			reviewCalled := false
+			v.Review = reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) {
+				reviewCalled = true
+				return ReviewResult{Summary: "must not run"}, nil
+			})
+			result, err := v.Verify(context.Background(), time.Second)
+			if err != nil || result.Passed || result.Reason != "check modified the source snapshot" || reviewCalled {
+				t.Fatalf("changed candidate identity was not rejected before review: %+v %v called=%t", result, err, reviewCalled)
+			}
+		})
 	}
 }
 func TestMissingEvidenceAndZeroChecksFailClosed(t *testing.T) {
@@ -549,7 +596,7 @@ func TestTaskIdentityEnvironment(t *testing.T) {
 	}
 }
 func testVerifier() Verifier {
-	return Verifier{RunID: "run_0123456789abcdef0123456789abcdef", Workspace: "/tmp/work", Task: "task", Base: "1111111111111111111111111111111111111111", PolicySHA: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Policy: manifest.PathPolicy{AllowedPaths: []string{"src/**"}, DeniedPaths: []string{"**/secret*"}}, Checks: []manifest.Check{{ID: "unit", Argv: []string{"test"}, TimeoutSeconds: 3, Required: true}}, Runner: runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) { return 0, false, nil }), Source: snapshotFunc(func(context.Context) (WorkspaceSnapshot, error) { return testSnapshot(), nil }), Review: reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) { return ReviewResult{Summary: "passed"}, nil })}
+	return Verifier{RunID: "run_0123456789abcdef0123456789abcdef", Workspace: "/tmp/work", Task: "task", TaskID: "github:owner/repo#7", TaskCriteria: []string{"must pass"}, Base: "1111111111111111111111111111111111111111", PolicySHA: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Policy: manifest.PathPolicy{AllowedPaths: []string{"src/**"}, DeniedPaths: []string{"**/secret*"}}, Checks: []manifest.Check{{ID: "unit", Argv: []string{"test"}, TimeoutSeconds: 3, Required: true}}, Runner: runnerFunc(func(context.Context, []string, time.Duration) (int, bool, error) { return 0, false, nil }), Source: snapshotFunc(func(context.Context) (WorkspaceSnapshot, error) { return testSnapshot(), nil }), Review: reviewerFunc(func(context.Context, ReviewInput) (ReviewResult, error) { return ReviewResult{Summary: "passed"}, nil })}
 }
 
 func testSnapshot() WorkspaceSnapshot {

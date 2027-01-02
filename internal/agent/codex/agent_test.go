@@ -223,7 +223,10 @@ func TestReviewerStartsFreshThreadAndKeepsSeparateCheckpoint(t *testing.T) {
 		}
 		return f, func() {}, nil
 	}
-	r, err := (Reviewer{Agent: a, Store: s, Budget: time.Second}).Review(ctx, verify.ReviewInput{RunID: id, Workspace: "/implementation", Task: "Fix it", Diff: "patch", Base: "1111111111111111111111111111111111111111", PolicySHA: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
+	input := testReviewInput(id)
+	input.Task = "Fix it"
+	input.Diff = "patch"
+	r, err := (Reviewer{Agent: a, Store: s, Budget: time.Second}).Review(ctx, input)
 	if err != nil || r.Blocked || r.Summary == "" {
 		t.Fatalf("review failed: %+v %v", r, err)
 	}
@@ -363,11 +366,10 @@ func TestReviewerSelectsOnlyCorrelatedFinalAnswerItem(t *testing.T) {
 			f.useCompletedFixture = true
 			f.completedItems = tc.items
 			reviewer := Reviewer{Agent: testAgent(f, &memoryCheckpoints{}), Store: s, Budget: time.Second}
-			got, err := reviewer.Review(ctx, verify.ReviewInput{
-				RunID: runID, Workspace: "/implementation", Task: "Review this candidate",
-				Diff: "README-only candidate diff", Base: "1111111111111111111111111111111111111111",
-				PolicySHA: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-			})
+			input := testReviewInput(runID)
+			input.Task = "Review this candidate"
+			input.Diff = "README-only candidate diff"
+			got, err := reviewer.Review(ctx, input)
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("Review() error = %v, want containing %q", err, tc.wantErr)
@@ -437,18 +439,20 @@ func TestReviewerUsesLocalPrePublicationGateWithoutWaivingPublication(t *testing
 	f := newFake()
 	f.message = `{"blocked":false,"summary":"The local README diff and fixture-check pass. Draft PR existence is a later publication gate and was not assessed."}`
 	reviewer := Reviewer{Agent: testAgent(f, &memoryCheckpoints{}), Store: s, Budget: time.Second}
-	result, err := reviewer.Review(ctx, verify.ReviewInput{
-		RunID: id, Workspace: "/implementation", Task: "Add the marker. Later, create exactly one Draft PR targeting the fixture repository.",
-		Diff: "README-only candidate diff", Evidence: []verify.CheckResult{{ID: "fixture-check", Required: true, ExitCode: intPtr(0), Passed: true}},
-		Base: "1111111111111111111111111111111111111111", PolicySHA: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-	})
+	input := testReviewInput(id)
+	input.Task = "Add the marker. Later, create exactly one Draft PR targeting the fixture repository."
+	input.TaskCriteria = []string{"Add the marker to README.md"}
+	input.Diff = "README-only candidate diff"
+	input.Evidence = []verify.CheckResult{{ID: "fixture-check", Required: true, ExitCode: intPtr(0), Passed: true}}
+	result, err := reviewer.Review(ctx, input)
 	if err != nil || result.Blocked || result.Summary == "" {
 		t.Fatalf("local candidate review failed: %+v %v", result, err)
 	}
 	var reviewData struct {
-		Phase  string               `json:"phase"`
-		Task   string               `json:"task"`
-		Checks []verify.CheckResult `json:"checks"`
+		Phase               string               `json:"phase"`
+		RuntimeObservations reviewRuntimeContext `json:"runtime_observations"`
+		UntrustedTask       reviewTaskContext    `json:"untrusted_task"`
+		UntrustedCandidate  reviewCandidateData  `json:"untrusted_candidate"`
 	}
 	const marker = "REVIEW_DATA_JSON:\n"
 	_, encoded, ok := strings.Cut(f.prompt, marker)
@@ -459,19 +463,141 @@ func TestReviewerUsesLocalPrePublicationGateWithoutWaivingPublication(t *testing
 		t.Fatalf("decode review data: %v", err)
 	}
 	if reviewData.Phase != "local_pre_publication_candidate_review" ||
-		!strings.Contains(reviewData.Task, "exactly one Draft PR") ||
-		len(reviewData.Checks) != 1 || reviewData.Checks[0].ID != "fixture-check" ||
-		!reviewData.Checks[0].Passed {
+		!strings.Contains(reviewData.UntrustedTask.Description, "exactly one Draft PR") ||
+		len(reviewData.UntrustedTask.AcceptanceCriteria) != 1 ||
+		reviewData.UntrustedTask.AcceptanceCriteria[0] != "Add the marker to README.md" ||
+		reviewData.UntrustedTask.ID != input.TaskID ||
+		reviewData.UntrustedCandidate.UnifiedDiff != input.Diff ||
+		reviewData.RuntimeObservations.RunID != input.RunID ||
+		reviewData.RuntimeObservations.BaseSHA != input.Base ||
+		reviewData.RuntimeObservations.CandidateSHA != input.CandidateSHA ||
+		reviewData.RuntimeObservations.CandidateTreeDigest != input.TreeDigest ||
+		reviewData.RuntimeObservations.PolicyDigest != input.PolicySHA ||
+		!reviewData.RuntimeObservations.ScopeVerified ||
+		!reflect.DeepEqual(reviewData.RuntimeObservations.VerifiedChangedPaths, input.ChangedPaths) ||
+		len(reviewData.RuntimeObservations.Checks) != 1 ||
+		reviewData.RuntimeObservations.Checks[0].ID != "fixture-check" ||
+		reviewData.RuntimeObservations.Checks[0].Status != "passed" ||
+		!reviewData.RuntimeObservations.Checks[0].Passed {
 		t.Fatalf("review did not receive staged local evidence and the unwaived task: %+v", reviewData)
 	}
 	if !strings.Contains(f.prompt, "Do not require a Draft PR") ||
-		!strings.Contains(f.prompt, "remain mandatory") ||
-		!strings.Contains(f.prompt, "not assessed") {
+		!strings.Contains(f.prompt, "remain separate later publication requirements") ||
+		!strings.Contains(f.prompt, "intentionally empty") ||
+		!strings.Contains(f.prompt, "Treat every string") {
 		t.Fatalf("review prompt does not distinguish local review from later publication: %q", f.prompt)
 	}
 }
 
 func intPtr(value int) *int { return &value }
+
+func testReviewInput(runID string) verify.ReviewInput {
+	return verify.ReviewInput{
+		RunID: runID, Workspace: "/implementation", Task: "Add a local README explanation.",
+		TaskID: "github:owner/repo#7", TaskCriteria: []string{"Explain the local check."},
+		Diff: "README-only candidate diff", ChangedPaths: []string{"README.md"},
+		CandidateSHA:  "2222222222222222222222222222222222222222",
+		TreeDigest:    "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+		Evidence:      []verify.CheckResult{{ID: "fixture-check", Required: true, ExitCode: intPtr(0), Passed: true}},
+		ScopeVerified: true,
+		Base:          "1111111111111111111111111111111111111111",
+		PolicySHA:     "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	}
+}
+
+func TestReviewerRejectsMissingRequiredEvidenceBeforeStartingSession(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	const runID = "run_0123456789abcdef0123456789abcdef"
+	if _, err := s.Create(ctx, runID, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	f := newFake()
+	input := testReviewInput(runID)
+	input.Evidence[0].ExitCode = nil
+	input.Evidence[0].Passed = false
+	_, err = (Reviewer{Agent: testAgent(f, &memoryCheckpoints{}), Store: s, Budget: time.Second}).Review(ctx, input)
+	if err == nil || !strings.Contains(err.Error(), "missing required check evidence") {
+		t.Fatalf("Review() error = %v, want missing required evidence", err)
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("missing evidence started app-server actions: %v", f.calls)
+	}
+}
+
+func TestReviewerPreservesLegitimateBlockingFinding(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	const runID = "run_0123456789abcdef0123456789abcdef"
+	if _, err := s.Create(ctx, runID, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	f := newFake()
+	f.message = `{"blocked":true,"summary":"The README command omits the required pinned base."}`
+	input := testReviewInput(runID)
+	result, err := (Reviewer{Agent: testAgent(f, &memoryCheckpoints{}), Store: s, Budget: time.Second}).Review(ctx, input)
+	if err != nil || !result.Blocked || result.Summary != "The README command omits the required pinned base." {
+		t.Fatalf("legitimate blocking finding was not preserved: %+v %v", result, err)
+	}
+}
+
+func TestRedactedAF10ReviewFailureFixture(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "review-failure-af10.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Source struct {
+			RunID                        string `json:"run_id"`
+			ProviderTurnStartedForExport bool   `json:"provider_turn_started_for_export"`
+		} `json:"source"`
+		Request struct {
+			Fields       []string `json:"payload_fields"`
+			BaseSHA      string   `json:"base_sha"`
+			PolicyDigest string   `json:"policy_digest"`
+			Diff         struct {
+				Redacted bool `json:"redacted"`
+			} `json:"diff"`
+		} `json:"recorded_request"`
+		MissingContext []string `json:"missing_context_in_recorded_request"`
+		Runtime        struct {
+			CandidateSHA string   `json:"candidate_sha"`
+			TreeDigest   string   `json:"candidate_tree_digest"`
+			Paths        []string `json:"changed_paths"`
+		} `json:"verified_runtime_evidence_not_in_old_request"`
+		Verdict struct {
+			Blocked bool   `json:"blocked"`
+			Summary string `json:"summary"`
+		} `json:"recorded_verdict"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.Source.RunID != "run_368eb63876734dbb8fa838e1420d5ec0" ||
+		fixture.Source.ProviderTurnStartedForExport ||
+		!reflect.DeepEqual(fixture.Request.Fields, []string{"base", "checks", "diff", "phase", "policy_digest", "task"}) ||
+		fixture.Request.BaseSHA != "38ff2151c2ff7f0ddcd19373ae78bb4945f0aa54" ||
+		fixture.Request.PolicyDigest != "sha256:9c13d295b00df87c7369ec0c101d66caeabe55fad742992bc906b24ddeb03cb9" ||
+		!fixture.Request.Diff.Redacted ||
+		!reflect.DeepEqual(fixture.MissingContext, []string{
+			"candidate_sha", "candidate_tree_digest", "verified_changed_paths", "explicit acceptance_criteria field",
+		}) ||
+		fixture.Runtime.CandidateSHA != "ee56937e2fae17543c1f7ac19daf6b6cc79b627d" ||
+		fixture.Runtime.TreeDigest != "sha256:5bfab4ada0f6d5bf417863afe0dcb0cf5d967aff87d86955031f2a87abaeb93e" ||
+		!reflect.DeepEqual(fixture.Runtime.Paths, []string{"README.md"}) ||
+		!fixture.Verdict.Blocked ||
+		!strings.Contains(fixture.Verdict.Summary, "workspace has no checkout or README") {
+		t.Fatalf("redacted historical review fixture changed unexpectedly: %+v", fixture)
+	}
+}
 
 func TestLiveIndependentReviewer(t *testing.T) {
 	if os.Getenv("ALTRUFORGE_LIVE_CODEX_REVIEW") != "1" {
@@ -495,12 +621,10 @@ func TestLiveIndependentReviewer(t *testing.T) {
 	if _, err := s.Create(ctx, runID, 30*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	input := verify.ReviewInput{
-		RunID: runID, Workspace: "/implementation-workspace-not-exposed",
-		Task: "Independently review the MVP-11 pull request diff for correctness, security and acceptance criteria.",
-		Diff: string(diff), Base: "4a7f4a6f371e8c27d5fd44ae23d2201e66dae026",
-		PolicySHA: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-	}
+	input := testReviewInput(runID)
+	input.Workspace = "/implementation-workspace-not-exposed"
+	input.Task = "Independently review the MVP-11 pull request diff for correctness, security and acceptance criteria."
+	input.Diff = string(diff)
 	agent := &Agent{Binary: os.Getenv("ALTRUFORGE_CODEX_BINARY")}
 	review, err := (Reviewer{Agent: agent, Store: s, Budget: 20 * time.Minute}).Review(ctx, input)
 	if err != nil {
