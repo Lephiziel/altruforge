@@ -1,13 +1,16 @@
 package coordinator
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -111,7 +114,7 @@ func processIssueComment(ctx context.Context, eventPath, repo, projectDir, baseS
 		command = fields[1]
 	}
 	if !adminCommand && command != "release" && currentIssue.State != "open" {
-		return errors.New("only open issues can be claimed, renewed, or published")
+		return errors.New("only open issues can be claimed, renewed, recovered, or published")
 	}
 	if len(fields) > 0 && fields[0] == "/altruforge" && len(fields) > 1 && fields[1] == "revoke" {
 		if len(fields) != 3 {
@@ -175,6 +178,71 @@ func processIssueComment(ctx context.Context, eventPath, repo, projectDir, baseS
 		}
 		return backend.replyOnce(ctx, event.Issue.Number, requestID, message)
 	}
+	if command == "recover" {
+		request, parseErr := parseComment(event.Comment.Body, event.Comment.ID, event.Issue.Number, repo, actor)
+		if parseErr != nil {
+			return fmt.Errorf("invalid publication recovery request: %w", parseErr)
+		}
+		if currentIssue.State != "open" {
+			return errors.New("publication recovery requires the original issue to remain open")
+		}
+		if !policy.CanStartContribution() {
+			return errors.New("project contributions are disabled")
+		}
+		if request.TaskFingerprint != TaskFingerprint(currentIssue.Title, currentIssue.Body) {
+			return errors.New("task title or body changed since the verified candidate was selected")
+		}
+		oldPolicy, loadErr := loadPolicyAt(ctx, projectDir, request.BaseSHA)
+		if loadErr != nil {
+			return fmt.Errorf("cannot revalidate the candidate's pinned policy: %w", loadErr)
+		}
+		if oldPolicy.PolicyDigest != strings.TrimPrefix(request.Policy, "sha256:") ||
+			!reflect.DeepEqual(oldPolicy.Manifest, policy.Manifest) ||
+			!reflect.DeepEqual(oldPolicy.Instructions, policy.Instructions) ||
+			oldPolicy.Manifest.Project.DefaultBranch != policy.Manifest.Project.DefaultBranch ||
+			request.BaseRef != policy.Manifest.Project.DefaultBranch {
+			return errors.New("current project policy differs from the verified candidate's pinned policy")
+		}
+		if err = requireAncestor(ctx, projectDir, request.BaseSHA, baseSHA); err != nil {
+			return fmt.Errorf("candidate base is not an ancestor of the current project base: %w", err)
+		}
+		state, _, _, err := backend.Read(ctx)
+		if err != nil {
+			return err
+		}
+		if record, exists := state.Requests[request.RequestID]; exists {
+			if record.Request == nil || *record.Request != request || record.Result.Lease == nil {
+				return errors.New("saved publication recovery request conflicts with this repeated command")
+			}
+			engine := Engine{Backend: backend, Limits: Limits{MaxActiveLeases: policy.Manifest.Tasks.MaxActiveLeases, MaxOpenPullRequests: policy.Manifest.Tasks.MaxOpenPullRequests}}
+			result, replayErr := engine.Do(ctx, request)
+			if replayErr != nil {
+				return replayErr
+			}
+			if result.Lease == nil || result.Lease.LeaseID != record.Result.Lease.LeaseID {
+				return errors.New("saved publication recovery result is no longer authoritative")
+			}
+			return backend.replyOnce(ctx, event.Issue.Number, request.RequestID, formatResult(request, result))
+		}
+		reservation, ok := state.Reservations[request.TaskID]
+		if !ok || reservation.LeaseID != request.LeaseID || reservation.Generation != request.Generation ||
+			reservation.RunID != request.RunID || reservation.Holder.GitHubUserID != actor.GitHubUserID {
+			return errors.New("no matching expired reservation remains for this run and actor")
+		}
+		prNumber, _, err := backend.openPullRequestForRun(ctx, request.RunID, request.TaskID, request.BaseSHA, request.BaseRef)
+		if err != nil {
+			return fmt.Errorf("cannot establish publication absence: %w", err)
+		}
+		if prNumber > 0 {
+			return errors.New("matching open pull request already exists; publication recovery is not available")
+		}
+		engine := Engine{Backend: backend, Limits: Limits{MaxActiveLeases: policy.Manifest.Tasks.MaxActiveLeases, MaxOpenPullRequests: policy.Manifest.Tasks.MaxOpenPullRequests}}
+		result, err := engine.Do(ctx, request)
+		if err != nil {
+			return err
+		}
+		return backend.replyOnce(ctx, event.Issue.Number, request.RequestID, formatResult(request, result))
+	}
 	request, err := parseComment(event.Comment.Body, event.Comment.ID, event.Issue.Number, repo, actor)
 	if err != nil {
 		return fmt.Errorf("invalid lease request: %w", err)
@@ -236,6 +304,39 @@ func processIssueComment(ctx context.Context, eventPath, repo, projectDir, baseS
 	}
 	body := formatResult(request, result)
 	return backend.replyOnce(ctx, event.Issue.Number, "comment-"+strconv.FormatInt(event.Comment.ID, 10), body)
+}
+
+func loadPolicyAt(ctx context.Context, repoRoot, base string) (*manifest.Effective, error) {
+	if !shaPattern.MatchString(base) {
+		return nil, errors.New("candidate base must be a full commit ID")
+	}
+	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects", "-C", repoRoot, "show", base+":.altruforge/project.yaml")
+	cmd.Env = coordinatorGitEnv()
+	raw, err := cmd.Output()
+	if err != nil {
+		return nil, errors.New("candidate-base manifest object is unavailable")
+	}
+	return manifest.Load(bytes.NewReader(raw), repoRoot, base, manifest.ContributorLimits{})
+}
+
+func requireAncestor(ctx context.Context, repoRoot, ancestor, descendant string) error {
+	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects", "-C", repoRoot, "merge-base", "--is-ancestor", ancestor, descendant)
+	cmd.Env = coordinatorGitEnv()
+	if err := cmd.Run(); err != nil {
+		return errors.New("Git cannot prove the original candidate base is an ancestor")
+	}
+	return nil
+}
+
+func coordinatorGitEnv() []string {
+	env := []string{"GIT_NO_LAZY_FETCH=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
+	for _, entry := range os.Environ() {
+		if strings.HasPrefix(entry, "GIT_") || strings.HasPrefix(entry, "HOME=") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	return env
 }
 
 func matchesPublishReplay(saved, submitted Request) bool {
@@ -438,6 +539,23 @@ func parseComment(body string, commentID int64, issue int, repo string, actor Ho
 		}
 		r.PullRequestNumber = number
 		r.ResultCommit = strings.ToLower(fields[5])
+	case "recover":
+		if len(fields) != 12 || !leaseIDPattern.MatchString(fields[2]) ||
+			!runIDPattern.MatchString(fields[4]) || !shaPattern.MatchString(fields[5]) ||
+			!validBaseRef(fields[6]) || !digestPattern.MatchString(fields[7]) ||
+			!shaPattern.MatchString(fields[8]) || !digestPattern.MatchString(fields[9]) ||
+			!digestHexPattern.MatchString(fields[10]) || !digestHexPattern.MatchString(fields[11]) {
+			return Request{}, errors.New("usage: /altruforge recover <expired-lease-id> <generation> <run-id> <base-sha> <base-ref> <policy-digest> <result-sha> <tree-digest> <task-fingerprint> <request-token>")
+		}
+		generation, err := strconv.ParseUint(fields[3], 10, 64)
+		if err != nil || generation == 0 {
+			return Request{}, errors.New("generation must be a positive integer")
+		}
+		r.RequestID = "recovery-" + fields[11]
+		r.LeaseID, r.Generation, r.RunID = fields[2], generation, fields[4]
+		r.BaseSHA, r.BaseRef, r.Policy, r.ResultCommit = fields[5], fields[6], fields[7], fields[8]
+		r.ResultTreeDigest, r.TaskFingerprint = fields[9], fields[10]
+		r.DurationSeconds = PublicationRecoveryLeaseSeconds
 	default:
 		return Request{}, errors.New("unknown command")
 	}
@@ -459,7 +577,11 @@ func parseComment(body string, commentID int64, issue int, repo string, actor Ho
 func formatResult(r Request, result Result) string {
 	if result.Lease != nil {
 		l := result.Lease
-		return fmt.Sprintf("Task lease %s: **%s**, generation %d, expires %s (UTC). Base `%s`; policy `%s`. Based on authoritative state commit `%s`.", l.LeaseID, r.Action, l.Generation, l.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z"), l.BaseSHA, l.PolicyDigest, l.StateCommit)
+		message := fmt.Sprintf("Task lease %s: **%s**, generation %d, expires %s (UTC). Base `%s`; policy `%s`. Based on authoritative state commit `%s`.", l.LeaseID, r.Action, l.Generation, l.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z"), l.BaseSHA, l.PolicyDigest, l.StateCommit)
+		if l.Recovery != nil {
+			message += fmt.Sprintf(" Recovered publication authority for run `%s`, result `%s`, tree `%s`; prior lease `%s` generation %d is fenced.", l.RunID, l.Recovery.ResultCommit, l.Recovery.ResultTreeDigest, l.Recovery.PreviousLeaseID, l.Recovery.PreviousGeneration)
+		}
+		return message
 	}
 	if r.Action == "publish" && result.PullRequestNumber > 0 {
 		repository := strings.TrimPrefix(strings.SplitN(r.TaskID, "#", 2)[0], "github:")

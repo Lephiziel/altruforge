@@ -158,6 +158,142 @@ func (a GitHubAuthority) Authorize(ctx context.Context, e Evidence) error {
 	return nil
 }
 
+// RecoverPublication requests a new coordinator generation for the same
+// immutable verified result. requestToken is durably persisted by the caller
+// before this method may create an issue comment.
+func (a GitHubAuthority) RecoverPublication(ctx context.Context, e Evidence, taskFingerprint, requestToken string) (coordinator.Lease, error) {
+	if err := validate(e); err != nil {
+		return coordinator.Lease{}, err
+	}
+	if !snapshotHash.MatchString(taskFingerprint) || !snapshotHash.MatchString(requestToken) {
+		return coordinator.Lease{}, errors.New("publication recovery request identity is invalid")
+	}
+	if err := a.verifyActor(ctx, e); err != nil {
+		return coordinator.Lease{}, err
+	}
+	if err := a.verifyTarget(ctx, e); err != nil {
+		return coordinator.Lease{}, err
+	}
+	request := coordinator.Request{
+		RequestID: "recovery-" + requestToken, Action: "recover", TaskID: e.TaskID, RunID: e.RunID,
+		Holder:  coordinator.Holder{GitHubLogin: e.ActorLogin, GitHubUserID: e.ActorID},
+		BaseSHA: e.BaseSHA, BaseRef: e.BaseRef, Policy: e.PolicyDigest,
+		LeaseID: e.LeaseID, Generation: e.Generation,
+		DurationSeconds: coordinator.PublicationRecoveryLeaseSeconds,
+		ResultCommit:    e.ResultSHA, ResultTreeDigest: e.ResultTreeDigest, TaskFingerprint: taskFingerprint,
+	}
+	state, now, err := a.readState(ctx, e.Repository)
+	if err != nil {
+		return coordinator.Lease{}, err
+	}
+	if state.Revoked[e.ActorID] {
+		return coordinator.Lease{}, errors.New("GitHub contributor is revoked by the coordinator")
+	}
+	if record, exists := state.Requests[request.RequestID]; exists {
+		if record.Request == nil || *record.Request != request || record.Result.Lease == nil {
+			return coordinator.Lease{}, errors.New("coordinator recovery idempotency record conflicts with the saved request")
+		}
+		return validateRecoveryGrant(state, now, e, taskFingerprint, record.Result.Lease)
+	}
+	old, ok := state.Reservations[e.TaskID]
+	if !ok || !leaseMatches(old, e) || old.RunID != e.RunID || old.ExpiresAt.After(now) ||
+		state.Generation[e.TaskID] != e.Generation {
+		return coordinator.Lease{}, errors.New("expired reservation is absent, live, revoked, or superseded")
+	}
+	active, ok := state.Leases[e.TaskID]
+	if !ok || !sameCoordinatorLease(active, old) {
+		return coordinator.Lease{}, errors.New("expired reservation has no matching lease record")
+	}
+	for _, published := range state.Published {
+		if published.TaskID == e.TaskID || published.RunID == e.RunID {
+			return coordinator.Lease{}, errors.New("publication recovery is blocked by an existing coordinator publication")
+		}
+	}
+	issue, err := taskIssue(e.TaskID)
+	if err != nil {
+		return coordinator.Lease{}, err
+	}
+	command := fmt.Sprintf("/altruforge recover %s %d %s %s %s %s %s %s %s %s",
+		e.LeaseID, e.Generation, e.RunID, e.BaseSHA, e.BaseRef, e.PolicyDigest,
+		e.ResultSHA, e.ResultTreeDigest, taskFingerprint, requestToken)
+	_, err = a.findOrCreateCommand(ctx, e.Repository, issue, e.ActorLogin, command)
+	if err != nil {
+		return coordinator.Lease{}, fmt.Errorf("request fresh publication authority: %w", err)
+	}
+	timeout := a.WaitTimeout
+	if timeout <= 0 {
+		timeout = 90 * time.Second
+	}
+	interval := a.PollInterval
+	if interval <= 0 {
+		interval = 2 * time.Second
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		current, currentTime, readErr := a.readState(waitCtx, e.Repository)
+		if readErr == nil {
+			if current.Revoked[e.ActorID] {
+				return coordinator.Lease{}, errors.New("GitHub contributor was revoked during publication recovery")
+			}
+			if record, exists := current.Requests[request.RequestID]; exists {
+				if record.Request == nil || *record.Request != request || record.Result.Lease == nil {
+					return coordinator.Lease{}, errors.New("coordinator recovery idempotency record conflicts with the saved request")
+				}
+				return validateRecoveryGrant(current, currentTime, e, taskFingerprint, record.Result.Lease)
+			}
+		}
+		select {
+		case <-waitCtx.Done():
+			return coordinator.Lease{}, errors.New("publication authority recovery is pending or unavailable; retry the same saved request token")
+		case <-ticker.C:
+		}
+	}
+}
+
+func validateRecoveryGrant(state coordinator.State, now time.Time, e Evidence, taskFingerprint string, granted *coordinator.Lease) (coordinator.Lease, error) {
+	if granted == nil {
+		return coordinator.Lease{}, errors.New("coordinator recovery request has no grant result")
+	}
+	active, activeOK := state.Leases[e.TaskID]
+	reservation, reservationOK := state.Reservations[e.TaskID]
+	binding := granted.Recovery
+	if !activeOK || !reservationOK || !sameCoordinatorLease(active, *granted) ||
+		!sameCoordinatorLease(reservation, *granted) ||
+		state.Generation[e.TaskID] != granted.Generation ||
+		!granted.ExpiresAt.After(now) || granted.Generation != e.Generation+1 ||
+		granted.RunID != e.RunID || granted.Holder.GitHubUserID != e.ActorID ||
+		granted.BaseSHA != e.BaseSHA || granted.BaseRef != e.BaseRef ||
+		granted.PolicyDigest != e.PolicyDigest || binding == nil ||
+		binding.PreviousLeaseID != e.LeaseID || binding.PreviousGeneration != e.Generation ||
+		binding.ResultCommit != e.ResultSHA || binding.ResultTreeDigest != e.ResultTreeDigest ||
+		binding.TaskFingerprint != taskFingerprint {
+		return coordinator.Lease{}, errors.New("coordinator recovery grant is stale or does not bind the exact candidate")
+	}
+	for _, published := range state.Published {
+		if published.TaskID == e.TaskID || published.RunID == e.RunID {
+			return coordinator.Lease{}, errors.New("publication appeared while authority recovery was pending")
+		}
+	}
+	return *granted, nil
+}
+
+func sameCoordinatorLease(a, b coordinator.Lease) bool {
+	if a.SchemaVersion != b.SchemaVersion || a.LeaseID != b.LeaseID || a.TaskID != b.TaskID ||
+		a.RunID != b.RunID || a.Holder != b.Holder || a.Generation != b.Generation ||
+		!a.IssuedAt.Equal(b.IssuedAt) || !a.ExpiresAt.Equal(b.ExpiresAt) ||
+		a.BaseSHA != b.BaseSHA || a.BaseRef != b.BaseRef ||
+		a.PolicyDigest != b.PolicyDigest || a.StateCommit != b.StateCommit {
+		return false
+	}
+	if a.Recovery == nil || b.Recovery == nil {
+		return a.Recovery == nil && b.Recovery == nil
+	}
+	return *a.Recovery == *b.Recovery
+}
+
 func (a GitHubAuthority) RecordPublished(ctx context.Context, e Evidence, pr PullRequest) error {
 	if err := checkPR(pr, e); err != nil {
 		return err
@@ -208,6 +344,41 @@ func (a GitHubAuthority) verifyActor(ctx context.Context, e Evidence) error {
 	}
 	if err = decodeAPI(resp, &user); err != nil || user.ID != e.ActorID || !strings.EqualFold(user.Login, e.ActorLogin) {
 		return errors.New("active GitHub CLI account does not match the selected lease holder")
+	}
+	return nil
+}
+
+// BaseIsAncestor confirms that a historical candidate base remains in the
+// current default-branch history without rebasing or changing candidate data.
+func (a GitHubAuthority) BaseIsAncestor(ctx context.Context, repo, ancestor, head string) error {
+	if !repoPattern.MatchString(repo) || !shaPattern.MatchString(ancestor) || !shaPattern.MatchString(head) {
+		return errors.New("base ancestry query has invalid repository or commit identity")
+	}
+	if ancestor == head {
+		return nil
+	}
+	target := a.endpoint(repo, "/compare/"+url.PathEscape(ancestor+"..."+head))
+	resp, err := a.request(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return errors.New("cannot establish candidate-base ancestry")
+	}
+	var comparison struct {
+		Status     string `json:"status"`
+		BaseCommit struct {
+			SHA string `json:"sha"`
+		} `json:"base_commit"`
+		HeadCommit struct {
+			SHA string `json:"sha"`
+		} `json:"head_commit"`
+		MergeBaseCommit struct {
+			SHA string `json:"sha"`
+		} `json:"merge_base_commit"`
+	}
+	if err = decodeAPI(resp, &comparison); err != nil ||
+		comparison.BaseCommit.SHA != ancestor || comparison.HeadCommit.SHA != head ||
+		comparison.MergeBaseCommit.SHA != ancestor ||
+		(comparison.Status != "ahead" && comparison.Status != "identical") {
+		return errors.New("current project base does not descend from the immutable candidate base")
 	}
 	return nil
 }
@@ -281,10 +452,17 @@ func (a GitHubAuthority) verifyOwner(ctx context.Context, e Evidence) error {
 }
 
 func leaseMatches(l coordinator.Lease, e Evidence) bool {
-	return l.LeaseID == e.LeaseID && l.TaskID == e.TaskID && l.RunID == e.RunID &&
+	matches := l.LeaseID == e.LeaseID && l.TaskID == e.TaskID && l.RunID == e.RunID &&
 		l.Generation == e.Generation && l.Holder.GitHubUserID == e.ActorID &&
 		strings.EqualFold(l.Holder.GitHubLogin, e.ActorLogin) && l.BaseSHA == e.BaseSHA &&
 		l.BaseRef == e.BaseRef && l.PolicyDigest == e.PolicyDigest
+	if !matches {
+		return false
+	}
+	if l.Recovery != nil {
+		return l.Recovery.ResultCommit == e.ResultSHA && l.Recovery.ResultTreeDigest == e.ResultTreeDigest
+	}
+	return true
 }
 
 func matchingPublished(s coordinator.State, e Evidence) (coordinator.PullRequest, bool) {

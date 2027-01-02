@@ -37,6 +37,15 @@ func TestParseCommentIsNarrowAndActorBound(t *testing.T) {
 	if err != nil || publish.PullRequestNumber != 42 || publish.ResultCommit != strings.Repeat("a", 40) {
 		t.Fatalf("valid publish request rejected: %#v, %v", publish, err)
 	}
+	recovery, err := parseComment("/altruforge recover lease_"+strings.Repeat("b", 32)+" 3 run_0123456789abcdef0123456789abcdef "+
+		strings.Repeat("1", 40)+" main sha256:"+strings.Repeat("a", 64)+" "+strings.Repeat("2", 40)+
+		" sha256:"+strings.Repeat("c", 64)+" "+strings.Repeat("d", 64)+" "+strings.Repeat("e", 64),
+		79, 8, "Owner/Repo", actor)
+	if err != nil || recovery.Action != "recover" || recovery.Generation != 3 ||
+		recovery.RequestID != "recovery-"+strings.Repeat("e", 64) ||
+		recovery.DurationSeconds != PublicationRecoveryLeaseSeconds {
+		t.Fatalf("valid recovery request rejected or not bounded: %#v, %v", recovery, err)
+	}
 	for _, body := range []string{
 		"/altruforge claim run_0123456789abcdef0123456789abcdef\nrun command",
 		"/altruforge claim run_0123456789abcdef0123456789abcdef ; rm -rf /",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -137,6 +138,52 @@ func (e *Engine) apply(s *State, r Request, now time.Time, revision string) (Res
 		s.Leases[r.TaskID] = lease
 		s.Reservations[r.TaskID] = lease
 		return Result{Lease: &lease}, nil
+	case "recover":
+		previous, ok := s.Reservations[r.TaskID]
+		if !ok || previous.LeaseID != r.LeaseID || previous.Generation != r.Generation ||
+			s.Generation[r.TaskID] != r.Generation {
+			return Result{}, errors.New("publication recovery does not match the current expired reservation generation")
+		}
+		active, ok := s.Leases[r.TaskID]
+		if !ok || !sameLease(active, previous) {
+			return Result{}, errors.New("publication recovery found inconsistent active lease and reservation state")
+		}
+		if previous.ExpiresAt.After(now) {
+			return Result{}, errors.New("live lease authority cannot be recovered or replaced")
+		}
+		if previous.RunID != r.RunID || previous.Holder.GitHubUserID != r.Holder.GitHubUserID ||
+			!strings.EqualFold(previous.Holder.GitHubLogin, r.Holder.GitHubLogin) {
+			return Result{}, errors.New("publication recovery actor or run differs from the expired lease")
+		}
+		if previous.BaseSHA != r.BaseSHA || previous.BaseRef != r.BaseRef || previous.PolicyDigest != r.Policy {
+			return Result{}, errors.New("publication recovery base or policy differs from the expired lease")
+		}
+		for _, pr := range s.Published {
+			if pr.TaskID == r.TaskID || pr.RunID == r.RunID {
+				return Result{}, errors.New("publication recovery is blocked by an existing publication record")
+			}
+		}
+		if r.Generation == ^uint64(0) {
+			return Result{}, errors.New("lease generation exhausted")
+		}
+		generation := r.Generation + 1
+		binding := &RecoveryBinding{
+			PreviousLeaseID: previous.LeaseID, PreviousGeneration: previous.Generation,
+			ResultCommit: r.ResultCommit, ResultTreeDigest: r.ResultTreeDigest,
+			TaskFingerprint: r.TaskFingerprint,
+		}
+		lease := Lease{
+			SchemaVersion: SchemaVersion, LeaseID: leaseID(r.RequestID), TaskID: r.TaskID,
+			RunID: r.RunID, Holder: r.Holder, Generation: generation,
+			IssuedAt: now, ExpiresAt: now.Add(time.Duration(r.DurationSeconds) * time.Second),
+			BaseSHA: r.BaseSHA, BaseRef: r.BaseRef, PolicyDigest: r.Policy,
+			StateCommit: revision, Recovery: binding,
+		}
+		if lease.LeaseID == previous.LeaseID {
+			return Result{}, errors.New("publication recovery did not produce a fresh lease identity")
+		}
+		s.Generation[r.TaskID], s.Leases[r.TaskID], s.Reservations[r.TaskID] = generation, lease, lease
+		return Result{Lease: &lease}, nil
 	case "publish":
 		lease, ok := s.Leases[r.TaskID]
 		if _, closed := s.ClosedPullRequests[r.PullRequestNumber]; closed {
@@ -159,6 +206,9 @@ func (e *Engine) apply(s *State, r Request, now time.Time, revision string) (Res
 		}
 		if lease.BaseSHA != r.BaseSHA || lease.BaseRef != r.BaseRef || lease.PolicyDigest != r.Policy {
 			return Result{}, errors.New("publication metadata does not match the granted base and policy")
+		}
+		if lease.Recovery != nil && lease.Recovery.ResultCommit != r.ResultCommit {
+			return Result{}, errors.New("publication result does not match the recovered immutable candidate")
 		}
 		reservation, ok := s.Reservations[r.TaskID]
 		if !ok || reservation.LeaseID != lease.LeaseID {

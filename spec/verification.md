@@ -48,6 +48,20 @@ current ref points to the same immutable verified result SHA. A different head
 MUST be rejected without a write. This makes a crash after a successful branch
 push but before Draft PR creation recoverable for both owner and fork routes.
 
+An expired `awaiting_consent` result may obtain new publication authority only
+through the explicit coordinator recovery protocol. The client must recheck the
+stored candidate commit/tree, required check outcomes, independent-review
+verdict, actor, unchanged task, policy sources, and the complete local and
+upstream publication-effect state before asking for a fresh generation.
+Recovered authority is bound to the exact same result and retains its original
+base and policy digest. A policy-equivalent current-base advance is accepted
+only when the original base is an ancestor and all effective manifest and
+instruction values still match. No implementation or review is repeated.
+Recovery replaces the expired lease with a new generation and consent digest;
+it never renews the expired generation or accepts the prior digest. The
+separately bounded 600-second consent authority window does not change run
+execution accounting.
+
 For review-mode projects, verification ends at `awaiting_consent`. Before consent the CLI MUST display the exact diff from the immutable base to result, upstream repository and base ref, selected publication target (contributor fork or same-repository owner branch), effective limits, check results, warnings, and AI-assistance disclosure. The approval digest MUST bind the authenticated actor, task and lease generation, base, immutable result, policy, and target. Submission MUST revalidate the candidate and live authority; a changed base or policy, failed/missing independent review, stale lease, or digest mismatch MUST reject submission. Cancelling while waiting MUST NOT call the forge publisher.
 
 The review diff MUST come from the pinned base and result tree objects, not a mutable index or worktree. The Git invocation MUST disable replacement refs, external diff drivers, textconv, and lazy fetching (`GIT_NO_LAZY_FETCH=1`), and MUST isolate system/global and inherited `GIT_*` configuration so repository/user configuration cannot execute a host command or substitute reviewed content. A missing source object MUST fail review without invoking a configured promisor transport/helper.

@@ -42,4 +42,5 @@ jobs:
           check-jsonschema --schemafile spec/schemas/run-report.schema.json examples/run-report*.json
           check-jsonschema --schemafile spec/schemas/local-candidate.schema.json examples/local-candidate-report.json
           check-jsonschema --schemafile spec/schemas/event.schema.json examples/event.json
-          check-jsonschema --schemafile spec/schemas/task-lease.schema.json examples/task-lease.json
+          check-jsonschema --schemafile spec/schemas/task-lease.schema.json examples/task-lease.json examples/recovered-task-lease.json
+          check-jsonschema --schemafile spec/schemas/publication-recovery-result.schema.json examples/publication-recovery-result.json

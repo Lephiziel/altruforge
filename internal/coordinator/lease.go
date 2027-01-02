@@ -16,6 +16,7 @@ const SchemaVersion = "0.1"
 var (
 	taskIDPattern    = regexp.MustCompile(`^github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$`)
 	runIDPattern     = regexp.MustCompile(`^run_[0-9a-f]{32}$`)
+	leaseIDPattern   = regexp.MustCompile(`^lease_[0-9a-f]{32}$`)
 	shaPattern       = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 	digestPattern    = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	digestHexPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -29,18 +30,29 @@ type Holder struct {
 
 // Lease is a grant issued by the coordinator, never by a local client clock.
 type Lease struct {
-	SchemaVersion string    `json:"schema_version"`
-	LeaseID       string    `json:"lease_id"`
-	TaskID        string    `json:"task_id"`
-	RunID         string    `json:"run_id"`
-	Holder        Holder    `json:"holder"`
-	Generation    uint64    `json:"generation"`
-	IssuedAt      time.Time `json:"issued_at"`
-	ExpiresAt     time.Time `json:"expires_at"`
-	BaseSHA       string    `json:"base_sha"`
-	BaseRef       string    `json:"base_ref"`
-	PolicyDigest  string    `json:"policy_digest"`
-	StateCommit   string    `json:"state_commit"`
+	SchemaVersion string           `json:"schema_version"`
+	LeaseID       string           `json:"lease_id"`
+	TaskID        string           `json:"task_id"`
+	RunID         string           `json:"run_id"`
+	Holder        Holder           `json:"holder"`
+	Generation    uint64           `json:"generation"`
+	IssuedAt      time.Time        `json:"issued_at"`
+	ExpiresAt     time.Time        `json:"expires_at"`
+	BaseSHA       string           `json:"base_sha"`
+	BaseRef       string           `json:"base_ref"`
+	PolicyDigest  string           `json:"policy_digest"`
+	StateCommit   string           `json:"state_commit"`
+	Recovery      *RecoveryBinding `json:"recovery,omitempty"`
+}
+
+// RecoveryBinding restricts a fresh generation to publication of one already
+// verified result. It never authorizes selection, implementation, or review.
+type RecoveryBinding struct {
+	PreviousLeaseID    string `json:"previous_lease_id"`
+	PreviousGeneration uint64 `json:"previous_generation"`
+	ResultCommit       string `json:"result_commit"`
+	ResultTreeDigest   string `json:"result_tree_digest"`
+	TaskFingerprint    string `json:"task_fingerprint"`
 }
 
 // Request carries identity supplied by the trusted event handler. RequestID must
@@ -59,7 +71,13 @@ type Request struct {
 	DurationSeconds   int64  `json:"duration_seconds,omitempty"`
 	PullRequestNumber int    `json:"pull_request_number,omitempty"`
 	ResultCommit      string `json:"result_commit,omitempty"`
+	ResultTreeDigest  string `json:"result_tree_digest,omitempty"`
+	TaskFingerprint   string `json:"task_fingerprint,omitempty"`
 }
+
+// PublicationRecoveryLeaseSeconds bounds renewed authority for human review.
+// It is deliberately separate from, and never changes, the run execution limit.
+const PublicationRecoveryLeaseSeconds int64 = 600
 
 type Limits struct {
 	MaxActiveLeases     int `json:"max_active_leases"`
@@ -119,13 +137,18 @@ func emptyState() State {
 func EmptyState() State { return emptyState() }
 
 func fingerprint(r Request) string {
-	b := []byte(r.RequestID + "\x00" + r.Action + "\x00" + r.TaskID + "\x00" + r.RunID + "\x00" + r.Holder.GitHubLogin + "\x00" + fmt.Sprint(r.Holder.GitHubUserID) + "\x00" + r.BaseSHA + "\x00" + r.BaseRef + "\x00" + r.Policy + "\x00" + r.LeaseID + "\x00" + fmt.Sprint(r.Generation) + "\x00" + fmt.Sprint(r.DurationSeconds) + "\x00" + fmt.Sprint(r.PullRequestNumber) + "\x00" + r.ResultCommit)
+	b := []byte(r.RequestID + "\x00" + r.Action + "\x00" + r.TaskID + "\x00" + r.RunID + "\x00" + r.Holder.GitHubLogin + "\x00" + fmt.Sprint(r.Holder.GitHubUserID) + "\x00" + r.BaseSHA + "\x00" + r.BaseRef + "\x00" + r.Policy + "\x00" + r.LeaseID + "\x00" + fmt.Sprint(r.Generation) + "\x00" + fmt.Sprint(r.DurationSeconds) + "\x00" + fmt.Sprint(r.PullRequestNumber) + "\x00" + r.ResultCommit + "\x00" + r.ResultTreeDigest + "\x00" + r.TaskFingerprint)
 	return fingerprintValue(string(b))
 }
 
 func fingerprintValue(value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:])
+}
+
+// TaskFingerprint binds recovery to the exact selected issue title and body.
+func TaskFingerprint(title, body string) string {
+	return fingerprintValue(title + "\x00" + body)
 }
 
 func (s State) validate() error {
@@ -140,8 +163,11 @@ func (s State) validate() error {
 		if !taskIDPattern.MatchString(task) || lease.TaskID != task || lease.SchemaVersion != SchemaVersion || lease.LeaseID == "" || !runIDPattern.MatchString(lease.RunID) || lease.Generation == 0 || s.Generation[task] < lease.Generation || lease.Holder.GitHubUserID < 1 || lease.Holder.GitHubLogin == "" || !shaPattern.MatchString(lease.BaseSHA) || !validBaseRef(lease.BaseRef) || !digestPattern.MatchString(lease.PolicyDigest) || !shaPattern.MatchString(lease.StateCommit) || duration < time.Minute || duration > 24*time.Hour {
 			return fmt.Errorf("invalid active lease state for %q", task)
 		}
+		if err := validateRecoveryLease(lease); err != nil {
+			return fmt.Errorf("invalid active lease state for %q: %w", task, err)
+		}
 		reservation, ok := s.Reservations[task]
-		if !ok || reservation != lease {
+		if !ok || !sameLease(reservation, lease) {
 			return fmt.Errorf("active lease %q has no matching capacity reservation", task)
 		}
 	}
@@ -150,7 +176,10 @@ func (s State) validate() error {
 		if !taskIDPattern.MatchString(task) || lease.TaskID != task || lease.SchemaVersion != SchemaVersion || lease.LeaseID == "" || !runIDPattern.MatchString(lease.RunID) || lease.Generation == 0 || s.Generation[task] < lease.Generation || lease.Holder.GitHubUserID < 1 || lease.Holder.GitHubLogin == "" || !shaPattern.MatchString(lease.BaseSHA) || !validBaseRef(lease.BaseRef) || !digestPattern.MatchString(lease.PolicyDigest) || !shaPattern.MatchString(lease.StateCommit) || duration < time.Minute || duration > 24*time.Hour {
 			return fmt.Errorf("invalid capacity reservation for %q", task)
 		}
-		if active, ok := s.Leases[task]; !ok || active != lease {
+		if err := validateRecoveryLease(lease); err != nil {
+			return fmt.Errorf("invalid capacity reservation for %q: %w", task, err)
+		}
+		if active, ok := s.Leases[task]; !ok || !sameLease(active, lease) {
 			return fmt.Errorf("capacity reservation %q has no matching active lease record", task)
 		}
 	}
@@ -187,12 +216,42 @@ func (s State) validate() error {
 			if !taskIDPattern.MatchString(lease.TaskID) || lease.SchemaVersion != SchemaVersion || lease.LeaseID == "" || !runIDPattern.MatchString(lease.RunID) || lease.Generation == 0 || s.Generation[lease.TaskID] < lease.Generation || lease.Holder.GitHubUserID < 1 || lease.Holder.GitHubLogin == "" || !shaPattern.MatchString(lease.BaseSHA) || !validBaseRef(lease.BaseRef) || !digestPattern.MatchString(lease.PolicyDigest) || !shaPattern.MatchString(lease.StateCommit) || duration < time.Minute || duration > 24*time.Hour {
 				return fmt.Errorf("invalid lease result in idempotency record %q", requestID)
 			}
+			if err := validateRecoveryLease(*lease); err != nil {
+				return fmt.Errorf("invalid recovered lease in idempotency record %q: %w", requestID, err)
+			}
 		}
 		if record.Request != nil {
 			if err := validateRequest(*record.Request); err != nil || record.Request.RequestID != requestID || fingerprint(*record.Request) != record.Fingerprint {
 				return fmt.Errorf("invalid request payload in idempotency record %q", requestID)
 			}
 		}
+	}
+	return nil
+}
+
+func sameLease(a, b Lease) bool {
+	if a.SchemaVersion != b.SchemaVersion || a.LeaseID != b.LeaseID || a.TaskID != b.TaskID ||
+		a.RunID != b.RunID || a.Holder != b.Holder || a.Generation != b.Generation ||
+		!a.IssuedAt.Equal(b.IssuedAt) || !a.ExpiresAt.Equal(b.ExpiresAt) ||
+		a.BaseSHA != b.BaseSHA || a.BaseRef != b.BaseRef ||
+		a.PolicyDigest != b.PolicyDigest || a.StateCommit != b.StateCommit {
+		return false
+	}
+	if a.Recovery == nil || b.Recovery == nil {
+		return a.Recovery == nil && b.Recovery == nil
+	}
+	return *a.Recovery == *b.Recovery
+}
+
+func validateRecoveryLease(lease Lease) error {
+	r := lease.Recovery
+	if r == nil {
+		return nil
+	}
+	if r.PreviousLeaseID == "" || r.PreviousGeneration == 0 ||
+		r.PreviousGeneration+1 != lease.Generation || !shaPattern.MatchString(r.ResultCommit) ||
+		!digestPattern.MatchString(r.ResultTreeDigest) || !digestHexPattern.MatchString(r.TaskFingerprint) {
+		return errors.New("recovery binding does not fence the prior generation and exact result")
 	}
 	return nil
 }
@@ -230,6 +289,15 @@ func validateRequest(r Request) error {
 	case "publish":
 		if r.LeaseID == "" || r.Generation == 0 || r.Holder.GitHubUserID < 1 || r.PullRequestNumber < 1 || !shaPattern.MatchString(r.BaseSHA) || !validBaseRef(r.BaseRef) || !digestPattern.MatchString(r.Policy) || !shaPattern.MatchString(r.ResultCommit) {
 			return errors.New("publish requires lease identity, verified result metadata, and a pull request number")
+		}
+	case "recover":
+		if !runIDPattern.MatchString(r.RunID) || r.LeaseID == "" || r.Generation == 0 ||
+			r.Holder.GitHubUserID < 1 || strings.TrimSpace(r.Holder.GitHubLogin) == "" ||
+			!shaPattern.MatchString(r.BaseSHA) || !validBaseRef(r.BaseRef) ||
+			!digestPattern.MatchString(r.Policy) || !shaPattern.MatchString(r.ResultCommit) ||
+			!digestPattern.MatchString(r.ResultTreeDigest) || !digestHexPattern.MatchString(r.TaskFingerprint) ||
+			r.DurationSeconds < 60 || r.DurationSeconds > PublicationRecoveryLeaseSeconds {
+			return errors.New("recover requires the expired lease, exact result, task fingerprint, and bounded authority window")
 		}
 	default:
 		return fmt.Errorf("unsupported coordinator action %q", r.Action)

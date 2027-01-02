@@ -18,6 +18,16 @@ The review-mode public path is `created → preflighting → selecting → claim
 
 Call `BeginSideEffect` before issuing an externally visible request. It commits an `intent` row keyed by a stable effect ID; only then may orchestration contact the external system. On recovery, query `SideEffects` and reconcile `intent` or `observed` records against upstream state before retrying. Advance status with `SetSideEffectStatus` to `observed` and then `complete`. An ambiguous timeout remains an intent/observed effect, not proof of failure. The store never retries external operations itself.
 
+Publication-authority recovery uses this journal boundary as well. Its intent
+contains the exact old lease generation, task fingerprint, candidate commit/tree
+and deterministic coordinator request identity. A committed coordinator grant
+is marked `observed` before the checkpoint's selected lease is atomically
+replaced; only then is the journal entry marked `complete`. Reopening after a
+crash replays the same coordinator identity and either adopts the exact live
+grant or fails closed. It never writes coordinator state or SQLite outside
+supported store methods, and does not change run state, attempts, or elapsed
+execution time.
+
 ## Attempts and elapsed time
 
 The attempts counter and elapsed nanoseconds survive reopen and explicit resume. Use `StartActiveInterval` / `StopActiveInterval` around each active interval; Go's monotonic clock component, not an adjustable wall-clock difference, measures elapsed time within a process. The caller persists elapsed time at checkpoints and before orderly pause/resume. A process killed between persistence points cannot yield an exact monotonic duration after restart; the store deliberately does not infer it from wall-clock timestamps. Orchestration must conservatively enforce the remaining limit when accounting for an interrupted interval. This limitation must not be treated as evidence that time-limit enforcement is complete.

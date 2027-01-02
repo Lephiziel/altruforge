@@ -488,6 +488,13 @@ func verifyCheckpoint(run store.Run, e Evidence) error {
 		BaseSHA      string `json:"base_sha"`
 		BaseRef      string `json:"base_ref"`
 		PolicyDigest string `json:"policy_digest"`
+		Recovery     *struct {
+			PreviousLeaseID    string `json:"previous_lease_id"`
+			PreviousGeneration uint64 `json:"previous_generation"`
+			ResultCommit       string `json:"result_commit"`
+			ResultTreeDigest   string `json:"result_tree_digest"`
+			TaskFingerprint    string `json:"task_fingerprint"`
+		} `json:"recovery"`
 	}
 	if json.Unmarshal(cp.Selection.Lease, &lease) != nil ||
 		lease.LeaseID != e.LeaseID || lease.TaskID != e.TaskID || lease.RunID != e.RunID ||
@@ -495,6 +502,13 @@ func verifyCheckpoint(run store.Run, e Evidence) error {
 		!strings.EqualFold(lease.Holder.GitHubLogin, e.ActorLogin) ||
 		lease.BaseSHA != e.BaseSHA || lease.BaseRef != e.BaseRef || lease.PolicyDigest != e.PolicyDigest {
 		return errors.New("selected lease identity does not match publication request")
+	}
+	if lease.Recovery != nil && (lease.Recovery.PreviousLeaseID == "" ||
+		lease.Recovery.PreviousGeneration+1 != lease.Generation ||
+		lease.Recovery.ResultCommit != e.ResultSHA ||
+		lease.Recovery.ResultTreeDigest != e.ResultTreeDigest ||
+		!snapshotHash.MatchString(lease.Recovery.TaskFingerprint)) {
+		return errors.New("recovered publication lease is not bound to this immutable candidate")
 	}
 	if len(cp.Verification.Data.Checks) == 0 {
 		return errors.New("verified result has no check evidence")

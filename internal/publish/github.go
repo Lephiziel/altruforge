@@ -95,6 +95,30 @@ func (g GitHubForge) Find(ctx context.Context, e Evidence) (PullRequest, bool, e
 	return *found, true, nil
 }
 
+// PublicationBranchState reads the stable target branch without creating or
+// updating it. Any existing branch is an effect that must be reconciled before
+// authority can be recovered.
+func (g GitHubForge) PublicationBranchState(ctx context.Context, e Evidence) (bool, string, error) {
+	target := publicationRepository(e)
+	if !repoPattern.MatchString(target) || !validBranchPrefix(e.BranchPrefix) {
+		return false, "", errors.New("publication branch identity is invalid")
+	}
+	client := forgegithub.Client{Runner: g.runner()}
+	ref := strings.TrimPrefix(branchFor(e), "refs/heads/")
+	var exists bool
+	var head string
+	var err error
+	if e.Target == "owner" {
+		exists, head, err = client.OwnerBranchState(ctx, target, ref)
+	} else {
+		exists, head, err = client.BranchRef(ctx, target, ref)
+	}
+	if err != nil {
+		return false, "", fmt.Errorf("cannot safely inspect publication branch: %w", err)
+	}
+	return exists, head, nil
+}
+
 func (g GitHubForge) PushResult(ctx context.Context, e Evidence, branch string) error {
 	if branch != branchFor(e) {
 		return errors.New("publication branch does not match stable run identity")
