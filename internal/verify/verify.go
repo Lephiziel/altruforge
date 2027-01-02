@@ -57,15 +57,19 @@ func taskIdentityEnvironment(taskID string) (map[string]string, error) {
 }
 
 type ReviewInput struct {
-	RunID        string
-	Workspace    string
-	Task         string
-	Diff         string
-	CandidateSHA string
-	TreeDigest   string
-	Evidence     []CheckResult
-	Base         string
-	PolicySHA    string
+	RunID         string
+	Workspace     string
+	Task          string
+	TaskID        string
+	TaskCriteria  []string
+	Diff          string
+	ChangedPaths  []string
+	CandidateSHA  string
+	TreeDigest    string
+	Evidence      []CheckResult
+	Base          string
+	PolicySHA     string
+	ScopeVerified bool
 }
 type ReviewResult struct {
 	Blocked bool   `json:"blocked"`
@@ -75,16 +79,18 @@ type IndependentReviewer interface {
 	Review(context.Context, ReviewInput) (ReviewResult, error)
 }
 type Verifier struct {
-	RunID     string
-	Workspace string
-	Task      string
-	Base      string
-	PolicySHA string
-	Policy    manifest.PathPolicy
-	Checks    []manifest.Check
-	Runner    CommandRunner
-	Source    Snapshotter
-	Review    IndependentReviewer
+	RunID        string
+	Workspace    string
+	Task         string
+	TaskID       string
+	TaskCriteria []string
+	Base         string
+	PolicySHA    string
+	Policy       manifest.PathPolicy
+	Checks       []manifest.Check
+	Runner       CommandRunner
+	Source       Snapshotter
+	Review       IndependentReviewer
 }
 type Result struct {
 	Passed              bool          `json:"passed"`
@@ -195,7 +201,13 @@ func (v Verifier) Verify(ctx context.Context, budget time.Duration) (Result, err
 		result.Reason = "workspace changed after checks"
 		return result, nil
 	}
-	review, err := v.Review.Review(bounded, ReviewInput{RunID: v.RunID, Workspace: v.Workspace, Task: v.Task, Diff: finalSnapshot.Diff, CandidateSHA: snapshot.CandidateSHA, TreeDigest: snapshotTree, Evidence: append([]CheckResult(nil), result.Checks...), Base: v.Base, PolicySHA: v.PolicySHA})
+	review, err := v.Review.Review(bounded, ReviewInput{
+		RunID: v.RunID, Workspace: v.Workspace, Task: v.Task, TaskID: v.TaskID,
+		TaskCriteria: append([]string(nil), v.TaskCriteria...), Diff: finalSnapshot.Diff,
+		ChangedPaths: append([]string(nil), finalSnapshot.Paths...), CandidateSHA: snapshot.CandidateSHA,
+		TreeDigest: snapshotTree, Evidence: append([]CheckResult(nil), result.Checks...),
+		Base: v.Base, PolicySHA: v.PolicySHA, ScopeVerified: true,
+	})
 	if err != nil {
 		return result, fmt.Errorf("independent review unavailable: %w", err)
 	}

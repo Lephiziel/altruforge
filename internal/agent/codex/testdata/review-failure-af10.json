@@ -1,0 +1,77 @@
+{
+  "fixture": "AF-10 second review failure; redacted export of saved read-only Codex thread history",
+  "source": {
+    "run_id": "run_368eb63876734dbb8fa838e1420d5ec0",
+    "thread_id": "[REDACTED]",
+    "history_method": "app-server thread/read with includeTurns=true",
+    "turn_status": "completed",
+    "provider_turn_started_for_export": false
+  },
+  "recorded_request": {
+    "utf8_bytes": 25476,
+    "sha256": "9045e9523e50f79002bf086165cb0b30b2ee7a4fdaf86ec8c3ca3b9305634f6c",
+    "payload_fields": [
+      "base",
+      "checks",
+      "diff",
+      "phase",
+      "policy_digest",
+      "task"
+    ],
+    "phase": "local_pre_publication_candidate_review",
+    "task": {
+      "redacted": true,
+      "utf8_bytes": 1929,
+      "sha256": "1f3b955430d5787ccfdcef0c84d3ae976e526a3789fb66e3418e55bd0c5f53e4"
+    },
+    "diff": {
+      "redacted": true,
+      "utf8_bytes": 20915,
+      "sha256": "87fbe52735fe9cc3df3dea66b7d753a37ecf964cca56a3f9ea5522631d516e41"
+    },
+    "base_sha": "38ff2151c2ff7f0ddcd19373ae78bb4945f0aa54",
+    "policy_digest": "sha256:9c13d295b00df87c7369ec0c101d66caeabe55fad742992bc906b24ddeb03cb9",
+    "check_results": [
+      {
+        "id": "tests",
+        "required": true,
+        "exit_code": 0,
+        "timed_out": false,
+        "passed": true
+      },
+      {
+        "id": "vet",
+        "required": true,
+        "exit_code": 0,
+        "timed_out": false,
+        "passed": true
+      }
+    ]
+  },
+  "verified_runtime_evidence_not_in_old_request": {
+    "candidate_sha": "ee56937e2fae17543c1f7ac19daf6b6cc79b627d",
+    "candidate_tree_digest": "sha256:5bfab4ada0f6d5bf417863afe0dcb0cf5d967aff87d86955031f2a87abaeb93e",
+    "changed_paths": [
+      "README.md"
+    ],
+    "source": "saved run verification checkpoint and same-run workspace status"
+  },
+  "recorded_verdict": {
+    "blocked": true,
+    "summary": "The supplied diff appears documentation-only and covers the requested points. However, the local workspace has no checkout or README, so I could not verify the actual changed paths or independently substantiate the reported Go test and vet results. Later-stage GitHub Markdown and draft contracts check and PR identity are not assessed.",
+    "utf8_bytes": 365,
+    "sha256": "db792103e68e92a6d2011b6178a069531134137ec3dda4cbc8dfea20f5dcf954"
+  },
+  "redactions": [
+    "task text",
+    "unified diff",
+    "provider thread identifier",
+    "reasoning and tool outputs"
+  ],
+  "missing_context_in_recorded_request": [
+    "candidate_sha",
+    "candidate_tree_digest",
+    "verified_changed_paths",
+    "explicit acceptance_criteria field"
+  ]
+}
