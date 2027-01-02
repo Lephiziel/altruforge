@@ -253,7 +253,7 @@ func (a GitHubAuthority) RecoverPublication(ctx context.Context, e Evidence, tas
 	}
 }
 
-func validateRecoveryGrant(state coordinator.State, now time.Time, e Evidence, taskFingerprint string, granted *coordinator.Lease) (coordinator.Lease, error) {
+func validateRecoveryGrant(state coordinator.State, _ time.Time, e Evidence, taskFingerprint string, granted *coordinator.Lease) (coordinator.Lease, error) {
 	if granted == nil {
 		return coordinator.Lease{}, errors.New("coordinator recovery request has no grant result")
 	}
@@ -263,7 +263,7 @@ func validateRecoveryGrant(state coordinator.State, now time.Time, e Evidence, t
 	if !activeOK || !reservationOK || !sameCoordinatorLease(active, *granted) ||
 		!sameCoordinatorLease(reservation, *granted) ||
 		state.Generation[e.TaskID] != granted.Generation ||
-		!granted.ExpiresAt.After(now) || granted.Generation != e.Generation+1 ||
+		granted.Generation != e.Generation+1 ||
 		granted.RunID != e.RunID || granted.Holder.GitHubUserID != e.ActorID ||
 		granted.BaseSHA != e.BaseSHA || granted.BaseRef != e.BaseRef ||
 		granted.PolicyDigest != e.PolicyDigest || binding == nil ||
@@ -277,6 +277,11 @@ func validateRecoveryGrant(state coordinator.State, now time.Time, e Evidence, t
 			return coordinator.Lease{}, errors.New("publication appeared while authority recovery was pending")
 		}
 	}
+	// A grant that expired before local adoption is still a real, fenced
+	// generation. Return it only while it remains the exact coordinator
+	// reservation so the client can durably adopt that history and explicitly
+	// request the next generation. The caller must not issue consent unless a
+	// separate live Authorize check succeeds.
 	return *granted, nil
 }
 
@@ -367,18 +372,29 @@ func (a GitHubAuthority) BaseIsAncestor(ctx context.Context, repo, ancestor, hea
 		BaseCommit struct {
 			SHA string `json:"sha"`
 		} `json:"base_commit"`
-		HeadCommit struct {
-			SHA string `json:"sha"`
-		} `json:"head_commit"`
 		MergeBaseCommit struct {
 			SHA string `json:"sha"`
 		} `json:"merge_base_commit"`
 	}
 	if err = decodeAPI(resp, &comparison); err != nil ||
-		comparison.BaseCommit.SHA != ancestor || comparison.HeadCommit.SHA != head ||
+		comparison.BaseCommit.SHA != ancestor ||
 		comparison.MergeBaseCommit.SHA != ancestor ||
 		(comparison.Status != "ahead" && comparison.Status != "identical") {
 		return errors.New("current project base does not descend from the immutable candidate base")
+	}
+	// GitHub's compare response does not include a top-level head_commit. The
+	// `commits` array may be truncated/paginated, so verify the requested target
+	// SHA independently through the immutable commit endpoint instead of
+	// inferring it from the last item in that array.
+	resp, err = a.request(ctx, http.MethodGet, a.endpoint(repo, "/commits/"+url.PathEscape(head)), nil)
+	if err != nil {
+		return errors.New("cannot establish the exact current project head commit")
+	}
+	var commit struct {
+		SHA string `json:"sha"`
+	}
+	if err = decodeAPI(resp, &commit); err != nil || commit.SHA != head {
+		return errors.New("GitHub commit lookup did not match the requested current project head")
 	}
 	return nil
 }

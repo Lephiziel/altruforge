@@ -137,7 +137,13 @@ func emptyState() State {
 func EmptyState() State { return emptyState() }
 
 func fingerprint(r Request) string {
-	b := []byte(r.RequestID + "\x00" + r.Action + "\x00" + r.TaskID + "\x00" + r.RunID + "\x00" + r.Holder.GitHubLogin + "\x00" + fmt.Sprint(r.Holder.GitHubUserID) + "\x00" + r.BaseSHA + "\x00" + r.BaseRef + "\x00" + r.Policy + "\x00" + r.LeaseID + "\x00" + fmt.Sprint(r.Generation) + "\x00" + fmt.Sprint(r.DurationSeconds) + "\x00" + fmt.Sprint(r.PullRequestNumber) + "\x00" + r.ResultCommit + "\x00" + r.ResultTreeDigest + "\x00" + r.TaskFingerprint)
+	// Keep the pre-recovery encoding byte-for-byte stable so existing
+	// coordinator journals continue to validate and replay after an upgrade.
+	value := r.RequestID + "\x00" + r.Action + "\x00" + r.TaskID + "\x00" + r.RunID + "\x00" + r.Holder.GitHubLogin + "\x00" + fmt.Sprint(r.Holder.GitHubUserID) + "\x00" + r.BaseSHA + "\x00" + r.BaseRef + "\x00" + r.Policy + "\x00" + r.LeaseID + "\x00" + fmt.Sprint(r.Generation) + "\x00" + fmt.Sprint(r.DurationSeconds) + "\x00" + fmt.Sprint(r.PullRequestNumber) + "\x00" + r.ResultCommit
+	if r.Action == "recover" {
+		value += "\x00" + r.ResultTreeDigest + "\x00" + r.TaskFingerprint
+	}
+	b := []byte(value)
 	return fingerprintValue(string(b))
 }
 
@@ -266,6 +272,9 @@ func validateRequest(r Request) error {
 	}
 	if !taskIDPattern.MatchString(r.TaskID) {
 		return errors.New("invalid task_id")
+	}
+	if r.Action != "recover" && (r.ResultTreeDigest != "" || r.TaskFingerprint != "") {
+		return errors.New("recovery candidate fields are only valid on recover requests")
 	}
 	switch r.Action {
 	case "claim":

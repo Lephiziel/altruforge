@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Lephiziel/altruforge/internal/coordinator"
 	"github.com/Lephiziel/altruforge/internal/store"
 	"github.com/google/uuid"
 )
@@ -39,6 +40,7 @@ type Evidence struct {
 	Target, BranchPrefix                                   string
 	TargetOwnerID                                          int64
 	ResultTreeDigest, Title, Scope, Summary                string
+	Recovery                                               *coordinator.RecoveryBinding
 	Checks                                                 []Check
 	Limitations                                            []string
 	ConsentDigest                                          string
@@ -409,6 +411,11 @@ func validate(e Evidence) error {
 	}
 	if e.Target != "" && e.Target != "fork" && e.Target != "owner" {
 		return errors.New("publication target mode is invalid")
+	}
+	if e.Recovery != nil && (e.Recovery.ResultCommit != e.ResultSHA ||
+		e.Recovery.ResultTreeDigest != e.ResultTreeDigest ||
+		!snapshotHash.MatchString(e.Recovery.TaskFingerprint)) {
+		return errors.New("recovered publication evidence does not match its immutable candidate binding")
 	}
 	if e.BranchPrefix != "" && !validBranchPrefix(e.BranchPrefix) {
 		return errors.New("publication branch prefix is invalid")

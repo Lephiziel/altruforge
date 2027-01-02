@@ -157,24 +157,43 @@ func recoverPublicationWith(ctx context.Context, cmd *cobra.Command, db *store.S
 			if err = ensureNoPublicationEffect(ctx, deps.forge, evidence); err != nil {
 				return err
 			}
-			if err = deps.authority.Authorize(ctx, evidence); err != nil {
-				return fmt.Errorf("adopted coordinator authority is no longer current: %w", err)
-			}
 			if err = db.SetSideEffectStatus(ctx, run.ID, intent.EffectID, "complete"); err != nil {
-				return fmt.Errorf("complete recovered authority adoption: %w", err)
+				return fmt.Errorf("complete durable recovered-authority adoption: %w", err)
 			}
-			return writeRecoveryResult(cmd, jsonMode, run, evidence, intent.PreviousLease.Generation)
+			// The checkpoint proves this historical generation was adopted. Its
+			// journal is complete even if its short authority window has since
+			// expired; only a live Authorize result may produce consent output.
+			if err = deps.authority.Authorize(ctx, evidence); err == nil {
+				return writeRecoveryResult(cmd, jsonMode, run, evidence, intent.PreviousLease.Generation)
+			}
+			run, err = db.Get(ctx, run.ID)
+			if err != nil {
+				return err
+			}
 		}
-		if !sameLeaseIdentityFromEvidence(intent.PreviousLease, evidence) {
+		if pending != nil && !sameLeaseIdentityFromEvidence(intent.PreviousLease, evidence) &&
+			!recoveryLeaseWasAdopted(run, intent) {
 			return errors.New("pending recovery request does not match the checkpoint's current old lease")
 		}
-		if err = ensureNoPublicationEffect(ctx, deps.forge, evidence); err != nil {
-			return err
+		if pending != nil && recoveryLeaseWasAdopted(run, intent) {
+			// evidence already identifies the adopted generation. Continue from
+			// it with a new stable request identity instead of replaying the
+			// expired request forever.
+			return beginAuthorityRecovery(ctx, cmd, db, run, evidence, taskFingerprint, deps, jsonMode, 3)
 		}
-		return finishAuthorityRecovery(ctx, cmd, db, run, evidence, intent, deps, jsonMode)
+		if pending != nil {
+			if err = ensureNoPublicationEffect(ctx, deps.forge, evidence); err != nil {
+				return err
+			}
+			return finishAuthorityRecovery(ctx, cmd, db, run, evidence, intent, deps, jsonMode, 3)
+		}
 	}
 
-	if err = ensureNoPublicationEffect(ctx, deps.forge, evidence); err != nil {
+	return beginAuthorityRecovery(ctx, cmd, db, run, evidence, taskFingerprint, deps, jsonMode, 3)
+}
+
+func beginAuthorityRecovery(ctx context.Context, cmd *cobra.Command, db *store.Store, run store.Run, evidence publish.Evidence, taskFingerprint string, deps publicationRecoveryDependencies, jsonMode bool, remaining int) error {
+	if err := ensureNoPublicationEffect(ctx, deps.forge, evidence); err != nil {
 		return err
 	}
 	token := recoveryRequestToken(evidence, taskFingerprint)
@@ -190,10 +209,10 @@ func recoverPublicationWith(ctx context.Context, cmd *cobra.Command, db *store.S
 	if err = db.BeginSideEffect(ctx, run.ID, intent.EffectID, "publication_authority_recovery", payload); err != nil {
 		return fmt.Errorf("persist authority-recovery intent before coordinator request: %w", err)
 	}
-	return finishAuthorityRecovery(ctx, cmd, db, run, evidence, intent, deps, jsonMode)
+	return finishAuthorityRecovery(ctx, cmd, db, run, evidence, intent, deps, jsonMode, remaining)
 }
 
-func finishAuthorityRecovery(ctx context.Context, cmd *cobra.Command, db *store.Store, run store.Run, evidence publish.Evidence, intent publicationRecoveryIntent, deps publicationRecoveryDependencies, jsonMode bool) error {
+func finishAuthorityRecovery(ctx context.Context, cmd *cobra.Command, db *store.Store, run store.Run, evidence publish.Evidence, intent publicationRecoveryIntent, deps publicationRecoveryDependencies, jsonMode bool, remaining int) error {
 	lease, err := deps.authority.RecoverPublication(ctx, evidence, intent.TaskFingerprint, strings.TrimPrefix(intent.RequestID, "recovery-"))
 	if err != nil {
 		return exitError{code: 5, err: fmt.Errorf("trusted coordinator authority recovery unresolved: %w", err)}
@@ -230,7 +249,13 @@ func finishAuthorityRecovery(ctx context.Context, cmd *cobra.Command, db *store.
 	if err != nil {
 		return err
 	}
-	return writeRecoveryResult(cmd, jsonMode, updated, newEvidence, intent.PreviousLease.Generation)
+	if err = deps.authority.Authorize(ctx, newEvidence); err == nil {
+		return writeRecoveryResult(cmd, jsonMode, updated, newEvidence, intent.PreviousLease.Generation)
+	}
+	if remaining <= 1 {
+		return exitError{code: 5, err: errors.New("recovery grant was durably adopted but expired or became unavailable before consent; rerun recover-publication to request the next fenced generation")}
+	}
+	return beginAuthorityRecovery(ctx, cmd, db, updated, newEvidence, intent.TaskFingerprint, deps, jsonMode, remaining-1)
 }
 
 func writeRecoveryResult(cmd *cobra.Command, jsonMode bool, run store.Run, evidence publish.Evidence, previousGeneration uint64) error {
@@ -288,8 +313,19 @@ func validateCurrentPublicationContext(ctx context.Context, evidence publish.Evi
 	}
 	if !reflect.DeepEqual(project.Policy.Manifest, data.Policy.Manifest) ||
 		!reflect.DeepEqual(project.Policy.Instructions, data.Policy.Instructions) ||
-		project.Policy.Manifest.Project.DefaultBranch != evidence.BaseRef {
+		project.Policy.Manifest.Project.DefaultBranch != evidence.BaseRef ||
+		"sha256:"+project.Policy.PolicyDigest != evidence.PolicyDigest {
 		return errors.New("current project policy sources or publication base branch differ from the verified candidate")
+	}
+	if project.Policy.BaseCommit != evidence.BaseSHA && evidence.Recovery == nil {
+		return errors.New("current project base changed since candidate verification; only recovered authority may retain an ancestral pinned base")
+	}
+	if evidence.Recovery != nil &&
+		(evidence.Recovery.PreviousGeneration+1 != evidence.Generation ||
+			evidence.Recovery.ResultCommit != evidence.ResultSHA ||
+			evidence.Recovery.ResultTreeDigest != evidence.ResultTreeDigest ||
+			evidence.Recovery.TaskFingerprint != coordinator.TaskFingerprint(scope.Title, scope.Body)) {
+		return errors.New("recovered authority does not bind this generation, candidate, and selected task")
 	}
 	if err := authority.BaseIsAncestor(ctx, evidence.Repository, evidence.BaseSHA, project.Policy.BaseCommit); err != nil {
 		return fmt.Errorf("revalidate immutable candidate base: %w", err)
@@ -375,6 +411,11 @@ func adoptedRecoveryLease(run store.Run, intent publicationRecoveryIntent) (coor
 		r.TaskFingerprint == intent.TaskFingerprint
 }
 
+func recoveryLeaseWasAdopted(run store.Run, intent publicationRecoveryIntent) bool {
+	_, adopted := adoptedRecoveryLease(run, intent)
+	return adopted
+}
+
 func sameLeaseIdentityFromEvidence(lease coordinator.Lease, evidence publish.Evidence) bool {
 	return lease.LeaseID == evidence.LeaseID && lease.Generation == evidence.Generation &&
 		lease.TaskID == evidence.TaskID && lease.RunID == evidence.RunID &&
@@ -426,6 +467,7 @@ func checkpointWithRecoveredLease(raw json.RawMessage, lease coordinator.Lease) 
 
 func evidenceForLease(e publish.Evidence, lease coordinator.Lease) publish.Evidence {
 	e.LeaseID, e.Generation = lease.LeaseID, lease.Generation
+	e.Recovery = lease.Recovery
 	return e
 }
 

@@ -158,6 +158,12 @@ func (e *Engine) apply(s *State, r Request, now time.Time, revision string) (Res
 		if previous.BaseSHA != r.BaseSHA || previous.BaseRef != r.BaseRef || previous.PolicyDigest != r.Policy {
 			return Result{}, errors.New("publication recovery base or policy differs from the expired lease")
 		}
+		if previous.Recovery != nil &&
+			(previous.Recovery.ResultCommit != r.ResultCommit ||
+				previous.Recovery.ResultTreeDigest != r.ResultTreeDigest ||
+				previous.Recovery.TaskFingerprint != r.TaskFingerprint) {
+			return Result{}, errors.New("publication recovery candidate differs from the already-bound immutable result")
+		}
 		for _, pr := range s.Published {
 			if pr.TaskID == r.TaskID || pr.RunID == r.RunID {
 				return Result{}, errors.New("publication recovery is blocked by an existing publication record")

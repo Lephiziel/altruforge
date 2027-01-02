@@ -1021,6 +1021,7 @@ func publicationEvidence(outcome orchestrator.Outcome) (publish.Evidence, error)
 		PolicyDigest:     outcome.Prepared.Policy,
 		ResultSHA:        verification.CandidateSHA,
 		ResultTreeDigest: verification.CandidateTreeDigest,
+		Recovery:         lease.Recovery,
 		Title:            data.Scope.Title,
 		Scope:            string(scopeRaw),
 		Summary:          verification.Review.Summary,

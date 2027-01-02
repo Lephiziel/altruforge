@@ -27,6 +27,7 @@ type recoveryAuthorityFixture struct {
 	lease        coordinator.Lease
 	calls        int
 	authorize    int
+	authorizeErr map[string]error
 	baseErr      error
 	recoverErr   error
 	grantByToken map[string]coordinator.Lease
@@ -49,8 +50,11 @@ func (a *recoveryAuthorityFixture) RecoverPublication(_ context.Context, e publi
 	return a.lease, nil
 }
 
-func (a *recoveryAuthorityFixture) Authorize(context.Context, publish.Evidence) error {
+func (a *recoveryAuthorityFixture) Authorize(_ context.Context, e publish.Evidence) error {
 	a.authorize++
+	if err := a.authorizeErr[e.LeaseID]; err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -148,6 +152,108 @@ func TestRecoverPublicationAdoptsIdempotentGrantAfterInterruption(t *testing.T) 
 	}
 }
 
+func TestRecoverPublicationProgressesAfterAdoptedGrantExpires(t *testing.T) {
+	ctx := context.Background()
+	db, run, oldLease, project, issue, forge := recoveryFixture(t)
+	defer db.Close()
+	evidence, err := evidenceFromRun(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskFingerprint := coordinator.TaskFingerprint(issue.Title, issue.Body)
+	generation4 := fixtureRecoveryLease(evidence, oldLease, "lease_"+strings.Repeat("b", 32), taskFingerprint, time.Date(2027, 1, 2, 13, 0, 0, 0, time.UTC))
+	checkpoint, err := checkpointWithRecoveredLease(run.Checkpoint, generation4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.SaveCheckpoint(ctx, run.ID, checkpoint, "seed-adopted-expired-generation"); err != nil {
+		t.Fatal(err)
+	}
+	intent3 := fixtureRecoveryIntent(run, oldLease, evidence, taskFingerprint)
+	intentPayload, _ := json.Marshal(intent3)
+	if err = db.BeginSideEffect(ctx, run.ID, intent3.EffectID, "publication_authority_recovery", intentPayload); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.SetSideEffectStatus(ctx, run.ID, intent3.EffectID, "observed"); err != nil {
+		t.Fatal(err)
+	}
+	generation4Evidence := evidenceForLease(evidence, generation4)
+	generation5 := fixtureRecoveryLease(generation4Evidence, generation4, "lease_"+strings.Repeat("c", 32), taskFingerprint, generation4.ExpiresAt.Add(time.Second))
+	token4 := recoveryRequestToken(generation4Evidence, taskFingerprint)
+	authority := &recoveryAuthorityFixture{
+		lease: generation5, grantByToken: map[string]coordinator.Lease{token4: generation5},
+		authorizeErr: map[string]error{generation4.LeaseID: errors.New("coordinator clock confirms adopted recovery grant has expired")},
+	}
+	deps := recoveryFixtureDependencies(project, issue, authority, forge)
+	if err = recoverPublicationWith(ctx, recoveryCommand(), db, run.ID, true, deps); err != nil {
+		t.Fatalf("recovery did not advance beyond the adopted expired generation: %v", err)
+	}
+	updated, err := db.Get(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adopted, err := evidenceFromRun(updated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adopted.Generation != generation5.Generation || adopted.LeaseID != generation5.LeaseID ||
+		authority.calls != 1 {
+		t.Fatalf("next generation was not adopted: evidence=%+v calls=%d", adopted, authority.calls)
+	}
+	effects, err := db.SideEffects(ctx, run.ID)
+	if err != nil || len(effects) != 2 || effects[0].Status != "complete" || effects[1].Status != "complete" {
+		t.Fatalf("expired historical recovery did not reconcile before advancing: effects=%+v err=%v", effects, err)
+	}
+}
+
+func TestRecoverPublicationReconcilesExpiredGrantBeforeLocalAdoption(t *testing.T) {
+	ctx := context.Background()
+	db, run, oldLease, project, issue, forge := recoveryFixture(t)
+	defer db.Close()
+	evidence, err := evidenceFromRun(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskFingerprint := coordinator.TaskFingerprint(issue.Title, issue.Body)
+	intent3 := fixtureRecoveryIntent(run, oldLease, evidence, taskFingerprint)
+	intentPayload, _ := json.Marshal(intent3)
+	if err = db.BeginSideEffect(ctx, run.ID, intent3.EffectID, "publication_authority_recovery", intentPayload); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.SetSideEffectStatus(ctx, run.ID, intent3.EffectID, "observed"); err != nil {
+		t.Fatal(err)
+	}
+	generation4 := fixtureRecoveryLease(evidence, oldLease, "lease_"+strings.Repeat("d", 32), taskFingerprint, time.Date(2027, 1, 2, 13, 0, 0, 0, time.UTC))
+	generation4Evidence := evidenceForLease(evidence, generation4)
+	generation5 := fixtureRecoveryLease(generation4Evidence, generation4, "lease_"+strings.Repeat("e", 32), taskFingerprint, generation4.ExpiresAt.Add(time.Second))
+	token3 := strings.TrimPrefix(intent3.RequestID, "recovery-")
+	token4 := recoveryRequestToken(generation4Evidence, taskFingerprint)
+	authority := &recoveryAuthorityFixture{
+		lease: generation5, grantByToken: map[string]coordinator.Lease{token3: generation4, token4: generation5},
+		authorizeErr: map[string]error{generation4.LeaseID: errors.New("coordinator clock confirms grant expired before adoption")},
+	}
+	deps := recoveryFixtureDependencies(project, issue, authority, forge)
+	if err = recoverPublicationWith(ctx, recoveryCommand(), db, run.ID, true, deps); err != nil {
+		t.Fatalf("expired replay was stranded instead of advancing: %v", err)
+	}
+	updated, err := db.Get(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adopted, err := evidenceFromRun(updated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adopted.Generation != generation5.Generation || adopted.LeaseID != generation5.LeaseID ||
+		authority.calls != 2 {
+		t.Fatalf("expired grant replay did not advance to a fresh generation: evidence=%+v calls=%d", adopted, authority.calls)
+	}
+	effects, err := db.SideEffects(ctx, run.ID)
+	if err != nil || len(effects) != 2 || effects[0].Status != "complete" || effects[1].Status != "complete" {
+		t.Fatalf("expired grant was not durably adopted and reconciled: effects=%+v err=%v", effects, err)
+	}
+}
+
 func TestRecoverPublicationRejectsIdentityAndAmbiguousEffectsBeforeGrant(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -187,6 +293,35 @@ func TestRecoverPublicationRejectsIdentityAndAmbiguousEffectsBeforeGrant(t *test
 				t.Fatalf("unsafe recovery proceeded: err=%v coordinator calls=%d", err, authority.calls)
 			}
 		})
+	}
+}
+
+func TestChangedBaseIsAllowedOnlyForRecoveredCandidate(t *testing.T) {
+	db, run, lease, project, issue, _ := recoveryFixture(t)
+	defer db.Close()
+	evidence, err := evidenceFromRun(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, scope, err := recoveryCheckpointData(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project.Policy.BaseCommit = strings.Repeat("7", 40)
+	issues := []task.Candidate{issue}
+	authority := &recoveryAuthorityFixture{}
+	if err = validateCurrentPublicationContext(context.Background(), evidence, project, data, scope, issues, authority); err == nil ||
+		!strings.Contains(err.Error(), "only recovered authority") {
+		t.Fatalf("ordinary publication accepted a changed base: %v", err)
+	}
+	evidence.Recovery = &coordinator.RecoveryBinding{
+		PreviousLeaseID: lease.LeaseID, PreviousGeneration: lease.Generation - 1,
+		ResultCommit: evidence.ResultSHA, ResultTreeDigest: evidence.ResultTreeDigest,
+		TaskFingerprint: coordinator.TaskFingerprint(issue.Title, issue.Body),
+	}
+	evidence.Generation = lease.Generation
+	if err = validateCurrentPublicationContext(context.Background(), evidence, project, data, scope, issues, authority); err != nil {
+		t.Fatalf("recovered candidate rejected policy-equivalent ancestral base: %v", err)
 	}
 }
 
@@ -283,6 +418,31 @@ func recoveryFixtureDependencies(project selectionInput, issue task.Candidate, a
 		inspect:   func(context.Context, string) (selectionInput, error) { return project, nil },
 		issues:    func(context.Context, string) ([]task.Candidate, error) { return []task.Candidate{issue}, nil },
 		authority: authority, forge: forge,
+	}
+}
+
+func fixtureRecoveryLease(evidence publish.Evidence, previous coordinator.Lease, leaseID, taskFingerprint string, issuedAt time.Time) coordinator.Lease {
+	return coordinator.Lease{
+		SchemaVersion: coordinator.SchemaVersion, LeaseID: leaseID, TaskID: evidence.TaskID,
+		RunID: evidence.RunID, Holder: coordinator.Holder{GitHubLogin: evidence.ActorLogin, GitHubUserID: evidence.ActorID},
+		Generation: previous.Generation + 1, IssuedAt: issuedAt.UTC(),
+		ExpiresAt: issuedAt.UTC().Add(time.Duration(coordinator.PublicationRecoveryLeaseSeconds) * time.Second),
+		BaseSHA:   evidence.BaseSHA, BaseRef: evidence.BaseRef, PolicyDigest: evidence.PolicyDigest,
+		StateCommit: strings.Repeat("c", 40),
+		Recovery: &coordinator.RecoveryBinding{
+			PreviousLeaseID: previous.LeaseID, PreviousGeneration: previous.Generation,
+			ResultCommit: evidence.ResultSHA, ResultTreeDigest: evidence.ResultTreeDigest,
+			TaskFingerprint: taskFingerprint,
+		},
+	}
+}
+
+func fixtureRecoveryIntent(run store.Run, previous coordinator.Lease, evidence publish.Evidence, taskFingerprint string) publicationRecoveryIntent {
+	token := recoveryRequestToken(evidence, taskFingerprint)
+	return publicationRecoveryIntent{
+		EffectID:  "publication-authority-" + previous.LeaseID + "-" + fmt.Sprint(previous.Generation),
+		RequestID: "recovery-" + token, PreviousLease: previous, TaskFingerprint: taskFingerprint,
+		ResultSHA: evidence.ResultSHA, ResultTreeDigest: evidence.ResultTreeDigest,
 	}
 }
 
